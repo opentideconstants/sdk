@@ -1,0 +1,111 @@
+{
+  "algorithm": "otc-predict-1",
+  "astro_table_id": "otc-test-predict-a",
+  "bin_number": null,
+  "convention_id": "predict-greenwich-v1",
+  "datum": null,
+  "datum_kind": null,
+  "datum_name": "mean_level",
+  "datum_uncertainty_m": null,
+  "method": "harmonic",
+  "omitted_event_types": null,
+  "reference_bin": null,
+  "reference_station_id": null,
+  "release": "20991231.7",
+  "set_id": "OTC-P-0001/noaa",
+  "station_id": "OTC-P-0001",
+  "timezone": "America/New_York",
+  "tz": null,
+  "tz_version": null,
+  "items": [
+    {
+      "time": "2010-03-01T05:01:52Z",
+      "type": "high",
+      "height_m": 1.2395796880502647,
+      "local_time": null,
+      "utc_offset_s": null
+    },
+    {
+      "time": "2010-03-01T10:48:41Z",
+      "type": "low",
+      "height_m": -0.5223576129277567,
+      "local_time": null,
+      "utc_offset_s": null
+    },
+    {
+      "time": "2010-03-01T16:05:56Z",
+      "type": "high",
+      "height_m": 0.7352231357105382,
+      "local_time": null,
+      "utc_offset_s": null
+    },
+    {
+      "time": "2010-03-01T22:41:04Z",
+      "type": "low",
+      "height_m": -1.515584269721586,
+      "local_time": null,
+      "utc_offset_s": null
+    },
+    {
+      "time": "2010-03-02T05:33:16Z",
+      "type": "high",
+      "height_m": 1.177168277514561,
+      "local_time": null,
+      "utc_offset_s": null
+    },
+    {
+      "time": "2010-03-02T11:23:24Z",
+      "type": "low",
+      "height_m": -0.49292610765165945,
+      "local_time": null,
+      "utc_offset_s": null
+    },
+    {
+      "time": "2010-03-02T16:35:11Z",
+      "type": "high",
+      "height_m": 0.725294759798376,
+      "local_time": null,
+      "utc_offset_s": null
+    },
+    {
+      "time": "2010-03-02T23:16:37Z",
+      "type": "low",
+      "height_m": -1.4413633605127465,
+      "local_time": null,
+      "utc_offset_s": null
+    },
+    {
+      "time": "2010-03-03T06:02:55Z",
+      "type": "high",
+      "height_m": 1.0928614159401902,
+      "local_time": null,
+      "utc_offset_s": null
+    },
+    {
+      "time": "2010-03-03T11:58:37Z",
+      "type": "low",
+      "height_m": -0.4763772900823514,
+      "local_time": null,
+      "utc_offset_s": null
+    },
+    {
+      "time": "2010-03-03T17:07:53Z",
+      "type": "high",
+      "height_m": 0.7049764075750508,
+      "local_time": null,
+      "utc_offset_s": null
+    },
+    {
+      "time": "2010-03-03T23:53:31Z",
+      "type": "low",
+      "height_m": -1.3242510290071223,
+      "local_time": null,
+      "utc_offset_s": null
+    }
+  ],
+  "requested_profile": "observed-best",
+  "resolved_profile": "observed-best",
+  "selection_status": "unmeasured",
+  "selection_evidence": null,
+  "source": "noaa"
+}
