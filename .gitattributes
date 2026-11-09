@@ -1,0 +1,11 @@
+# Preserve checksum-sensitive fixture, resource and vendor bytes on every platform.
+*.gz binary
+*.jsonl -text
+*.sha256 -text
+tests/** -text
+name_fold.json -text
+js/src/fold-table.ts -text
+c/src/otc_fold_table.c -text
+c/vendor/** -text
+c/supported-formats.json -text
+ruby/README.md -text
