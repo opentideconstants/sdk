@@ -1,0 +1,75 @@
+name: Ruby SDK
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+        with: { ruby-version: "3.3" }
+      - run: cd ruby && gem build opentideconstants.gemspec --output "$RUNNER_TEMP/opentideconstants.gem"
+      - run: ruby -Iruby/lib ruby/test/test_unit.rb
+      - name: Check installed gem
+        shell: ruby {0}
+        run: |
+          require "rubygems/package"
+          require "tmpdir"
+
+          repository = Dir.pwd
+          artifact = File.join(ENV.fetch("RUNNER_TEMP"), "opentideconstants.gem")
+          version = Gem::Package.new(artifact).spec.version.to_s
+          probe = DATA.read
+          Dir.mktmpdir("otc-installed-", ENV.fetch("RUNNER_TEMP")) do |home|
+              gem_command = File.join(RbConfig::CONFIG.fetch("bindir"), "gem")
+              abort "local gem install failed" unless system(Gem.ruby, gem_command, "install", "--local", "--no-document", "--install-dir", home, artifact)
+              Dir.mktmpdir("otc-consumer-", ENV.fetch("RUNNER_TEMP")) do |neutral|
+                  environment = { "GEM_HOME" => home, "GEM_PATH" => home, "RUBYLIB" => nil, "RUBYOPT" => nil }
+                  abort "installed gem check failed" unless system(environment, Gem.ruby, "-e", probe, repository, home, version, chdir: neutral)
+              end
+          end
+          __END__
+          require "opentideconstants"
+          require "json"
+          require "digest"
+          require "time"
+
+          repository, home, version = ARGV
+          feature = $LOADED_FEATURES.find { |path| path.end_with?("/opentideconstants.rb") }
+          abort "SDK entry point was not loaded" unless feature
+          root = File.dirname(File.dirname(File.realpath(feature)))
+          spec = Gem.loaded_specs["opentideconstants"]
+          installed = spec && File.realpath(spec.full_gem_path).start_with?(File.realpath(home) + "/") &&
+              root == File.realpath(spec.full_gem_path) && spec.version.to_s == version
+          puts JSON.generate(check: "loaded_origin", installed: !!installed, entry_point: feature)
+          %w[supported-formats.json lib/opentideconstants/name_fold.json].each do |name|
+              actual = File.binread(File.join(root, name))
+              expected = File.binread(File.join(repository, "ruby", name))
+              abort "packaged resource differs: #{name}" unless actual == expected
+              puts JSON.generate(check: "packaged_resource", name: name, sha256: Digest::SHA256.hexdigest(actual))
+          end
+          fixture = File.join(repository, "tests/fixtures/good/OTC_20991231.2.json")
+          OpenTideConstants.open(file: fixture, mode: :eager) do |client|
+              station = client.require_station("OTC-T-0001")
+              m2 = station.recommended_set.constituent("M2")
+              abort "installed lookup differs" unless station.name == "San Francisco" && m2.amplitude_m == 0.5
+              puts JSON.generate(check: "lookup", station_id: station.station_id, m2_amplitude_m: m2.amplitude_m)
+          end
+          fixture = File.join(repository, "tests/fixtures/predict/OTC_20991231.7.json")
+          expected = JSON.parse(File.read(File.join(repository, "tests/prediction-extremes.json")))
+          first = Time.utc(2010, 3, 1)
+          OpenTideConstants.open(file: fixture, mode: :eager) do |client|
+              events = client.extremes("OTC-P-0001", start: first, stop: first + 259_200)
+              abort "installed prediction event count differs" unless events.items.length == expected.fetch("items").length
+              events.items.zip(expected.fetch("items")).each do |actual, reference|
+                  abort "installed prediction differs" unless actual.time == Time.iso8601(reference.fetch("time")) &&
+                      actual.type.to_s == reference.fetch("type") &&
+                      (actual.height_m - reference.fetch("height_m")).abs <= 1e-9
+              end
+              puts JSON.generate(check: "prediction", event_count: events.items.length,
+                  first_three_heights_m: events.items.first(3).map(&:height_m))
+          end
+          abort "SDK was loaded from checkout, not the just-built installed gem" unless installed
+          puts "INSTALLED_GEM_CONSUMER_GREEN"

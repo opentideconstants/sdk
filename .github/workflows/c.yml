@@ -1,0 +1,16 @@
+name: C SDK
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - run: cmake -S c -B c/build -DOTC_BUILD_TESTS=ON
+      - run: cmake --build c/build --parallel 1
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+        with: { ruby-version: "3.3" }
+      - run: ruby c/tests/materialize_vectors.rb c/build/native-vectors
+      - run: ctest --test-dir c/build --output-on-failure
