@@ -1,0 +1,68 @@
+{
+  "name": "opentideconstants",
+  "version": "0.1.0",
+  "description": "Read OpenTideConstants releases: tidal harmonic constants with provenance, validation and licences",
+  "license": "MIT",
+  "author": "Jordan Ritter",
+  "homepage": "https://opentideconstants.org",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/opentideconstants/sdk.git",
+    "directory": "js"
+  },
+  "keywords": [
+    "tides",
+    "tidal constants",
+    "harmonics",
+    "opentideconstants"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "otc": "./bin/otc.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json",
+    "./http": {
+      "types": "./dist/http/routes.d.ts",
+      "import": "./dist/http/routes.js",
+      "default": "./dist/http/routes.js"
+    }
+  },
+  "imports": {
+    "#node": {
+      "node": "./dist/node.js",
+      "default": "./dist/no-node.js"
+    }
+  },
+  "files": [
+    "dist",
+    "bin",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "RELEASE.md",
+    "supported-formats.json"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "node scripts/clean.mjs && tsc -p tsconfig.json && tsc -p tsconfig.browser.json && node -e \"require('node:fs').copyFileSync('src/predict/production-facts.json','dist/predict/production-facts.json')\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json",
+    "test:unit": "node --test test/unit.test.mjs test/file-origin-doi.test.mjs test/catalog-session-doi.test.mjs test/node-auto-update-doi.test.mjs test/units.test.mjs test/bbox.test.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "playwright": "1.60.0",
+    "typescript": "6.0.3"
+  }
+}
