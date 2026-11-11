@@ -1,0 +1,114 @@
+name: Typescript SDK
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: "24" }
+      - run: npm ci --prefix js && npm run build --prefix js
+      - run: npm run test:unit --prefix js
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+        with: { ruby-version: "3.4" }
+      - name: Check installed npm distribution
+        run: |
+          ruby <<'RUBY'
+          require 'json'
+          require 'digest'
+          require 'fileutils'
+          require 'tmpdir'
+          require 'uri'
+
+          repository = Dir.pwd
+          run = lambda do |environment, arguments, directory|
+              abort "Command failed: #{arguments.inspect}" unless system(environment, *arguments, chdir: directory)
+          end
+          Dir.mktmpdir('otc-package-') do |temporary|
+              package_directory = File.join(temporary, 'package')
+              consumer = File.join(temporary, 'consumer')
+              FileUtils.mkdir_p([package_directory, consumer])
+              run.call({}, ['npm', 'pack', '--offline', '--pack-destination', package_directory], File.join(repository, 'js'))
+              archives = Dir.glob(File.join(package_directory, '*.tgz'))
+              abort 'Expected one npm archive' unless archives.length == 1
+              puts "Packed archive SHA256: #{Digest::SHA256.file(archives.first).hexdigest}"
+              File.write(File.join(consumer, 'package.json'), JSON.generate({private: true, type: 'module'}))
+              run.call({}, ['npm', 'install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', archives.first], consumer)
+              installed = File.realpath(File.join(consumer, 'node_modules/opentideconstants'))
+              %w[supported-formats.json dist/fold-table.js dist/predict/production-facts.json].each do |relative|
+                  abort "Packaged resource differs: #{relative}" unless File.binread(File.join(installed, relative)) == File.binread(File.join(repository, 'js', relative))
+                  puts "Packaged resource exact: #{relative}"
+              end
+              manifest = JSON.parse(File.read(File.join(installed, 'package.json')))
+              binary = File.expand_path(manifest.fetch('bin').fetch('otc'), installed)
+              abort 'Invalid installed CLI path' unless binary.start_with?(installed + '/') && File.file?(binary)
+              run.call({}, ['node', '--check', binary], consumer)
+              expected = JSON.parse(File.read(File.join(repository, 'tests/prediction-extremes.json')))
+              environment = {
+                  'OTC_GOOD_FILE' => File.join(repository, 'tests/fixtures/good/OTC_20991231.2.jsonl'),
+                  'OTC_PREDICT_FILE' => File.join(repository, 'tests/fixtures/predict/OTC_20991231.7.json'),
+                  'OTC_EXPECTED_ITEMS' => JSON.generate(expected.fetch('items')),
+                  'OTC_EXPECTED_ROOT' => URI::DEFAULT_PARSER.escape("file://#{installed}/")
+              }
+              File.write(File.join(consumer, 'consumer.mjs'), <<~'JAVASCRIPT')
+                  import assert from "node:assert/strict";
+                  import { createRequire } from "node:module";
+
+                  const target = process.env.OTC_PACKAGE_TARGET ?? "opentideconstants";
+                  const httpTarget = process.env.OTC_HTTP_TARGET ?? "opentideconstants/http";
+                  const sdk = await import(target);
+                  const http = await import(httpTarget);
+                  assert.equal(typeof http.handleRoute, "function");
+                  const reader = await sdk.OpenTideConstants.open({ file: process.env.OTC_GOOD_FILE });
+                  try {
+                      const station = reader.stationByAlias("noaa", "9900001");
+                      assert.equal(station?.station_id, "OTC-T-0001");
+                      assert.equal(station.recommendedSet?.constituent("M2")?.amplitude_m, 0.5);
+                      console.log("LOOKUP station=OTC-T-0001 M2=0.5 exact");
+                  } finally {
+                      await reader.close();
+                  }
+                  const prediction = await sdk.OpenTideConstants.open({ file: process.env.OTC_PREDICT_FILE, mode: "eager" });
+                  try {
+                      const expected = JSON.parse(process.env.OTC_EXPECTED_ITEMS);
+                      const first = new Date(expected[0].time);
+                      const start = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), first.getUTCDate()));
+                      const stop = new Date(start.getTime() + 3 * 86400000);
+                      const result = await prediction.extremes("OTC-P-0001", { start, stop });
+                      assert.equal(result.items.length, expected.length);
+                      result.items.forEach((item, i) => {
+                          assert.equal(item.time.getTime(), new Date(expected[i].time).getTime());
+                          assert.equal(item.type, expected[i].type);
+                          assert.ok(Math.abs(item.height_m - expected[i].height_m) < 1e-12);
+                          assert.equal(item.local_time, expected[i].local_time);
+                          assert.equal(item.utc_offset_s, expected[i].utc_offset_s);
+                      });
+                      console.log(`PREDICTION events=${result.items.length} pinned times/types exact, heights within 1e-12 m`);
+                      console.log(JSON.stringify({ observation: result.items.map(item => [item.time.getTime(), item.type, item.height_m]) }));
+                  } finally {
+                      await prediction.close();
+                  }
+                  const rootOrigin = import.meta.resolve(target);
+                  const httpOrigin = import.meta.resolve(httpTarget);
+                  console.log(JSON.stringify({ rootOrigin, httpOrigin, installed: rootOrigin.startsWith(process.env.OTC_EXPECTED_ROOT) && httpOrigin.startsWith(process.env.OTC_EXPECTED_ROOT) }));
+                  assert.ok(rootOrigin.startsWith(process.env.OTC_EXPECTED_ROOT), "public root must resolve inside isolated installed package");
+                  assert.ok(httpOrigin.startsWith(process.env.OTC_EXPECTED_ROOT), "HTTP export must resolve inside isolated installed package");
+                  assert.equal(typeof createRequire(import.meta.url)("opentideconstants").OpenTideConstants.open, "function");
+              JAVASCRIPT
+              run.call(environment, ['node', 'consumer.mjs'], consumer)
+              run.call({'OTC_BBOX_PACKAGE' => URI::DEFAULT_PARSER.escape("file://#{installed}/dist/index.js")}, ['node', '--test', 'test/bbox.test.mjs'], File.join(repository, 'js'))
+              File.write(File.join(consumer, 'consumer.ts'), <<~TYPESCRIPT)
+                  import { OpenTideConstants } from "opentideconstants";
+                  import { handleRoute } from "opentideconstants/http";
+                  export const open: typeof OpenTideConstants.open = OpenTideConstants.open;
+                  export const route: typeof handleRoute = handleRoute;
+              TYPESCRIPT
+              File.write(File.join(consumer, 'tsconfig.json'), JSON.generate({compilerOptions: {noEmit: true, strict: true, skipLibCheck: false, target: 'ES2022', lib: %w[ES2022 DOM], module: 'nodenext', moduleResolution: 'nodenext', types: []}, files: ['consumer.ts']}))
+              compiler = File.join(repository, 'js/node_modules/typescript/bin/tsc')
+              run.call({}, ['node', compiler, '-p', 'tsconfig.json'], consumer)
+              puts 'Installed root, HTTP export, CLI, resources, lookup, predictions and declarations passed'
+          end
+          RUBY
