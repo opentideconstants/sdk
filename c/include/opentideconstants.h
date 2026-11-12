@@ -795,6 +795,13 @@ typedef struct otc_datum_level {
 } otc_datum_level;
 /* Datum strings borrow from st; ranges require matching kind and epoch. */
 OTC_API otc_status otc_datums(otc_release *rel, const otc_station_t *st, const char *set_id, otc_datum_info *info, otc_datum_level *out, size_t cap, size_t *count);
+/* Source datum discovery, independent of prediction support. The caller-buffer
+ * JSON contains station_id, selected_set_id, prediction_binding, declarations
+ * and alternative_paths. Original source candidates/provenance keep their
+ * units, frames and qualifications; discovery does not bind model zero. An
+ * explicit set uses the same identity/commercial checks as otc_datums. */
+OTC_API otc_status otc_datum_sources_json(otc_release *rel, const otc_station_t *station,
+                                       const char *set_id, char *buf, size_t len, size_t *needed);
 /* Native prediction. Output timestamps are UTC seconds; intervals are half-open. */
 typedef struct otc_astro_tab otc_astro_tab;
 typedef enum otc_prediction_method { OTC_PREDICTION_METHOD_HARMONIC, OTC_PREDICTION_METHOD_FOLDED_OFFSETS, OTC_PREDICTION_METHOD_OFFSETS, OTC_PREDICTION_METHOD_OTHER, OTC_PREDICTION_METHOD_UNSET = -1 } otc_prediction_method;

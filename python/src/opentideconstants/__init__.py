@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from ._predict._astro import AstroTable
     from ._predict._results import (HeightSeries, ExtremeList, CurrentSeries, CurrentEventList, HeightPoint, Extreme,
-                                   CurrentPoint, CurrentEvent, DatumInfo, DatumLevel, Ranges)
+                                   CurrentPoint, CurrentEvent, DatumInfo, DatumLevel, Ranges, DatumSources,
+                                   DatumPredictionBinding, DatumDeclaration, DatumAlternativePath)
 
 from ._client import DEFAULT_BASE_URL, OpenTideConstants, __version__
 from ._enums import (AliasSystem, CanaryStatus, DecisionOutcome, DecisionTier, DroppedReason, FallbackReason, Format,
@@ -60,6 +61,7 @@ __all__ = [
     # prediction
     "AstroTable", "HeightSeries", "ExtremeList", "CurrentSeries", "CurrentEventList", "HeightPoint", "Extreme",
     "CurrentPoint", "CurrentEvent", "DatumInfo", "DatumLevel", "Ranges", "ExtremeType", "CurrentEventType",
+    "DatumSources", "DatumPredictionBinding", "DatumDeclaration", "DatumAlternativePath",
     "PredictionMethod", "NoConstantsError", "QuantityMismatchError", "UnsupportedConventionError",
     "NoAstroTableError", "UnsupportedConstituentError", "TimeOutOfRangeError", "DatumUnavailableError",
     "BinNotFoundError", "ExtremesOnlyError", "LocalTimeUnavailableError", "UnknownTimeZoneError",
@@ -72,7 +74,7 @@ __all__ = [
 from ._errors import (NoConstantsError, QuantityMismatchError, UnsupportedConventionError, NoAstroTableError, UnsupportedConstituentError, TimeOutOfRangeError, DatumUnavailableError, BinNotFoundError, ExtremesOnlyError, LocalTimeUnavailableError, UnknownTimeZoneError, ReferenceUnavailableError, HistoricalOffsetsExcludedError)
 from ._enums import ExtremeType, CurrentEventType, PredictionMethod
 
-_PREDICTION_TYPES = ["AstroTable", "HeightSeries", "ExtremeList", "CurrentSeries", "CurrentEventList", "HeightPoint", "Extreme", "CurrentPoint", "CurrentEvent", "DatumInfo", "DatumLevel", "Ranges"]
+_PREDICTION_TYPES = ["AstroTable", "HeightSeries", "ExtremeList", "CurrentSeries", "CurrentEventList", "HeightPoint", "Extreme", "CurrentPoint", "CurrentEvent", "DatumInfo", "DatumLevel", "Ranges", "DatumSources", "DatumPredictionBinding", "DatumDeclaration", "DatumAlternativePath"]
 
 def __getattr__(name):
     if name in _PREDICTION_TYPES:

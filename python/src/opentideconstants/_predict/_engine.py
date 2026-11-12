@@ -14,7 +14,9 @@ from .._enums import ExtremeType, CurrentEventType, PredictionMethod
 from .._models import Station, freeze, _subordinate_offset_models
 from ._astro import AstroTable, instant, utc, angle
 from ._harmonic import Sum, DailySum, events, RAD, _unrounded_events
-from ._results import HeightPoint, Extreme, CurrentPoint, CurrentEvent, HeightSeries, ExtremeList, CurrentSeries, CurrentEventList, DatumInfo, DatumLevel, Ranges
+from ._results import (HeightPoint, Extreme, CurrentPoint, CurrentEvent, HeightSeries, ExtremeList, CurrentSeries,
+                      CurrentEventList, DatumInfo, DatumLevel, Ranges, DatumSources, DatumPredictionBinding,
+                      DatumDeclaration, DatumAlternativePath)
 
 
 def _validate_offset_arguments(offset_id, set_id):
@@ -117,6 +119,19 @@ def _chosen(release, station, set_id):
     if release._commercial_only and constants.licence.commercial_use is not True:
         raise X.InvalidArgumentError(f'commercial_only refuses set_id {set_id!r}')
     return constants
+
+
+def _default_event_offset_id(station):
+    """Eligible user-default events reuse the ordinary NOAA offset path and its guards."""
+    constants = station.recommended_set
+    offsets = station.raw.get('subordinate_offsets')
+    if (station.type != 'subordinate' or constants is None or constants.source != 'fes2022'
+            or constants.source_type != 'model' or constants.quantity != 'water_level'
+            or constants.qc_status != 'flagged' or constants.raw.get('fallback') is None
+            or not offsets or offsets.get('offset_id') is not None or offsets.get('vintage') is not None):
+        return None
+    return next((identity for identity, model in _subordinate_offset_models(station.raw).items()
+                 if model is offsets), None)
 
 
 def _table(release, constants):
@@ -1191,6 +1206,202 @@ def datums(release, station, set_id=None, all_sets=False) -> DatumInfo | tuple[D
         return _datum_info(constants.set_id, _retained_datum(release, station, constants))
     offsets = station.raw.get('subordinate_offsets')
     return _datum_info(None, _retained_datum(release, station, offsets=offsets)) if offsets else None
+
+
+def _datum_limitations(datum):
+    datum = datum or {}
+    basis = (datum.get('basis') or {}).get(datum.get('chart_datum')) or {}
+    limitations = []
+    for item in (datum, basis):
+        if item is basis and basis.get('kind') != 'published':
+            kind = basis.get('kind')
+            if isinstance(kind, str) and kind:
+                limitations.append(kind)
+        for field in ('flags', 'limitations'):
+            values = item.get(field)
+            if isinstance(values, (list, tuple)):
+                limitations.extend(value for value in values if isinstance(value, str) and value)
+        reliability = item.get('reliability') or {}
+        values = reliability.get('limitations')
+        if isinstance(values, (list, tuple)):
+            limitations.extend(value for value in values if isinstance(value, str) and value)
+        reason = (item.get('fallback') or {}).get('reason')
+        if isinstance(reason, str) and reason:
+            limitations.append(reason)
+    return tuple(dict.fromkeys(limitations))
+
+
+def _datum_field(path, key):
+    return path + '[' + json.dumps(key, ensure_ascii=False) + ']'
+
+
+def _datum_metadata_declarations(metadata, path):
+    """The eight closed retained metadata paths, in their common declaration order."""
+    if not isinstance(metadata, Mapping):
+        return
+    paths = (('DATUM INFORMATION',), ('source_header', 'DATUM INFORMATION'),
+             ('original_row_json', 'DATUM INFORMATION'),
+             ('source_parsed_harmonics', 'station', 'datum_elevation_cm'),
+             ('source_parsed_harmonics', 'station', 'msl_above_datum_cm'),
+             ('source_parsed_harmonics', 'station', 'msl_elevation_cm'))
+    for segments in paths:
+        value, location = metadata, path
+        for key in segments:
+            value = value.get(key) if isinstance(value, Mapping) else None
+            location = _datum_field(location, key)
+            if key == 'original_row_json':
+                try:
+                    value = json.loads(value) if isinstance(value, str) else None
+                except ValueError:
+                    value = None
+                if not isinstance(value, dict):
+                    value = None
+                location += '::json'
+        if value is not None:
+            yield location, value
+    encoded = metadata.get('harmonic_models_json')
+    try:
+        models = json.loads(encoded) if isinstance(encoded, str) else None
+    except ValueError:
+        models = None
+    if isinstance(models, list):
+        for segments in (('datum',), ('source_observations', 'declared_input', 'measurement', 'datum')):
+            for index, model in enumerate(models):
+                value = model
+                location = _datum_field(path, 'harmonic_models_json') + f'::json[{index}]'
+                for key in segments:
+                    value = value.get(key) if isinstance(value, Mapping) else None
+                    location = _datum_field(location, key)
+                if value is not None:
+                    yield location, value
+
+
+def _datum_qualifications(release, route, path, owner=None, owner_path=None):
+    qualifications = []
+
+    def add(location, value, nonempty=False):
+        if value is None or (nonempty and isinstance(value, (str, tuple, list, Mapping)) and not value):
+            return
+        item = freeze({'field_path': location, 'value': value})
+        if item not in qualifications:
+            qualifications.append(item)
+
+    if route.get('qc_status') != 'ok':
+        add(_datum_field(path, 'qc_status'), route.get('qc_status'))
+    add(_datum_field(path, 'qc_flags'), route.get('qc_flags'), True)
+    for key in ('fallback', 'vintage'):
+        add(_datum_field(path, key), route.get(key))
+    datum = route.get('datum') or {}
+    datum_path = _datum_field(path, 'datum')
+    for key in ('flags', 'limitations', 'reliability', 'fallback'):
+        add(_datum_field(datum_path, key), datum.get(key), True)
+    for key, basis in sorted((datum.get('basis') or {}).items()):
+        if not isinstance(basis, Mapping):
+            continue
+        basis_path = _datum_field(_datum_field(datum_path, 'basis'), key)
+        if basis.get('kind') != 'published':
+            add(_datum_field(basis_path, 'kind'), basis.get('kind'))
+        for field in ('flags', 'limitations', 'reliability', 'fallback'):
+            add(_datum_field(basis_path, field), basis.get(field), True)
+    if owner is not None and owner.get('disposition') != 'retained':
+        add(_datum_field(owner_path, 'disposition'), owner.get('disposition'))
+    for field in ('licence_id', 'upstream_licence_id'):
+        for index, licence in enumerate(release._meta.get('licences') or ()):
+            if (route.get(field) is not None and licence.get('licence_id') == route[field]
+                    and 'commercial_use' in licence and licence['commercial_use'] is not True):
+                add(f'$release["licences"][{index}]["commercial_use"]', licence['commercial_use'])
+    return tuple(qualifications)
+
+
+def datum_sources(release, station, set_id=None) -> DatumSources:
+    station = _station(release, station)
+    _options(set_id)
+    selected = _chosen(release, station, set_id)
+    sources = station.raw.get('source_records') or ()
+    models = station.raw.get('constant_sets') or ()
+    declarations, alternatives = [], []
+    missing = object()
+
+    def owner_of(model):
+        aliases = {'gesla': 'gesla-fit', 'ticon': 'ticon-4'}
+        matches = [(index, record) for index, record in enumerate(sources)
+                   if aliases.get(record.get('source'), record.get('source')) == model.get('source')
+                   and all(record.get(key, missing) == model.get(key, missing)
+                           for key in ('source_record_id', 'source_version', 'source_model'))
+                   and model['set_id'] in (record.get('published_set_ids') or ())]
+        return matches[0] if len(matches) == 1 else (None, None)
+
+    def declare(scope, identity, source, path, candidate):
+        if set_id is not None and (scope == 'offset' or (scope == 'set' and identity != set_id)):
+            return
+        declarations.append(DatumDeclaration(scope, identity,
+            source.get('source'), source.get('source_record_id'), source.get('source_version'),
+            source.get('disposition'), source.get('licence_id'), source.get('upstream_licence_id'),
+            tuple(source.get('published_set_ids') or ()), path, freeze(candidate), freeze(source.get('provenance'))))
+
+    for index, source in enumerate(sources):
+        for number, candidate in enumerate(source.get('retained_datums') or ()):
+            identity = candidate.get('set_id')
+            model = next((model for model in models if model['set_id'] == identity), None) if identity else None
+            bound = (model is not None and owner_of(model)[1] is source
+                     and ('source_record_id' not in candidate or candidate['source_record_id'] == source.get('source_record_id'))
+                     and ('set_id' not in (candidate.get('input_binding') or {})
+                          or candidate['input_binding']['set_id'] == identity))
+            declare('set' if bound else 'station', identity if bound else None, source,
+                    f'$["source_records"][{index}]["retained_datums"][{number}]', candidate)
+        for path, candidate in _datum_metadata_declarations(source.get('original_metadata'),
+                f'$["source_records"][{index}]["original_metadata"]'):
+            declare('station', None, source, path, candidate)
+
+    for index, model in enumerate(models):
+        datum = model.get('datum')
+        owner_index, owner = owner_of(model)
+        source = dict(model, disposition=owner.get('disposition') if owner is not None else None,
+                      published_set_ids=owner.get('published_set_ids') if owner is not None else (),
+                      provenance=model.get('provenance', owner.get('provenance') if owner is not None else None))
+        path = f'$["constant_sets"][{index}]'
+        if datum is not None:
+            declare('set', model['set_id'], source, _datum_field(path, 'datum'), datum)
+        qualifications = _datum_qualifications(release, model, path, owner,
+                            f'$["source_records"][{owner_index}]' if owner is not None else None)
+        alternatives.append(DatumAlternativePath('set', model['set_id'], None, None,
+                            (datum or {}).get('chart_datum'), freeze(datum), qualifications))
+
+    offsets = station.raw.get('subordinate_offsets')
+    offset_routes = []
+    if offsets is not None:
+        reference = offsets.get('reference_station_id')
+        identity = offsets.get('offset_id')
+        if identity is None:
+            identity = station.station_id + '/subordinate-offsets/' + reference if reference else None
+        offset_routes.append((offsets, identity, '$["subordinate_offsets"]'))
+    offset_routes.extend((wrapper['offsets'], wrapper.get('offset_id'),
+                          f'$["subordinate_offset_alternatives"][{index}]["offsets"]')
+                         for index, wrapper in enumerate(station.raw.get('subordinate_offset_alternatives') or ()))
+    for route, identity, path in offset_routes:
+        datum = route.get('datum')
+        qualifications = _datum_qualifications(release, route, path)
+        alternatives.append(DatumAlternativePath('offset', None, identity, route.get('reference_station_id'),
+                            (datum or {}).get('chart_datum'), freeze(datum), qualifications))
+        if datum is not None:
+            declare('offset', None, route, _datum_field(path, 'datum'), datum)
+
+    effective = ((selected.raw if selected is not None else offsets or {}).get('datum') or {})
+    chart = effective.get('chart_datum')
+    def finite(value):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    bound = isinstance(chart, str) and bool(chart) and (
+        (effective.get('zero') == 'chart_datum') if selected is None else
+        (finite((effective.get('named') or {}).get(chart))
+         and (finite(effective.get('msl_offset_m')) or effective.get('zero') == 'harmonic_mean')))
+    limitations = list(_datum_limitations(effective))
+    if not bound and selected is not None and selected.source == 'fes2022':
+        limitations.append('model_zero_not_bound_to_chart_datum')
+    limitations = tuple(dict.fromkeys(limitations))
+    binding = (DatumPredictionBinding(chart, 'qualified' if limitations else 'bound', limitations) if bound else
+               DatumPredictionBinding(None, 'unbound', limitations))
+    return DatumSources(station.station_id, selected.set_id if selected is not None else None,
+                        binding, tuple(declarations), tuple(alternatives))
 
 
 def ranges(release, station, set_id=None) -> Ranges:

@@ -51,6 +51,7 @@ typedef struct context {
     otc__sum total, minor;
     uint32_t omitted;
     int has_omitted;
+    int default_event_offsets;
 } context;
 
 static void clear_context(context *c)
@@ -171,7 +172,18 @@ static int historical_eligible(context *c)
     return !c->rel->commercial_only || (own->commercial_use && c->set->lic->commercial_use);
 }
 
-static otc_status build_context(context *c, otc_release *rel, const otc_station_t *station, const otc_predict_opts *opts, const char *quantity, int series)
+static int default_noaa_events(const otc_station_t *station, const otc_set *set, const cJSON *offsets)
+{
+    const cJSON *raw = set ? set->json : NULL;
+    const cJSON *vintage = otc__jget(offsets, "vintage");
+    return is(station->root, "type", "subordinate") && cJSON_IsObject(offsets) &&
+        !otc__jget(offsets, "offset_id") && (!vintage || cJSON_IsNull(vintage)) &&
+        is(raw, "source", "fes2022") && is(raw, "source_type", "model") &&
+        is(raw, "quantity", "water_level") && is(raw, "qc_status", "flagged") &&
+        cJSON_IsObject(otc__jget(raw, "fallback"));
+}
+
+static otc_status build_context(context *c, otc_release *rel, const otc_station_t *station, const otc_predict_opts *opts, const char *quantity, int series, int event_defaults)
 {
     const cJSON *tide, *currents, *row;
     const char *set_id = opts ? opts->set_id : NULL, *offset_id = opts ? opts->offset_id : NULL, *argument = opts ? opts->datum : NULL;
@@ -180,7 +192,7 @@ static otc_status build_context(context *c, otc_release *rel, const otc_station_
     int historical, ordinary, blocked_better;
     memset(c, 0, sizeof *c); c->rel = rel; c->station = station; c->uncertainty = NAN; c->sigma = 1;
 #if !defined(OTC_WITH_PREDICT) || !OTC_WITH_PREDICT
-    (void)quantity; (void)series; (void)set_id; (void)offset_id; (void)argument; (void)bin;
+    (void)quantity; (void)series; (void)set_id; (void)offset_id; (void)argument; (void)bin; (void)event_defaults;
     return OTC_E_NOT_BUILT;
 #endif
     if (!rel || !station || station->rel != rel || (opts && opts->struct_size < sizeof *opts)) return OTC_E_INVALID_ARGUMENT;
@@ -196,6 +208,9 @@ static otc_status build_context(context *c, otc_release *rel, const otc_station_
     tide = otc__jget(station->root, "subordinate_offsets");
     currents = otc__jget(station->root, "current_offsets");
     historical = otc__jstr(tide, "offset_id") != NULL;
+    if (event_defaults && !set_id && !offset_id && default_noaa_events(station, c->set, tide)) {
+        ordinary = 0; c->default_event_offsets = 1;
+    }
     if (offset_id) {
         if (!historical || !is(tide, "offset_id", offset_id)) return otc__fail(rel, OTC_E_INVALID_ARGUMENT, "offset_id is not a profile of this station");
         ordinary = 0;
@@ -285,6 +300,18 @@ static otc_status result_info(context *c, const otc_predict_opts *opts, int tide
         COPY(current_validity, otc__jstr(vintage, "current_validity")); COPY(current_accuracy, otc__jstr(vintage, "current_accuracy"));
         COPY(reference_set_id, otc__jstr(c->set->json, "set_id")); COPY(reference_source_version, otc__jstr(c->set->json, "source_version")); COPY(reference_2020_equivalence, otc__jstr(vintage, "reference_2020_equivalence"));
         COPY(source_note, "OTC historical-offset calculation using NOAA2020 parameters; retired NOAA profile; current validity unestablished; current accuracy unverified.");
+    } else if (tides && c->default_event_offsets) {
+        const char *station_id = otc__jstr(c->station->root, "station_id");
+        const char *reference_id = otc__jstr(c->offsets, "reference_station_id");
+        size_t size = strlen(station_id) + strlen(reference_id) + sizeof "/subordinate-offsets/";
+        char *route = malloc(size);
+        if (!route) { otc_prediction_info_clear(info); return OTC_E_NOMEM; }
+        snprintf(route, size, "%s/subordinate-offsets/%s", station_id, reference_id);
+        info->offset_id = own_string(storage, "offset_id", route); free(route);
+        if (!info->offset_id) { otc_prediction_info_clear(info); return OTC_E_NOMEM; }
+        info->set_id = NULL;
+        COPY(offset_source, otc__jstr(c->offsets, "source")); COPY(offset_source_version, otc__jstr(c->offsets, "source_version"));
+        COPY(reference_set_id, otc__jstr(c->set->json, "set_id")); COPY(reference_source_version, otc__jstr(c->set->json, "source_version"));
     }
 #undef COPY
     return OTC_OK;
@@ -345,7 +372,7 @@ otc_status otc_heights_at(otc_release *rel, const otc_station_t *station, const 
     reset_info(opts);
     if ((n && (!times || !out)) || (opts && opts->struct_size < sizeof *opts)) return OTC_E_INVALID_ARGUMENT;
     for (i = 0; i < n; i++) if (!otc__year((double)times[i])) return OTC_E_INVALID_ARGUMENT;
-    st = build_context(&c, rel, station, opts, "water_level", 1);
+    st = build_context(&c, rel, station, opts, "water_level", 1, 0);
     if (st != OTC_OK) return finish(&c, st, opts, 1);
     for (i = 0; i < n; i++) {
         out[i].t = times[i]; st = otc__sum_value(&c.total, (double)times[i], 0, 0, &out[i].height_m);
@@ -363,7 +390,7 @@ otc_status otc_heights(otc_release *rel, const otc_station_t *station, const otc
     if (count) *count = 0;
     st = otc__prediction_window(rel, opts, start, stop, 1); if (st != OTC_OK) return st;
     if (!count || (!out && cap)) return OTC_E_INVALID_ARGUMENT;
-    st = build_context(&c, rel, station, opts, "water_level", 1); if (st != OTC_OK) return finish_count(&c, st, opts, 1, count);
+    st = build_context(&c, rel, station, opts, "water_level", 1, 0); if (st != OTC_OK) return finish_count(&c, st, opts, 1, count);
     n = (size_t)((stop - start) / step + ((stop - start) % step != 0));
     for (i = 0; i < n; i++) {
         double value;
@@ -393,7 +420,7 @@ otc_status otc_extremes(otc_release *rel, const otc_station_t *station, const ot
     if (count) *count = 0;
     st = otc__prediction_window(rel, opts, start, stop, 0); if (st != OTC_OK) return st;
     if (!count || (!out && cap)) return OTC_E_INVALID_ARGUMENT;
-    st = build_context(&c, rel, station, opts, "water_level", 0); if (st != OTC_OK) return finish_count(&c, st, opts, 1, count);
+    st = build_context(&c, rel, station, opts, "water_level", 0, 1); if (st != OTC_OK) return finish_count(&c, st, opts, 1, count);
     if (c.method == OTC_PREDICTION_METHOD_OFFSETS && start != stop)
         margin = fmax(120.0, fmax(fabs(num(c.offsets, "time_offset_high_min", 0)), fabs(num(c.offsets, "time_offset_low_min", 0))) + 60.0) * 60.0;
     st = otc__events_find(&c.total, start - margin, stop + margin, 0, &events);
@@ -430,7 +457,7 @@ otc_status otc_currents(otc_release *rel, const otc_station_t *station, const ot
     if (count) *count = 0;
     st = otc__prediction_window(rel, opts, start, stop, 1); if (st != OTC_OK) return st;
     if (!count || (!out && cap)) return OTC_E_INVALID_ARGUMENT;
-    st = build_context(&c, rel, station, opts, "current", 1); if (st != OTC_OK) return finish_count(&c, st, opts, 0, count);
+    st = build_context(&c, rel, station, opts, "current", 1, 0); if (st != OTC_OK) return finish_count(&c, st, opts, 0, count);
     theta = num(c.current_bin, "azimuth_deg", 0) * OTC__RAD;
     n = (size_t)((stop - start) / step + ((stop - start) % step != 0));
     for (i = 0; i < n; i++) {
@@ -496,7 +523,7 @@ otc_status otc_current_events(otc_release *rel, const otc_station_t *station, co
     if (count) *count = 0;
     st = otc__prediction_window(rel, opts, start, stop, 0); if (st != OTC_OK) return st;
     if (!count || (!out && cap)) return OTC_E_INVALID_ARGUMENT;
-    st = build_context(&c, rel, station, opts, "current", 0); if (st != OTC_OK) return finish_count(&c, st, opts, 0, count);
+    st = build_context(&c, rel, station, opts, "current", 0, 0); if (st != OTC_OK) return finish_count(&c, st, opts, 0, count);
     if (c.method == OTC_PREDICTION_METHOD_OFFSETS) {
         kept = 0; c.has_omitted = 1;
         for (i = 0; i < 4; i++) if (isfinite(otc__jnum(c.offsets, time_keys[i])) && (i >= 2 || isfinite(otc__jnum(c.offsets, i == 0 ? "flood_amp_ratio" : "ebb_amp_ratio")))) {

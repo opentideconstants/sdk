@@ -23,7 +23,7 @@ import type { ConstantSet, Release, Station } from "./release.js";
 import { noteReleaseVersionDoi } from "./release.js";
 import { bgzfBootstrap, bgzfHttp, bgzfNames, hasBgzf, loadBgzf, requireBgzf } from './bgzf.js';
 import type {
-    BboxOptions, DownloadOptions, FileInfo, Format, LoadedFrom, Mode, NearOptions, NearestOptions, Nearby, OnNetworkError, OpenOptions,
+    DatumSources, BboxOptions, DownloadOptions, FileInfo, Format, LoadedFrom, Mode, NearOptions, NearestOptions, Nearby, OnNetworkError, OpenOptions,
     PruneOptions, ReleaseInfo, SearchOptions, StationFilters, Tombstone, UpdateResult,
 } from "./types.js";
 
@@ -781,6 +781,7 @@ async extremes(station: Station|string, options: Omit<prediction.HeightWindowOpt
 async currents(station: Station|string, options: prediction.CurrentWindowOptions): Promise<CurrentSeries> { return this.#current().currents(station,options); }
 async currentEvents(station: Station|string, options: Omit<prediction.CurrentWindowOptions,'stepS'>): Promise<CurrentEventList> { return this.#current().currentEvents(station,options); }
 datums(station: Station|string, options: prediction.DatumOptions = {}): DatumInfo|readonly DatumInfo[]|null { return this.#current().datums(station,options); }
+datumSources(station: Station|string, options: Pick<prediction.DatumOptions,'setId'> = {}): DatumSources { return this.#current().datumSources(station,options); }
 ranges(station: Station|string, options: prediction.RangeOptions = {}): Ranges { return this.#current().ranges(station,options); }
 get release(): Release {
 

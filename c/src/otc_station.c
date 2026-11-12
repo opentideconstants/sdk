@@ -365,6 +365,392 @@ otc_status otc_station_raw_json(const otc_station_t *st, char *buf, size_t len, 
     return st ? otc__copy_json(st->root, buf, len, needed) : OTC_E_INVALID_ARGUMENT;
 }
 
+/* Additive source discovery. All copies use the JSON helpers so embedded NULs
+ * in retained strings survive the caller-buffer projection. */
+static int discovery_add(cJSON *object, const char *key, cJSON *value)
+{
+    if (!value) return 0;
+    if (!cJSON_AddItemToObject(object, key, value)) { cJSON_Delete(value); return 0; }
+    return 1;
+}
+
+static int discovery_copy(cJSON *object, const char *key, const cJSON *value)
+{
+    return discovery_add(object, key, value ? otc__json_dup(value) : cJSON_CreateNull());
+}
+
+static int discovery_string(cJSON *object, const char *key, const char *value)
+{
+    return discovery_add(object, key, value ? cJSON_CreateString(value) : cJSON_CreateNull());
+}
+
+static int discovery_append(cJSON *array, cJSON *value)
+{
+    if (!value) return 0;
+    if (!cJSON_AddItemToArray(array, value)) { cJSON_Delete(value); return 0; }
+    return 1;
+}
+
+static int discovery_same_optional(const cJSON *a, const cJSON *b, const char *key)
+{
+    const cJSON *x = otc__jget(a, key), *y = otc__jget(b, key);
+    return (!x && !y) || (x && y && cJSON_Compare(x, y, 1));
+}
+
+static const cJSON *discovery_source(const otc_station_t *station, const cJSON *owner)
+{
+    const cJSON *source, *found = NULL;
+    cJSON_ArrayForEach(source, otc__jget(station->root, "source_records")) {
+        const cJSON *name = otc__jstr_item(source, "source"), *set_source = otc__jstr_item(owner, "source");
+        const cJSON *id;
+        int member = 0, source_matches = otc__jstr_is(name, "gesla") ? otc__jstr_is(set_source, "gesla-fit") :
+            otc__jstr_is(name, "ticon") ? otc__jstr_is(set_source, "ticon-4") : otc__jstr_same(name, set_source);
+        if (!source_matches ||
+            !discovery_same_optional(source, owner, "source_record_id") ||
+            !discovery_same_optional(source, owner, "source_version") ||
+            !discovery_same_optional(source, owner, "source_model")) continue;
+        cJSON_ArrayForEach(id, otc__jget(source, "published_set_ids"))
+            if (otc__jstr_same(id, otc__jstr_item(owner, "set_id"))) member = 1;
+        if (!member) continue;
+        if (found) return NULL;
+        found = source;
+    }
+    return found;
+}
+
+static int discovery_declaration(cJSON *array, const cJSON *source, const cJSON *attribution, const char *scope,
+                                 const cJSON *set_id, const char *path, const cJSON *candidate)
+{
+    static const char *keys[] = {"source", "source_record_id", "source_version", "licence_id", "upstream_licence_id"};
+    size_t i;
+    cJSON *entry = cJSON_CreateObject();
+    const cJSON *published = otc__jget(attribution, "published_set_ids"), *provenance = otc__jget(source, "provenance");
+    if (!provenance) provenance = otc__jget(attribution, "provenance");
+    if (!entry) return 0;
+    if (!discovery_string(entry, "scope", scope) || !discovery_copy(entry, "set_id", set_id) ||
+        !discovery_string(entry, "field_path", path) || !discovery_copy(entry, "candidate", candidate) ||
+        !discovery_copy(entry, "disposition", otc__jget(attribution, "disposition")) || !discovery_copy(entry, "provenance", provenance) ||
+        !discovery_add(entry, "published_set_ids", cJSON_IsArray(published) ? otc__json_dup(published) : cJSON_CreateArray())) goto failed;
+    for (i = 0; i < sizeof keys / sizeof keys[0]; i++)
+        if (!discovery_copy(entry, keys[i], otc__jget(source, keys[i]))) goto failed;
+    return discovery_append(array, entry);
+failed:
+    cJSON_Delete(entry); return 0;
+}
+
+static const cJSON *discovery_candidate_set(const otc_station_t *station, const cJSON *source, const cJSON *candidate)
+{
+    size_t i;
+    const cJSON *id = otc__jstr_item(candidate, "set_id"), *record = otc__jget(candidate, "source_record_id");
+    const cJSON *bound = otc__jget(otc__jget(candidate, "input_binding"), "set_id");
+    if (!id || !otc__jstr_len(id) || (record && !cJSON_Compare(record, otc__jget(source, "source_record_id"), 1)) ||
+        (bound && !cJSON_Compare(bound, id, 1))) return NULL;
+    for (i = 0; i < station->n_sets; i++)
+        if (otc__jstr_same(id, otc__jstr_item(station->sets[i].json, "set_id")) && discovery_source(station, station->sets[i].json) == source) return id;
+    return NULL;
+}
+
+static int discovery_metadata_value(cJSON *array, const cJSON *source, const cJSON *value, const char *path)
+{
+    return !value || cJSON_IsNull(value) || discovery_declaration(array, source, source, "station", NULL, path, value);
+}
+
+/* The eight recognized source metadata paths are intentionally explicit. */
+static int discovery_metadata(cJSON *array, const cJSON *source, size_t index)
+{
+    const cJSON *metadata = otc__jget(source, "original_metadata"), *value, *models, *model;
+    const char *numeric[] = {"datum_elevation_cm", "msl_above_datum_cm", "msl_elevation_cm"};
+    char base[128], path[512];
+    cJSON *decoded = NULL;
+    size_t i;
+    int pass, model_index;
+    snprintf(base, sizeof base, "$[\"source_records\"][%zu][\"original_metadata\"]", index);
+    snprintf(path, sizeof path, "%s[\"DATUM INFORMATION\"]", base);
+    if (!discovery_metadata_value(array, source, otc__jget(metadata, "DATUM INFORMATION"), path)) return 0;
+    snprintf(path, sizeof path, "%s[\"source_header\"][\"DATUM INFORMATION\"]", base);
+    if (!discovery_metadata_value(array, source, otc__jget(otc__jget(metadata, "source_header"), "DATUM INFORMATION"), path)) return 0;
+    value = otc__jget(metadata, "original_row_json");
+    if (cJSON_IsString(value)) {
+        if (otc__json_parse_st(value->valuestring, otc__jstr_len(value), &decoded) == OTC_E_NOMEM) return 0;
+        value = decoded;
+    }
+    snprintf(path, sizeof path, "%s[\"original_row_json\"]%s[\"DATUM INFORMATION\"]", base, decoded ? "::json" : "");
+    if (cJSON_IsObject(value) && !discovery_metadata_value(array, source, otc__jget(value, "DATUM INFORMATION"), path)) { cJSON_Delete(decoded); return 0; }
+    cJSON_Delete(decoded); decoded = NULL;
+    value = otc__jget(otc__jget(metadata, "source_parsed_harmonics"), "station");
+    for (i = 0; i < sizeof numeric / sizeof numeric[0]; i++) {
+        snprintf(path, sizeof path, "%s[\"source_parsed_harmonics\"][\"station\"][\"%s\"]", base, numeric[i]);
+        if (!discovery_metadata_value(array, source, otc__jget(value, numeric[i]), path)) return 0;
+    }
+    models = otc__jget(metadata, "harmonic_models_json");
+    if (cJSON_IsString(models)) {
+        if (otc__json_parse_st(models->valuestring, otc__jstr_len(models), &decoded) == OTC_E_NOMEM) return 0;
+        models = decoded;
+    }
+    for (pass = 0; pass < 2; pass++) {
+        model_index = 0;
+        if (cJSON_IsArray(models)) cJSON_ArrayForEach(model, models) {
+            if (!pass) {
+                value = otc__jget(model, "datum");
+                snprintf(path, sizeof path, "%s[\"harmonic_models_json\"]%s[%d][\"datum\"]", base, decoded ? "::json" : "", model_index);
+            } else {
+                value = otc__jget(otc__jget(otc__jget(otc__jget(model, "source_observations"), "declared_input"), "measurement"), "datum");
+                snprintf(path, sizeof path, "%s[\"harmonic_models_json\"]%s[%d][\"source_observations\"][\"declared_input\"][\"measurement\"][\"datum\"]", base, decoded ? "::json" : "", model_index);
+            }
+            if (!discovery_metadata_value(array, source, value, path)) { cJSON_Delete(decoded); return 0; }
+            model_index++;
+        }
+    }
+    cJSON_Delete(decoded);
+    return 1;
+}
+
+static int discovery_nonempty(const cJSON *value)
+{
+    if (!value || cJSON_IsNull(value)) return 0;
+    if (cJSON_IsString(value)) return otc__jstr_len(value) > 0;
+    if (cJSON_IsArray(value) || cJSON_IsObject(value)) return cJSON_GetArraySize(value) > 0;
+    return 1;
+}
+
+static int discovery_fact(cJSON *array, const char *path, const cJSON *value)
+{
+    cJSON *fact;
+    const cJSON *existing;
+    if (!value) return 1;
+    cJSON_ArrayForEach(existing, array)
+        if (otc__jstr_is(otc__jstr_item(existing, "field_path"), path) && cJSON_Compare(otc__jget(existing, "value"), value, 1)) return 1;
+    fact = cJSON_CreateObject();
+    if (!fact) return 0;
+    if (!discovery_string(fact, "field_path", path) || !discovery_copy(fact, "value", value)) { cJSON_Delete(fact); return 0; }
+    return discovery_append(array, fact);
+}
+
+static int discovery_fact_member(cJSON *array, const cJSON *object, const char *base, const char *key, int nonempty)
+{
+    const cJSON *value = otc__jget(object, key);
+    char *escaped = otc__json_escape_n(key, strlen(key)), *path;
+    size_t size;
+    int ok;
+    if (!escaped) return 0;
+    if (!value || (nonempty && !discovery_nonempty(value))) { free(escaped); return 1; }
+    size = strlen(base) + strlen(escaped) + 3;
+    path = malloc(size); if (!path) { free(escaped); return 0; }
+    snprintf(path, size, "%s[%s]", base, escaped); free(escaped);
+    ok = discovery_fact(array, path, value); free(path); return ok;
+}
+
+static int discovery_basis_order(const void *a, const void *b)
+{
+    return strcmp((*(const cJSON *const *)a)->string, (*(const cJSON *const *)b)->string);
+}
+
+static cJSON *discovery_qualifications(const otc_release *rel, const otc_station_t *station,
+                                      const cJSON *owner, const cJSON *source, const char *base)
+{
+    static const char *detail[] = {"flags", "limitations", "reliability", "fallback"};
+    static const char *licence_keys[] = {"licence_id", "upstream_licence_id"};
+    cJSON *array = cJSON_CreateArray();
+    const cJSON *datum = otc__jget(owner, "datum"), *basis = otc__jget(datum, "basis"), *value;
+    const cJSON **ordered = NULL;
+    char path[1024], datum_path[160];
+    size_t i, j, n = (size_t)cJSON_GetArraySize(basis);
+    if (!array) return NULL;
+    value = otc__jget(owner, "qc_status");
+    if (value && !otc__jstr_is(value, "ok") && !discovery_fact_member(array, owner, base, "qc_status", 0)) goto failed;
+    if (!discovery_fact_member(array, owner, base, "qc_flags", 1) ||
+        !discovery_fact_member(array, owner, base, "fallback", 0) || !discovery_fact_member(array, owner, base, "vintage", 0)) goto failed;
+    snprintf(datum_path, sizeof datum_path, "%s[\"datum\"]", base);
+    for (i = 0; i < sizeof detail / sizeof detail[0]; i++)
+        if (!discovery_fact_member(array, datum, datum_path, detail[i], 1)) goto failed;
+    if (n) { ordered = malloc(n * sizeof *ordered); if (!ordered) goto failed; }
+    i = 0; cJSON_ArrayForEach(value, basis) ordered[i++] = value;
+    qsort(ordered, n, sizeof *ordered, discovery_basis_order);
+    for (i = 0; i < n; i++) {
+        char *escaped = otc__json_escape_n(ordered[i]->string, strlen(ordered[i]->string)), *basis_path;
+        size_t size;
+        if (!escaped) goto failed;
+        size = strlen(datum_path) + strlen(escaped) + sizeof "[\"basis\"][]";
+        basis_path = malloc(size); if (!basis_path) { free(escaped); goto failed; }
+        snprintf(basis_path, size, "%s[\"basis\"][%s]", datum_path, escaped); free(escaped);
+        value = otc__jget(ordered[i], "kind");
+        if (value && !otc__jstr_is(value, "published") && !discovery_fact_member(array, ordered[i], basis_path, "kind", 0)) { free(basis_path); goto failed; }
+        for (j = 0; j < sizeof detail / sizeof detail[0]; j++)
+            if (!discovery_fact_member(array, ordered[i], basis_path, detail[j], 1)) { free(basis_path); goto failed; }
+        free(basis_path);
+    }
+    i = 0;
+    cJSON_ArrayForEach(value, otc__jget(station->root, "source_records")) {
+        if (value == source && otc__jget(source, "disposition") && !otc__jstr_is(otc__jstr_item(source, "disposition"), "retained")) {
+            snprintf(path, sizeof path, "$[\"source_records\"][%zu][\"disposition\"]", i);
+            if (!discovery_fact(array, path, otc__jget(source, "disposition"))) goto failed;
+        }
+        i++;
+    }
+    for (j = 0; j < sizeof licence_keys / sizeof licence_keys[0]; j++) {
+        const cJSON *id = otc__jstr_item(owner, licence_keys[j]);
+        i = 0;
+        cJSON_ArrayForEach(value, otc__jget(rel->meta, "licences")) {
+            const cJSON *commercial = otc__jget(value, "commercial_use");
+            if (id && otc__jstr_same(id, otc__jstr_item(value, "licence_id")) && commercial && !cJSON_IsTrue(commercial)) {
+                snprintf(path, sizeof path, "$release[\"licences\"][%zu][\"commercial_use\"]", i);
+                if (!discovery_fact(array, path, commercial)) goto failed;
+            }
+            i++;
+        }
+    }
+    free(ordered); return array;
+failed:
+    free(ordered); cJSON_Delete(array); return NULL;
+}
+
+static int discovery_limit(cJSON *array, const cJSON *value)
+{
+    const cJSON *item;
+    if (!cJSON_IsString(value) || !otc__jstr_len(value)) return 1;
+    cJSON_ArrayForEach(item, array) if (otc__jstr_same(item, value)) return 1;
+    return discovery_append(array, otc__json_dup(value));
+}
+
+static int discovery_limits(cJSON *array, const cJSON *owner)
+{
+    const char *keys[] = {"flags", "limitations"};
+    const cJSON *value;
+    size_t i;
+    for (i = 0; i < sizeof keys / sizeof keys[0]; i++)
+        cJSON_ArrayForEach(value, otc__jget(owner, keys[i])) if (!discovery_limit(array, value)) return 0;
+    cJSON_ArrayForEach(value, otc__jget(otc__jget(owner, "reliability"), "limitations")) if (!discovery_limit(array, value)) return 0;
+    return discovery_limit(array, otc__jget(otc__jget(owner, "fallback"), "reason"));
+}
+
+static int discovery_alternative(cJSON *array, const otc_release *rel, const otc_station_t *station, const cJSON *owner,
+                                 const char *kind, const cJSON *offset_id, const char *path)
+{
+    cJSON *entry = cJSON_CreateObject();
+    const cJSON *datum = otc__jget(owner, "datum");
+    if (!entry) return 0;
+    if (!discovery_string(entry, "kind", kind) ||
+        !discovery_copy(entry, "set_id", !strcmp(kind, "set") ? otc__jget(owner, "set_id") : NULL) ||
+        !discovery_copy(entry, "offset_id", offset_id) ||
+        !discovery_copy(entry, "reference_station_id", !strcmp(kind, "offset") ? otc__jget(owner, "reference_station_id") : NULL) ||
+        !discovery_copy(entry, "chart_datum", otc__jget(datum, "chart_datum")) ||
+        !discovery_copy(entry, "datum", datum) ||
+        !discovery_add(entry, "qualifications", discovery_qualifications(rel, station, owner,
+            !strcmp(kind, "set") ? discovery_source(station, owner) : NULL, path))) {
+        cJSON_Delete(entry); return 0;
+    }
+    return discovery_append(array, entry);
+}
+
+otc_status otc_datum_sources_json(otc_release *rel, const otc_station_t *station,
+                                 const char *set_id, char *buf, size_t len, size_t *needed)
+{
+    const otc_set *selected;
+    const cJSON *owner, *source, *candidate, *datum, *offsets, *chart, *basis, *value;
+    cJSON *result = NULL, *binding, *declarations, *alternatives, *limitations;
+    otc_status status = OTC_E_NOMEM;
+    size_t i, j;
+    char path[160];
+    int bound, has_offsets;
+    if (needed) *needed = 0;
+    if (buf && len) buf[0] = '\0';
+    if (!rel || !station || station->rel != rel || (!buf && len)) return OTC_E_INVALID_ARGUMENT;
+    selected = station->rec;
+    if (set_id) {
+        selected = NULL;
+        for (i = 0; i < station->n_sets; i++)
+            if (otc__jstr_is(otc__jstr_item(station->sets[i].json, "set_id"), set_id)) { selected = &station->sets[i]; break; }
+        if (!selected || (rel->commercial_only && (!selected->lic || !selected->lic->commercial_use)))
+            return otc__fail(rel, OTC_E_INVALID_ARGUMENT, "set_id is unavailable%s", rel->commercial_only ? " (commercial_only)" : "");
+    }
+    offsets = otc__jget(station->root, "subordinate_offsets");
+    has_offsets = cJSON_IsObject(offsets);
+    owner = selected ? selected->json : has_offsets ? offsets : NULL;
+    datum = otc__jget(owner, "datum"); chart = otc__jstr_item(datum, "chart_datum");
+    value = chart ? otc__jget(otc__jget(datum, "named"), chart->valuestring) : NULL;
+    bound = chart && otc__jstr_len(chart) && (selected ?
+        (cJSON_IsNumber(value) && isfinite(value->valuedouble) && (isfinite(otc__jnum(datum, "msl_offset_m")) || otc__jstr_is(otc__jstr_item(datum, "zero"), "harmonic_mean"))) :
+        (has_offsets && otc__jstr_is(otc__jstr_item(datum, "zero"), "chart_datum")));
+    basis = chart ? otc__jget(otc__jget(datum, "basis"), chart->valuestring) : NULL;
+    result = cJSON_CreateObject();
+    if (!result || !discovery_copy(result, "station_id", otc__jget(station->root, "station_id")) ||
+        !discovery_copy(result, "selected_set_id", selected ? otc__jget(selected->json, "set_id") : NULL)) goto done;
+    binding = cJSON_AddObjectToObject(result, "prediction_binding");
+    declarations = cJSON_AddArrayToObject(result, "declarations"); alternatives = cJSON_AddArrayToObject(result, "alternative_paths");
+    if (!binding || !declarations || !alternatives) goto done;
+    limitations = cJSON_CreateArray();
+    if (!limitations) goto done;
+    value = otc__jget(basis, "kind");
+    if (!discovery_limits(limitations, datum) ||
+        (value && !otc__jstr_is(value, "published") && !discovery_limit(limitations, value)) ||
+        !discovery_limits(limitations, basis)) { cJSON_Delete(limitations); goto done; }
+    if (!bound && selected && otc__jstr_is(otc__jstr_item(selected->json, "source"), "fes2022") &&
+        otc__jstr_is(otc__jstr_item(selected->json, "source_type"), "model")) {
+        cJSON *marker = cJSON_CreateString("model_zero_not_bound_to_chart_datum");
+        int ok = marker && discovery_limit(limitations, marker); cJSON_Delete(marker);
+        if (!ok) { cJSON_Delete(limitations); goto done; }
+    }
+    if (!discovery_copy(binding, "chart_datum", bound ? chart : NULL) ||
+        !discovery_string(binding, "status", !bound ? "unbound" : cJSON_GetArraySize(limitations) ? "qualified" : "bound")) { cJSON_Delete(limitations); goto done; }
+    if (!discovery_add(binding, "limitations", limitations)) goto done;
+    i = 0;
+    cJSON_ArrayForEach(source, otc__jget(station->root, "source_records")) {
+        j = 0;
+        cJSON_ArrayForEach(candidate, otc__jget(source, "retained_datums")) {
+            const cJSON *genuine_id = discovery_candidate_set(station, source, candidate);
+            if (cJSON_IsNull(candidate)) { j++; continue; }
+            if (!genuine_id || !set_id || otc__jstr_is(genuine_id, set_id)) {
+                snprintf(path, sizeof path, "$[\"source_records\"][%zu][\"retained_datums\"][%zu]", i, j);
+                if (!discovery_declaration(declarations, source, source, genuine_id ? "set" : "station", genuine_id, path, candidate)) goto done;
+            }
+            j++;
+        }
+        if (!discovery_metadata(declarations, source, i)) goto done;
+        i++;
+    }
+    for (i = 0; i < station->n_sets; i++) {
+        owner = station->sets[i].json; datum = otc__jget(owner, "datum");
+        snprintf(path, sizeof path, "$[\"constant_sets\"][%zu]", i);
+        if (!discovery_alternative(alternatives, rel, station, owner, "set", NULL, path)) goto done;
+        if (!datum || (set_id && !otc__jstr_is(otc__jstr_item(owner, "set_id"), set_id))) continue;
+        snprintf(path, sizeof path, "$[\"constant_sets\"][%zu][\"datum\"]", i);
+        if (!discovery_declaration(declarations, owner, discovery_source(station, owner), "set", otc__jget(owner, "set_id"), path, datum)) goto done;
+    }
+    if (has_offsets) {
+        const cJSON *id = otc__jget(offsets, "offset_id");
+        const char *station_id = otc__jstr(station->root, "station_id");
+        const char *reference_id = otc__jstr(offsets, "reference_station_id");
+        char *route = NULL;
+        cJSON *generated = NULL;
+        if (!id && station_id && reference_id) {
+            size_t size = strlen(station_id) + strlen(reference_id) + sizeof "/subordinate-offsets/";
+            route = malloc(size); if (!route) goto done;
+            snprintf(route, size, "%s/subordinate-offsets/%s", station_id, reference_id);
+            generated = cJSON_CreateString(route); free(route);
+            if (!generated) goto done;
+            id = generated;
+        }
+        if (!discovery_alternative(alternatives, rel, station, offsets, "offset", id, "$[\"subordinate_offsets\"]")) { cJSON_Delete(generated); goto done; }
+        cJSON_Delete(generated);
+        datum = otc__jget(offsets, "datum");
+        if (!set_id && datum && !discovery_declaration(declarations, offsets, offsets, "offset", NULL, "$[\"subordinate_offsets\"][\"datum\"]", datum)) goto done;
+    }
+    i = 0;
+    cJSON_ArrayForEach(candidate, otc__jget(station->root, "subordinate_offset_alternatives")) {
+        owner = otc__jget(candidate, "offsets");
+        snprintf(path, sizeof path, "$[\"subordinate_offset_alternatives\"][%zu][\"offsets\"]", i);
+        if (!discovery_alternative(alternatives, rel, station, owner, "offset", otc__jget(candidate, "offset_id"), path)) goto done;
+        datum = otc__jget(owner, "datum");
+        snprintf(path, sizeof path, "$[\"subordinate_offset_alternatives\"][%zu][\"offsets\"][\"datum\"]", i);
+        if (!set_id && datum && !discovery_declaration(declarations, owner, owner, "offset", NULL, path, datum)) goto done;
+        i++;
+    }
+    status = otc__copy_json(result, buf, len, needed);
+done:
+    cJSON_Delete(result);
+    return status;
+}
+
 otc_status otc_station_recommended_set(const otc_station_t *st, const otc_set **out)
 {
     if (!st || !out) return OTC_E_INVALID_ARGUMENT;

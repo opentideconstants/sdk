@@ -356,6 +356,8 @@ public final class OpenTideConstants {
     public func currentEvents(stationId:String,start:Date,stop:Date,binNumber:Int64?=nil,setId:String?=nil,units:String="m/s",profile:String?=nil)throws->CurrentEventList { try queryRelease().currentEvents(stationId:stationId,start:start,stop:stop,binNumber:binNumber,setId:setId,units:units,profile:profile) }
     public func datums(station:Station,setId:String?=nil,allSets:Bool=false)throws->DatumsResult { try queryRelease().datums(station:station,setId:setId,allSets:allSets) }
     public func datums(stationId:String,setId:String?=nil,allSets:Bool=false)throws->DatumsResult { try queryRelease().datums(stationId:stationId,setId:setId,allSets:allSets) }
+    public func datumSources(station:Station,setId:String?=nil)throws->DatumSources { try queryRelease().datumSources(station:station,setId:setId) }
+    public func datumSources(stationId:String,setId:String?=nil)throws->DatumSources { try queryRelease().datumSources(stationId:stationId,setId:setId) }
     public func ranges(station:Station,setId:String?=nil)throws->Ranges { try queryRelease().ranges(station:station,setId:setId) }
     public func ranges(stationId:String,setId:String?=nil)throws->Ranges { try queryRelease().ranges(stationId:stationId,setId:setId) }
     public func astroTable(id:String?=nil)throws->AstroTable? { try queryRelease().astroTable(id:id) }

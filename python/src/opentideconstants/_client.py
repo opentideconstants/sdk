@@ -1616,6 +1616,10 @@ class OpenTideConstants:
         """Datums using otc-predict-1."""
         return self._r().datums(station, set_id=set_id, all_sets=all_sets)
 
+    def datum_sources(self, station, *, set_id=None):
+        """Original datum declarations and alternative paths, separate from prediction binding."""
+        return self._r().datum_sources(station, set_id=set_id)
+
     def ranges(self, station, *, set_id=None):
         """Ranges using otc-predict-1."""
         return self._r().ranges(station, set_id=set_id)

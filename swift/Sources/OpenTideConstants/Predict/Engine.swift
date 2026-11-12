@@ -172,12 +172,179 @@ internal enum Predict {
         if let offsetId, offsetId != selectedOffset { throw OpenTideConstantsError.invalidArgument("profile and offset_id select different models") }
         return (setId ?? (profiles.isNull ? nil : selected), resolved, resolved, profiles.isNull ? "unmeasured" : binding["selection_status"].string, binding["selection_evidence"].string, offsetId ?? selectedOffset)
     }
-    static func context(_ release: Release, supplied: Station, quantity: Quantity, setId: String?, datum: String? = nil, binNumber: Int64? = nil, series: Bool = false, offsetId: String? = nil, profile: String? = nil) throws -> PredictionContext {
+    static func datumSources(_ release: Release, station: Station, selected: ConstantSet?, setId: String?) throws -> DatumSources {
+        var declarations: [DatumDeclaration] = []
+        var alternatives: [DatumAlternativePath] = []
+        let sets = try station.raw["constant_sets"].array.map { raw -> ConstantSet in
+            guard let identity = raw["set_id"].string, let model = station.constantSet(setId: identity) else {
+                throw OpenTideConstantsError.invalidRelease("raw constant set has no matching station model")
+            }
+            return model
+        }
+        func key(_ base: String, _ name: String) -> String { base + "[" + RetainedDatum.text(.string(name)) + "]" }
+        func owner(_ constants: ConstantSet) -> (Int, JSONValue)? {
+            let matches = station.sourceRecords.enumerated().filter { _, source in
+                let aliases = ["gesla": "gesla-fit", "ticon": "ticon-4"]
+                return (aliases[source.source] ?? source.source) == constants.source
+                    && ["source_record_id", "source_version", "source_model"].allSatisfy {
+                        source.raw.object.keys.contains($0) == constants.raw.object.keys.contains($0)
+                            && source.raw[$0] == constants.raw[$0]
+                    }
+                    && source.publishedSetIds.contains(constants.setId)
+            }
+            guard matches.count == 1, let match = matches.first else { return nil }
+            return (match.offset, match.element.raw)
+        }
+        func declaration(_ candidate: JSONValue, path: String, scope: String, boundSet: String?, metadata: JSONValue) {
+            guard !candidate.isNull, setId == nil || scope == "station" || (scope == "set" && boundSet == setId) else { return }
+            declarations.append(DatumDeclaration(scope: scope, setId: boundSet, source: metadata["source"].string,
+                sourceRecordId: metadata["source_record_id"].string, sourceVersion: metadata["source_version"].string,
+                disposition: metadata["disposition"].string, licenceId: metadata["licence_id"].string,
+                upstreamLicenceId: metadata["upstream_licence_id"].string,
+                publishedSetIds: metadata["published_set_ids"].array.compactMap(\.string), fieldPath: path,
+                candidate: candidate, provenance: metadata["provenance"]))
+        }
+        func nonempty(_ value: JSONValue) -> Bool {
+            switch value {
+            case .null: return false
+            case .array(let values): return !values.isEmpty
+            case .object(let values): return !values.isEmpty
+            case .string(let value): return !value.isEmpty
+            default: return true
+            }
+        }
+        func qualifications(_ route: JSONValue, path: String, sourceOwner: (Int, JSONValue)?) -> [JSONValue] {
+            var result: [JSONValue] = []
+            func emit(_ path: String, _ value: JSONValue) {
+                let entry: JSONValue = .object(["field_path": .string(path), "value": value])
+                if !result.contains(entry) { result.append(entry) }
+            }
+            if !route["qc_status"].isNull, route["qc_status"].string != "ok" { emit(key(path, "qc_status"), route["qc_status"]) }
+            if nonempty(route["qc_flags"]) { emit(key(path, "qc_flags"), route["qc_flags"]) }
+            for field in ["fallback", "vintage"] where !route[field].isNull { emit(key(path, field), route[field]) }
+            let datum = route["datum"], datumPath = key(path, "datum")
+            for field in ["flags", "limitations", "reliability", "fallback"] where nonempty(datum[field]) { emit(key(datumPath, field), datum[field]) }
+            for name in datum["basis"].object.keys.sorted(by: RetainedDatum.scalarLess) {
+                let basis = datum["basis"][name], basisPath = key(key(datumPath, "basis"), name)
+                if !basis["kind"].isNull, basis["kind"].string != "published" { emit(key(basisPath, "kind"), basis["kind"]) }
+                for field in ["flags", "limitations", "reliability", "fallback"] where nonempty(basis[field]) { emit(key(basisPath, field), basis[field]) }
+            }
+            if let (index, source) = sourceOwner, !source["disposition"].isNull, source["disposition"].string != "retained" {
+                emit(key("$[\"source_records\"][\(index)]", "disposition"), source["disposition"])
+            }
+            for field in ["licence_id", "upstream_licence_id"] {
+                guard let licenceId = route[field].string else { continue }
+                for (index, licence) in release.meta["licences"].array.enumerated() where licence["licence_id"].string == licenceId {
+                    if !licence["commercial_use"].isNull, licence["commercial_use"].bool != true {
+                        emit("$release[\"licences\"][\(index)][\"commercial_use\"]", licence["commercial_use"])
+                    }
+                }
+            }
+            return result
+        }
+        for (index, source) in station.sourceRecords.enumerated() {
+            let sourcePath = "$[\"source_records\"][\(index)]"
+            for (candidateIndex, candidate) in source.raw["retained_datums"].array.enumerated() {
+                var boundSet: String?
+                if let identity = candidate["set_id"].string, !identity.isEmpty,
+                   let constants = sets.first(where: { $0.setId == identity }), owner(constants)?.0 == index,
+                   (!candidate.object.keys.contains("source_record_id") || candidate["source_record_id"] == source.raw["source_record_id"]),
+                   (!candidate["input_binding"].object.keys.contains("set_id") || candidate["input_binding"]["set_id"].string == identity) {
+                    boundSet = identity
+                }
+                declaration(candidate, path: key(sourcePath, "retained_datums") + "[\(candidateIndex)]",
+                    scope: boundSet == nil ? "station" : "set", boundSet: boundSet, metadata: source.raw)
+            }
+            let metadata = source.originalMetadata, base = key(sourcePath, "original_metadata")
+            func metadataDeclaration(_ value: JSONValue, _ path: String) {
+                declaration(value, path: path, scope: "station", boundSet: nil, metadata: source.raw)
+            }
+            metadataDeclaration(metadata["DATUM INFORMATION"], key(base, "DATUM INFORMATION"))
+            metadataDeclaration(metadata["source_header"]["DATUM INFORMATION"], key(key(base, "source_header"), "DATUM INFORMATION"))
+            if let encoded = metadata["original_row_json"].string,
+               let parsed = try? JSONValue.parse(Data(encoded.utf8)), case .object = parsed {
+                metadataDeclaration(parsed["DATUM INFORMATION"], key(key(base, "original_row_json") + "::json", "DATUM INFORMATION"))
+            }
+            let parsedStation = metadata["source_parsed_harmonics"]["station"]
+            let parsedPath = key(key(base, "source_parsed_harmonics"), "station")
+            for field in ["datum_elevation_cm", "msl_above_datum_cm", "msl_elevation_cm"] {
+                metadataDeclaration(parsedStation[field], key(parsedPath, field))
+            }
+            if let encoded = metadata["harmonic_models_json"].string,
+               let parsed = try? JSONValue.parse(Data(encoded.utf8)), case .array(let models) = parsed {
+                let modelPath = key(base, "harmonic_models_json") + "::json"
+                for (modelIndex, model) in models.enumerated() {
+                    metadataDeclaration(model["datum"], key(modelPath + "[\(modelIndex)]", "datum"))
+                }
+                for (modelIndex, model) in models.enumerated() {
+                    let path = key(key(key(key(modelPath + "[\(modelIndex)]", "source_observations"), "declared_input"), "measurement"), "datum")
+                    metadataDeclaration(model["source_observations"]["declared_input"]["measurement"]["datum"], path)
+                }
+            }
+        }
+        for (index, constants) in sets.enumerated() {
+            let raw = constants.raw["datum"], sourceOwner = owner(constants)
+            var metadata = constants.raw.object
+            metadata["disposition"] = sourceOwner?.1["disposition"] ?? .null
+            metadata["published_set_ids"] = sourceOwner?.1["published_set_ids"] ?? .array([])
+            if !constants.raw.object.keys.contains("provenance") { metadata["provenance"] = sourceOwner?.1["provenance"] ?? .null }
+            let path = "$[\"constant_sets\"][\(index)]"
+            declaration(raw, path: key(path, "datum"), scope: "set", boundSet: constants.setId, metadata: .object(metadata))
+            alternatives.append(DatumAlternativePath(kind: "set", setId: constants.setId, offsetId: nil,
+                referenceStationId: nil, chartDatum: raw["chart_datum"].string, datum: raw,
+                qualifications: qualifications(constants.raw, path: path, sourceOwner: sourceOwner)))
+        }
+        let offsets = station.raw["subordinate_offsets"]
+        var offsetRoutes: [(path: String, identity: String?, raw: JSONValue)] = []
+        if !offsets.isNull {
+            let referenceId = offsets["reference_station_id"].string
+            let identity = offsets["offset_id"].string ?? referenceId.map { station.stationId + "/subordinate-offsets/" + $0 }
+            offsetRoutes.append(("$[\"subordinate_offsets\"]", identity, offsets))
+        }
+        for (index, wrapper) in station.raw["subordinate_offset_alternatives"].array.enumerated() {
+            offsetRoutes.append(("$[\"subordinate_offset_alternatives\"][\(index)][\"offsets\"]", wrapper["offset_id"].string, wrapper["offsets"]))
+        }
+        for route in offsetRoutes {
+            declaration(route.raw["datum"], path: key(route.path, "datum"), scope: "offset", boundSet: nil, metadata: route.raw)
+            alternatives.append(DatumAlternativePath(kind: "offset", setId: nil, offsetId: route.identity,
+                referenceStationId: route.raw["reference_station_id"].string, chartDatum: route.raw["datum"]["chart_datum"].string,
+                datum: route.raw["datum"], qualifications: qualifications(route.raw, path: route.path, sourceOwner: nil)))
+        }
+        let raw = selected?.raw["datum"] ?? offsets["datum"]
+        let chart = raw["chart_datum"].string.flatMap { $0.isEmpty ? nil : $0 }
+        var limitations: [String] = []
+        func limit(_ value: String?) {
+            if let value, !value.isEmpty, !limitations.contains(value) { limitations.append(value) }
+        }
+        func limits(_ value: JSONValue) {
+            for field in ["flags", "limitations"] { value[field].array.compactMap(\.string).forEach { limit($0) } }
+            value["reliability"]["limitations"].array.compactMap(\.string).forEach { limit($0) }
+            limit(value["fallback"]["reason"].string)
+        }
+        limits(raw)
+        if let chart {
+            let basis = raw["basis"][chart]
+            if basis["kind"].string != "published" { limit(basis["kind"].string) }
+            limits(basis)
+        }
+        let bound: Bool
+        if selected != nil {
+            bound = chart != nil && chart.flatMap { raw["named"][$0].number }?.isFinite == true
+                && (raw["msl_offset_m"].number?.isFinite == true || raw["zero"].string == "harmonic_mean")
+        } else { bound = chart != nil && !offsets.isNull && raw["zero"].string == "chart_datum" }
+        if !bound, selected?.source == "fes2022", selected?.sourceType == .model { limit("model_zero_not_bound_to_chart_datum") }
+        let binding = DatumPredictionBinding(chartDatum: bound ? chart : nil,
+            status: bound ? (limitations.isEmpty ? "bound" : "qualified") : "unbound", limitations: limitations)
+        return DatumSources(stationId: station.stationId, selectedSetId: selected?.setId, predictionBinding: binding,
+            declarations: declarations, alternativePaths: alternatives)
+    }
+    static func context(_ release: Release, supplied: Station, quantity: Quantity, setId: String?, datum: String? = nil, binNumber: Int64? = nil, series: Bool = false, offsetId: String? = nil, profile: String? = nil, eventDefaults: Bool = false) throws -> PredictionContext {
         try release.checkOpen()
         try release.own(supplied)
         let station = try release.requireStation(stationId: supplied.stationId)
         let selection = try profileSelection(profile, station: station, setId: setId, offsetId: offsetId)
-        let setId = selection.0, offsetId = selection.5
+        let setId = selection.0
+        var offsetId = selection.5
         try options(binNumber)
         try optionExclusion(setId: setId, offsetId: offsetId)
         var selected = try chosen(release, station: station, setId: selection.0)
@@ -196,6 +363,18 @@ internal enum Predict {
         var usable = selected.map { [.ok, .flagged].contains($0.qcStatus) } ?? false
         var tideOffsets = station.raw["subordinate_offsets"]
         let currentOffsets = station.raw["current_offsets"].array
+        // Only an inferred high/low request may prefer the current NOAA route.
+        // Keep the effective recommendation and every continuous call unchanged.
+        if eventDefaults, quantity == .waterLevel, setId == nil, offsetId == nil, profile == nil,
+           station.raw["prediction_profiles"].isNull, station.isSubordinate,
+           let selected, selected.source == "fes2022", selected.sourceType == .model,
+           selected.quantity == .waterLevel, selected.qcStatus == .flagged,
+           !selected.raw["fallback"].isNull, !tideOffsets.isNull,
+           tideOffsets["offset_id"].isNull, tideOffsets["vintage"].isNull,
+           tideOffsets["fallback"]["reason"].string != "historical_offsets" {
+            offsetId = station.subordinateOffsets?.offsetId
+            usable = false
+        }
         if let offsetId, monthly == nil {
             guard let selectedOffsets = station.nativeOffsetModels[offsetId] else {
                 throw OpenTideConstantsError.invalidArgument("offset_id \(offsetId) is not a profile of \(station.stationId)")
@@ -241,7 +420,7 @@ internal enum Predict {
                     ? historicalReferenceTable(release, constants: constants)
                     : table(release, constants: constants)
                 var context = PredictionContext(station: station, constants: constants, table: table, reference: reference, offsets: tideOffsets, selectedOffsetId: offsetId)
-                if offsetId != nil {
+                if selection.5 != nil {
                     context.requestedProfile = selection.1
                     context.resolvedProfile = selection.2
                     context.selectionStatus = selection.3

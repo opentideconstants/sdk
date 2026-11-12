@@ -17,6 +17,12 @@ Initialize prediction options with `otc_predict_opts_init`. Times use UTC second
 
 Use `otc_heights`, `otc_heights_at`, `otc_extremes`, `otc_currents`, and `otc_current_events` for predictions. Use `otc_datums` for datum levels and compatible ranges.
 
+Default high/low calls use current NOAA offsets when the subordinate station's recommendation is a flagged FES2022 fallback. Explicit `set_id` keeps the selected model. Continuous predictions keep their existing selection. Reference, chart datum, licence, and historical guards still apply.
+
+Use `otc_datum_sources_json` to discover retained source datums independently of prediction binding. Call once with `buf = NULL` and `len = 0` to get `needed`. Allocate that many bytes. Call again with that buffer.
+
+Its JSON contains `station_id`, `selected_set_id`, `prediction_binding`, `declarations`, and `alternative_paths`. An optional `set_id` filters set declarations and retains station declarations. The result preserves original values, units, frames, epochs, source qualifications, and provenance. Source discovery does not bind FES model zero to chart datum. This API also works with `OTC_WITH_PREDICT=OFF`.
+
 An array call reports its full count through `count`. A short buffer returns `OTC_E_BUFFER_TOO_SMALL`. `otc_heights_at` needs one output element per input time.
 
 Initialize optional metadata with `otc_prediction_info_init`. Set `opts.info` to that object. Clear it with `otc_prediction_info_clear` after use.

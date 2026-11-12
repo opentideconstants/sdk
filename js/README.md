@@ -170,6 +170,12 @@ Pass `units: "feet"` to `heights`, `heightsAt` or `extremes` to read each item's
 
 Results retain the selected set, convention, astro table, datum and reference identifiers. Historical NOAA offsets also retain their source, vintage and reference labels. Their current accuracy is `unverified`; their current validity is `unestablished`. Unequal tide corrections support extrema only. Open with `historicalOffsetsPolicy: "exclude"` to exclude these offsets from discovery and prediction, including explicit selectors.
 
+For subordinate stations with a flagged FES2022 fallback recommendation, default `extremes` calls use current NOAA offsets. The reference must pass the existing prediction guards. Explicit `setId`, `offsetId` or `profile` choices and stored profile bindings keep precedence. Continuous height calls keep the recommended model.
+
+`otc.datumSources(station, {setId})` and `otc.release.datumSources(station, {setId})` return immutable `DatumSources` metadata synchronously. With no `setId`, the result describes the effective recommendation. The `prediction_binding` field reports its existing chart binding. The `declarations` field preserves original source candidates, units, frame, epoch, provenance and exact field paths.
+
+The `alternative_paths` field lists actual sets and stored offset routes with their original datum objects and qualifications. A source declaration does not create a prediction transform or grant permission to predict. Explicit set filtering keeps station declarations separate. Existing `datums` and `ranges` results are unchanged.
+
 `toLocal(zone)` returns a new result. It leaves the UTC instants unchanged and adds wall times and UTC offsets. Node reports its native time-zone database version. Browsers report `null` when that version is unavailable.
 
 `station.source_records` retains source records, provenance, dispositions and licence information, including records that cannot support a prediction. Inspect each record's licence and upstream licence before use. `commercialOnly` enforces the selected data's stated permissions; the SDK does not grant new permissions.

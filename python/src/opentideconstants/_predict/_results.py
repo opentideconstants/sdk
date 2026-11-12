@@ -25,6 +25,49 @@ class _LocalResult:
 
 
 @dataclass(frozen=True, slots=True)
+class DatumPredictionBinding:
+    chart_datum: str | None
+    status: Literal['bound', 'qualified', 'unbound']
+    limitations: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DatumDeclaration:
+    scope: Literal['set', 'offset', 'station']
+    set_id: str | None
+    source: str | None
+    source_record_id: str | None
+    source_version: str | None
+    disposition: str | None
+    licence_id: str | None
+    upstream_licence_id: str | None
+    published_set_ids: tuple[str, ...]
+    field_path: str
+    candidate: Any
+    provenance: Mapping[str, Any] | None
+
+
+@dataclass(frozen=True, slots=True)
+class DatumAlternativePath:
+    kind: Literal['set', 'offset']
+    set_id: str | None
+    offset_id: str | None
+    reference_station_id: str | None
+    chart_datum: str | None
+    datum: Mapping[str, Any] | None
+    qualifications: tuple[Mapping[str, Any], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DatumSources:
+    station_id: str
+    selected_set_id: str | None
+    prediction_binding: DatumPredictionBinding
+    declarations: tuple[DatumDeclaration, ...]
+    alternative_paths: tuple[DatumAlternativePath, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class HeightPoint(_LocalItem):
     time: datetime
     height_m: float

@@ -489,7 +489,7 @@ public extension Release {
         try checkOpen()
         try validatePredictionUnits(units, height: true)
         let (a, b) = try Predict.window(start, stop)
-        let context = try Predict.context(self, supplied: station, quantity: .waterLevel, setId: setId, datum: datum, offsetId: offsetId, profile: profile)
+        let context = try Predict.context(self, supplied: station, quantity: .waterLevel, setId: setId, datum: datum, offsetId: offsetId, profile: profile, eventDefaults: true)
         return try Predict.extremes(self, context: context, start: a, stop: b, datum: datum).withUnits(units)
     }
     func extremes(stationId: String, start: Date, stop: Date, datum: String? = nil, setId: String? = nil, offsetId: String? = nil, units: String = "meters", profile: String? = nil) throws -> ExtremeList {
@@ -497,7 +497,7 @@ public extension Release {
         try validatePredictionUnits(units, height: true)
         let (a, b) = try Predict.window(start, stop)
         let selectedStation = try requireStation(stationId: stationId)
-        let context = try Predict.context(self, supplied: selectedStation, quantity: .waterLevel, setId: setId, datum: datum, offsetId: offsetId, profile: profile)
+        let context = try Predict.context(self, supplied: selectedStation, quantity: .waterLevel, setId: setId, datum: datum, offsetId: offsetId, profile: profile, eventDefaults: true)
         return try Predict.extremes(self, context: context, start: a, stop: b, datum: datum).withUnits(units)
     }
     func currents(station: Station, start: Date, stop: Date, stepS: Int64 = 600, binNumber: Int64? = nil, setId: String? = nil, units: String = "m/s", profile: String? = nil) throws -> CurrentSeries {
@@ -553,6 +553,18 @@ public extension Release {
         try own(selectedStation)
         let actual = try requireStation(stationId: selectedStation.stationId)
         return try datums(station: actual, setId: setId, allSets: allSets)
+    }
+    func datumSources(station: Station, setId: String? = nil) throws -> DatumSources {
+        try checkOpen()
+        try own(station)
+        let actual = try requireStation(stationId: station.stationId)
+        let selected = try Predict.chosen(self, station: actual, setId: setId)
+        return try Predict.datumSources(self, station: actual, selected: selected, setId: setId)
+    }
+    func datumSources(stationId: String, setId: String? = nil) throws -> DatumSources {
+        try checkOpen()
+        let station = try requireStation(stationId: stationId)
+        return try datumSources(station: station, setId: setId)
     }
     func ranges(station: Station, setId: String? = nil) throws -> Ranges {
         try checkOpen()

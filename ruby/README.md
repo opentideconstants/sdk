@@ -107,6 +107,12 @@ Existing `height_m`, `velocity_major_ms`, `velocity_minor_ms`, `speed_ms`, `velo
 
 If high and low offsets differ, the station provides extrema only. Curve calls raise `ExtremesOnlyError`. Subordinate current stations also provide events only.
 
+For eligible NOAA subordinate stations, default `extremes` calls use the current NOAA offsets instead of the flagged FES fallback. Explicit `set_id`, `offset_id` and `profile` choices take precedence. Existing profile bindings also take precedence. Continuous height calls keep their selected harmonic model.
+
+Use `otc.datum_sources(station, set_id: nil)` to inspect original source datum declarations and alternative prediction paths. The immutable `DatumSources` result contains `prediction_binding`, `declarations` and `alternative_paths`. Its `to_h` method returns their JSON projection. Each declaration preserves its original value, units, frame, epoch, restrictions and provenance. Station declarations remain separate when `set_id` filters set declarations.
+
+A source chart declaration does not bind an unbound model zero or authorize prediction. Existing `datums` and `ranges` calls retain their behavior.
+
 The default `historical_offsets_policy: :fallback` permits eligible NOAA2020 historical profiles when no better contemporary path exists. These results retain the retired source label, unestablished current validity and unverified current accuracy. Select an exact profile with `offset_id:`. Use `historical_offsets_policy: :exclude` to disable historical prediction and discovery. Query flags cannot override that policy.
 
 Discovery excludes flagged and fallback sets by default. Use `include_flagged: true` or `include_fallback: true` for their respective sets. Lookup retains all station metadata. `station.source_records` preserves original source values and provenance in frozen `raw` objects. Original-source licences remain separate from published-set licences. `commercial_basis: :strict` is the default; `:as_published_upstream` selects the approved upstream interpretation.
