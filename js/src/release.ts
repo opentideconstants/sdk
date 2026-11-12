@@ -11,7 +11,7 @@ import {
 } from "./errors.js";
 import { arr, deepFreeze, en, isObject, num, obj, str, time, val, type Json, type JsonObject } from "./json.js";
 import type {
-    SourceRecord, Fallback, HistoricalOffsetVintage, HistoricalOffsetProvenance, ConstantSetsOptions, Constituent, Convention, Datum, DroppedConstituent, FileInfo, HeightAdjustedType, Kind,
+    DatumSources, DatumDeclaration, DatumAlternativePath, DatumPredictionBinding, SourceRecord, Fallback, HistoricalOffsetVintage, HistoricalOffsetProvenance, ConstantSetsOptions, Constituent, Convention, Datum, DroppedConstituent, FileInfo, HeightAdjustedType, Kind,
     BboxOptions, Licence, NearOptions, NearestOptions, Nearby, Other, Provenance, ProvenanceBuild, QcFlag, QcStatus, Quantity,
     RecordSpan, SearchOptions, SourceType, StationFilters, StationStatus, StationType, Stats, SubordinateOffsets,
     TimeBase, TimeBaseEvidence, Tombstone, Validation,
@@ -1428,6 +1428,8 @@ async extremes(station: Station|string, options: Omit<prediction.HeightWindowOpt
 async currents(station: Station|string, options: prediction.CurrentWindowOptions): Promise<CurrentSeries> { this.#open(); return (await import('./predict/engine.js')).currents(this,station,options); }
 async currentEvents(station: Station|string, options: Omit<prediction.CurrentWindowOptions,'stepS'>): Promise<CurrentEventList> { this.#open(); return (await import('./predict/engine.js')).currentEvents(this,station,options); }
 datums(station: Station|string, options: prediction.DatumOptions = {}): DatumInfo|readonly DatumInfo[]|null { this.#open(); return predictionDatums(this,station,options); }
+/** Original datum declarations and paths, separately from prediction binding. */
+datumSources(station: Station|string, options: Pick<prediction.DatumOptions,'setId'> = {}): DatumSources { this.#open(); return predictionDatumSources(this,station,options); }
 ranges(station: Station|string, options: prediction.RangeOptions = {}): Ranges { this.#open(); return predictionRanges(this,station,options); }
 async astroTable(id: string|null = null): Promise<AstroTable|null> { this.#open(); return (await import('./predict/engine.js')).astroTable(this,id); }
 get historicalOffsetsPolicy()
@@ -2224,6 +2226,110 @@ function predictionDatums(release:Release,input:Station|string,opts:prediction.D
         if(off){const effective=retainedDatum(release,station,null,off);if(Object.values(obj(effective,'basis')??{}).some(b=>isObject(b)&&b['_retained']))infos.push(datumInfo(null,effective));}
         return Object.freeze(infos);}
     const constants=predictionChosen(release,station,opts.setId);if(constants)return datumInfo(constants.set_id,retainedDatum(release,station,constants));return off?datumInfo(null,retainedDatum(release,station,null,off)):null;
+}
+
+function predictionDatumSources(release:Release,input:Station|string,opts:Pick<prediction.DatumOptions,'setId'>):DatumSources {
+    const station=predictionStation(release,input);predictionOptions(opts.setId);
+    const selected=predictionChosen(release,station,opts.setId),sets=objects(station.raw,'constant_sets'),sources=objects(station.raw,'source_records');
+    const declarations:DatumDeclaration[]=[],alternative_paths:DatumAlternativePath[]=[];
+    const owner=(model:JsonObject)=>{
+        const matches=sources.filter(source=>{
+            const name=str(source,'source'),predictionSource=name==='gesla'?'gesla-fit':name==='ticon'?'ticon-4':name;
+            return predictionSource===model['source']&&['source_record_id','source_version','source_model'].every(key=>model[key]===source[key])&&arr(source,'published_set_ids').includes(model['set_id']??null);
+        });
+        return matches.length===1?matches[0]??null:null;
+    };
+    const keyPath=(base:string,key:string)=>`${base}[${JSON.stringify(key)}]`;
+    const declare=(scope:DatumDeclaration['scope'],setId:string|null,raw:JsonObject,field_path:string,candidate:Json,sourceOwner:JsonObject|null=null):void=>{
+        if(opts.setId!=null&&(scope==='offset'||scope==='set'&&setId!==opts.setId))return;
+        const attribution=scope==='set'?sourceOwner:raw;
+        declarations.push({scope,set_id:setId,source:str(raw,'source'),source_record_id:str(raw,'source_record_id'),source_version:str(raw,'source_version'),disposition:str(attribution,'disposition'),licence_id:str(raw,'licence_id'),upstream_licence_id:str(raw,'upstream_licence_id'),published_set_ids:arr(attribution,'published_set_ids').filter((value):value is string=>typeof value==='string'),field_path,candidate,provenance:obj(raw,'provenance')??obj(sourceOwner,'provenance')});
+    };
+    for(const [index,source] of sources.entries()){
+        const prefix=`$["source_records"][${index}]`;
+        for(const [candidateIndex,candidate] of arr(source,'retained_datums').entries()){
+            if(!isObject(candidate))continue;
+            const id=str(candidate,'set_id'),model=id===null?null:sets.find(set=>set['set_id']===id);
+            const binding=obj(candidate,'input_binding');
+            const bound=id!==null&&id.length>0&&model!==undefined&&model!==null&&owner(model)===source&&(!Object.hasOwn(candidate,'source_record_id')||candidate['source_record_id']===source['source_record_id'])&&(!binding||!Object.hasOwn(binding,'set_id')||binding['set_id']===id);
+            declare(bound?'set':'station',bound?id:null,source,`${prefix}["retained_datums"][${candidateIndex}]`,candidate,bound?source:null);
+        }
+        const metadata=obj(source,'original_metadata'),metadataPath=`${prefix}["original_metadata"]`;
+        const emit=(raw:JsonObject|null,path:string,segments:readonly string[]):void=>{
+            let value:Json=raw??null;
+            for(const key of segments){value=isObject(value)?value[key]??null:null;path=keyPath(path,key);}
+            if(value!==null)declare('station',null,source,path,value);
+        };
+        const decode=(key:string):Json=>{const value=metadata?.[key];if(typeof value!=='string')return null;try{return JSON.parse(value) as Json;}catch{return null;}};
+        emit(metadata,metadataPath,['DATUM INFORMATION']);
+        emit(metadata,metadataPath,['source_header','DATUM INFORMATION']);
+        const originalRow=decode('original_row_json');
+        if(isObject(originalRow))emit(originalRow,`${metadataPath}["original_row_json"]::json`,['DATUM INFORMATION']);
+        for(const key of ['datum_elevation_cm','msl_above_datum_cm','msl_elevation_cm'])emit(metadata,metadataPath,['source_parsed_harmonics','station',key]);
+        const models=decode('harmonic_models_json');
+        if(Array.isArray(models))for(const segments of [['datum'],['source_observations','declared_input','measurement','datum']])
+            for(const [modelIndex,model] of models.entries())if(isObject(model))emit(model,`${metadataPath}["harmonic_models_json"]::json[${modelIndex}]`,segments);
+    }
+    const qualifications=(model:JsonObject,path:string):{field_path:string;value:Json}[]=>{
+        const values:{field_path:string;value:Json}[]=[],seen=new Set<string>();
+        const add=(field_path:string,value:Json|undefined):void=>{
+            if(value==null||Array.isArray(value)&&value.length===0||isObject(value)&&Object.keys(value).length===0||value==='')return;
+            const identity=field_path+'\n'+JSON.stringify(value);if(seen.has(identity))return;seen.add(identity);values.push({field_path,value});
+        };
+        if(model['qc_status']!=='ok')add(keyPath(path,'qc_status'),model['qc_status']);
+        for(const key of ['qc_flags','fallback','vintage'])add(keyPath(path,key),model[key]);
+        const datum=obj(model,'datum'),datumPath=keyPath(path,'datum');
+        for(const key of ['flags','limitations','reliability','fallback'])add(keyPath(datumPath,key),datum?.[key]);
+        const basis=obj(datum,'basis');
+        for(const key of Object.keys(basis??{}).sort(cmp)){
+            const row=obj(basis,key),base=keyPath(keyPath(datumPath,'basis'),key);
+            if(row?.['kind']!=='published')add(keyPath(base,'kind'),row?.['kind']);
+            for(const field of ['flags','limitations','reliability','fallback'])add(keyPath(base,field),row?.[field]);
+        }
+        const source=owner(model);
+        if(source&&source['disposition']!=='retained')add(`$["source_records"][${sources.indexOf(source)}]["disposition"]`,source['disposition']);
+        const licences=arr(release._header,'licences');
+        for(const key of ['licence_id','upstream_licence_id']){
+            const index=licences.findIndex(row=>isObject(row)&&typeof model[key]==='string'&&row['licence_id']===model[key]),licence=licences[index];
+            if(isObject(licence)&&licence['commercial_use']!==true)add(`$release["licences"][${index}]["commercial_use"]`,licence['commercial_use']);
+        }
+        return values;
+    };
+    for(const [index,model] of sets.entries()){
+        const id=str(model,'set_id'),datum=obj(model,'datum'),path=`$["constant_sets"][${index}]`;
+        if(datum)declare('set',id,model,`${path}["datum"]`,datum,owner(model));
+        alternative_paths.push({kind:'set',set_id:id,offset_id:null,reference_station_id:null,chart_datum:str(datum,'chart_datum'),datum,qualifications:qualifications(model,path)});
+    }
+    const offsets=obj(station.raw,'subordinate_offsets');
+    const appendOffsets=(route:JsonObject,path:string,offset_id:string|null):void=>{
+        const datum=obj(route,'datum');
+        if(datum)declare('offset',null,route,`${path}["datum"]`,datum);
+        alternative_paths.push({kind:'offset',set_id:null,offset_id,reference_station_id:str(route,'reference_station_id'),chart_datum:str(datum,'chart_datum'),datum,qualifications:qualifications(route,path)});
+    };
+    if(offsets){
+        const reference=str(offsets,'reference_station_id');
+        appendOffsets(offsets,'$["subordinate_offsets"]',str(offsets,'offset_id')??(reference===null?null:`${station.station_id}/subordinate-offsets/${reference}`));
+    }
+    for(const [index,wrapper] of arr(station.raw,'subordinate_offset_alternatives').entries())if(isObject(wrapper)){
+        const route=obj(wrapper,'offsets');
+        if(route)appendOffsets(route,`$["subordinate_offset_alternatives"][${index}]["offsets"]`,str(wrapper,'offset_id'));
+    }
+    const raw=obj(selected?.raw??offsets,'datum'),chart=str(raw,'chart_datum'),basis=chart===null?null:obj(obj(raw,'basis'),chart),limitations:string[]=[];
+    const addLimit=(value:Json|undefined):void=>{if(typeof value==='string'&&value.length>0&&!limitations.includes(value))limitations.push(value);};
+    const addLimits=(datum:JsonObject|null):void=>{
+        for(const key of ['flags','limitations'])for(const value of arr(datum,key))addLimit(value);
+        for(const value of arr(obj(datum,'reliability'),'limitations'))addLimit(value);
+        addLimit(obj(datum,'fallback')?.['reason']);
+    };
+    addLimits(raw);if(basis?.['kind']!=='published')addLimit(basis?.['kind']);addLimits(basis);
+    const bound=chart!==null&&chart.length>0&&(selected?num(obj(raw,'named'),chart)!==null&&(num(raw,'msl_offset_m')!==null||str(raw,'zero')==='harmonic_mean'):offsets!==null&&str(raw,'zero')==='chart_datum');
+    let prediction_binding:DatumPredictionBinding;
+    if(!bound){
+        if(selected?.source==='fes2022'&&selected.source_type==='model')addLimit('model_zero_not_bound_to_chart_datum');
+        prediction_binding={chart_datum:null,status:'unbound',limitations};
+    }
+    else prediction_binding={chart_datum:chart,status:limitations.length?'qualified':'bound',limitations};
+    return deepFreeze({station_id:station.station_id,selected_set_id:selected?.set_id??null,prediction_binding,declarations,alternative_paths});
 }
 /** @internal Original default/boolean phase, after station and prediction options. */
 export function validateAllSets(value:boolean|undefined):boolean {

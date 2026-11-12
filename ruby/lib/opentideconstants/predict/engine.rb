@@ -4,7 +4,7 @@ class OpenTideConstants
     module Predict
         Context = Struct.new(:station, :constants, :table, :method, :reference, :reference_bin, :bin_number, :offsets,
                              :selected_offset_id, :total, :minor, :current_bin, :sigma, :datum_name, :datum_kind, :datum_uncertainty,
-                             :datum_method, :datum_flags, :omitted, :profile_info, keyword_init: true)
+                             :datum_method, :datum_flags, :omitted, :profile_info, :event_default, keyword_init: true)
         module_function
         def astro_table(release, id = nil)
             release.send(:check_open!)
@@ -42,6 +42,166 @@ class OpenTideConstants
                 raise InvalidArgumentError, "commercial_only refuses set_id"
             end
             constants
+        end
+        def default_event_offset_id(release, station)
+            station = station_for(release, station)
+            return nil if station.raw["prediction_profiles"]&.key?("observed-best")
+            constants = chosen(release, station, nil)
+            return nil unless station.type == :subordinate && constants && constants.quantity == :water_level &&
+                constants.source == "fes2022" && constants.source_type == :model && constants.qc_status == :flagged &&
+                constants.fallback && station.recommended_is_fallback == true
+            offsets = station.raw["subordinate_offsets"]
+            return nil unless offsets && offsets["offset_id"].nil? && offsets["vintage"].nil?
+            station.subordinate_offsets.offset_id
+        end
+        def datum_declaration(source, candidate, field_path, scope: "station", set_id: nil)
+            DatumDeclaration.new(scope: scope, set_id: set_id, source: source["source"],
+                source_record_id: source["source_record_id"], source_version: source["source_version"],
+                disposition: source["disposition"], licence_id: source["licence_id"], upstream_licence_id: source["upstream_licence_id"],
+                published_set_ids: source["published_set_ids"] || [], field_path: field_path,
+                candidate: candidate, provenance: source["provenance"])
+        end
+        def datum_path(path, key)
+            path + "[#{JSON.generate(key)}]"
+        end
+        def datum_set_owner(station, model)
+            owners = Array(station.raw["source_records"]).each_with_index.select do |source, _|
+                normalized = {"gesla" => "gesla-fit", "ticon" => "ticon-4"}.fetch(source["source"], source["source"])
+                normalized == model["source"] && %w[source_record_id source_version source_model].all? { |key| source[key] == model[key] } &&
+                    Array(source["published_set_ids"]).include?(model["set_id"])
+            end
+            owners.length == 1 ? owners.first : nil
+        end
+        def datum_qualifications(release, model, path, owner = nil)
+            qualifications = []
+            add = lambda do |field_path, value, nonempty = true|
+                qualifications << {"field_path" => field_path, "value" => value} unless value.nil? || nonempty && value.respond_to?(:empty?) && value.empty?
+            end
+            add.call(datum_path(path, "qc_status"), model["qc_status"], false) unless model["qc_status"] == "ok"
+            add.call(datum_path(path, "qc_flags"), model["qc_flags"])
+            %w[fallback vintage].each { |key| add.call(datum_path(path, key), model[key], false) }
+            datum = model["datum"] || {}
+            datum_prefix = datum_path(path, "datum")
+            %w[flags limitations reliability fallback].each { |key| add.call(datum_path(datum_prefix, key), datum[key]) }
+            (datum["basis"] || {}).keys.sort.each do |key|
+                basis = datum["basis"][key]
+                next unless basis.is_a?(Hash)
+                prefix = datum_path(datum_path(datum_prefix, "basis"), key)
+                add.call(datum_path(prefix, "kind"), basis["kind"], false) unless basis["kind"] == "published"
+                %w[flags limitations reliability fallback].each { |field| add.call(datum_path(prefix, field), basis[field]) }
+            end
+            if owner && owner.first["disposition"] != "retained"
+                add.call(datum_path("$[\"source_records\"][#{owner.last}]", "disposition"), owner.first["disposition"], false)
+            end
+            %w[licence_id upstream_licence_id].each do |key|
+                next unless model[key]
+                Array(release.instance_variable_get(:@meta)["licences"]).each_with_index do |licence, index|
+                    if licence["licence_id"] == model[key] && licence.key?("commercial_use") && licence["commercial_use"] != true
+                        qualifications << {"field_path" => "$release[\"licences\"][#{index}][\"commercial_use\"]", "value" => licence["commercial_use"]}
+                    end
+                end
+            end
+            qualifications.uniq
+        end
+        def datum_metadata_value(value, keys)
+            keys.reduce(value) { |item, key| item.is_a?(Hash) ? item[key] : nil }
+        end
+        def datum_decoded(value, type)
+            return nil unless value.is_a?(String)
+            parsed = JSON.parse(value)
+            parsed if parsed.is_a?(type)
+        rescue JSON::ParserError
+            nil
+        end
+        def datum_metadata_declarations(source, path, declarations)
+            metadata = source["original_metadata"] || {}
+            add = lambda do |keys, root = metadata, prefix = path|
+                value = datum_metadata_value(root, keys)
+                field_path = keys.reduce(prefix) { |current, key| datum_path(current, key) }
+                declarations << datum_declaration(source, value, field_path) unless value.nil?
+            end
+            add.call(["DATUM INFORMATION"])
+            add.call(["source_header", "DATUM INFORMATION"])
+            row = datum_decoded(metadata["original_row_json"], Hash)
+            add.call(["DATUM INFORMATION"], row, datum_path(path, "original_row_json") + "::json") if row
+            %w[datum_elevation_cm msl_above_datum_cm msl_elevation_cm].each do |key|
+                add.call(["source_parsed_harmonics", "station", key])
+            end
+            models = datum_decoded(metadata["harmonic_models_json"], Array)
+            return unless models
+            [["datum"], %w[source_observations declared_input measurement datum]].each do |keys|
+                models.each_with_index do |model, index|
+                    add.call(keys, model, datum_path(path, "harmonic_models_json") + "::json[#{index}]")
+                end
+            end
+        end
+        def datum_prediction_binding(constants, offsets)
+            datum = (constants ? constants.raw["datum"] : offsets && offsets["datum"]) || {}
+            chart = datum["chart_datum"]
+            chart = nil unless chart.is_a?(String) && !chart.empty?
+            finite = ->(value) { value.is_a?(Numeric) && value.finite? }
+            bound = if constants
+                chart && finite.call((datum["named"] || {})[chart]) && (finite.call(datum["msl_offset_m"]) || datum["zero"] == "harmonic_mean")
+            else
+                chart && datum["zero"] == "chart_datum"
+            end
+            limitations = []
+            [datum, (datum["basis"] || {})[chart] || {}].each_with_index do |entry, index|
+                limitations << entry["kind"] if index == 1 && entry["kind"] != "published"
+                %w[flags limitations].each { |key| limitations.concat(Array(entry[key])) }
+                limitations.concat(Array((entry["reliability"] || {})["limitations"]))
+                limitations << (entry["fallback"] || {})["reason"]
+            end
+            if !bound && constants && constants.source == "fes2022" && constants.source_type == :model
+                limitations << "model_zero_not_bound_to_chart_datum"
+            end
+            limitations = limitations.select { |value| value.is_a?(String) && !value.empty? }.uniq
+            DatumPredictionBinding.new(chart_datum: bound ? chart : nil, status: bound ? (limitations.empty? ? "bound" : "qualified") : "unbound", limitations: limitations)
+        end
+        def datum_sources(release, station, constants, requested_set_id)
+            declarations = []
+            raw_sets = Array(station.raw["constant_sets"])
+            Array(station.raw["source_records"]).each_with_index do |source, index|
+                Array(source["retained_datums"]).each_with_index do |candidate, candidate_index|
+                    next if candidate.nil?
+                    set_id = candidate.is_a?(Hash) ? candidate["set_id"] : nil
+                    model = set_id.is_a?(String) && !set_id.empty? ? raw_sets.find { |item| item["set_id"] == set_id } : nil
+                    owner = model && datum_set_owner(station, model)
+                    bound = owner && owner.last == index && (!candidate.key?("source_record_id") || candidate["source_record_id"] == source["source_record_id"]) &&
+                        (!(candidate["input_binding"] || {}).key?("set_id") || candidate["input_binding"]["set_id"] == set_id)
+                    next if bound && requested_set_id && set_id != requested_set_id
+                    declarations << datum_declaration(source, candidate, "$[\"source_records\"][#{index}][\"retained_datums\"][#{candidate_index}]",
+                        scope: bound ? "set" : "station", set_id: bound ? set_id : nil)
+                end
+                datum_metadata_declarations(source, "$[\"source_records\"][#{index}][\"original_metadata\"]", declarations)
+            end
+            alternatives = raw_sets.each_with_index.map do |model, index|
+                datum = model["datum"]
+                path = "$[\"constant_sets\"][#{index}]"
+                owner = datum_set_owner(station, model)
+                if datum && (requested_set_id.nil? || requested_set_id == model["set_id"])
+                    metadata = model.merge("disposition" => owner && owner.first["disposition"], "published_set_ids" => owner ? owner.first["published_set_ids"] : [])
+                    metadata["provenance"] = owner.first["provenance"] if !model.key?("provenance") && owner
+                    declarations << datum_declaration(metadata, datum, datum_path(path, "datum"), scope: "set", set_id: model["set_id"])
+                end
+                DatumAlternativePath.new(kind: "set", set_id: model["set_id"], chart_datum: datum && datum["chart_datum"],
+                    datum: datum, qualifications: datum_qualifications(release, model, path, owner))
+            end
+            offsets = station.raw["subordinate_offsets"]
+            primary_id = offsets && (offsets["offset_id"] || (offsets["reference_station_id"] && station.subordinate_offsets.offset_id))
+            offset_routes = offsets ? [[offsets, primary_id, "$[\"subordinate_offsets\"]"]] : []
+            Array(station.raw["subordinate_offset_alternatives"]).each_with_index do |wrapper, index|
+                offset_routes << [wrapper["offsets"], wrapper["offset_id"], "$[\"subordinate_offset_alternatives\"][#{index}][\"offsets\"]"]
+            end
+            offset_routes.each do |route, identity, path|
+                datum = route["datum"]
+                declarations << datum_declaration(route, datum, datum_path(path, "datum"), scope: "offset") if datum && requested_set_id.nil?
+                alternatives << DatumAlternativePath.new(kind: "offset", offset_id: identity,
+                    reference_station_id: route["reference_station_id"], chart_datum: datum && datum["chart_datum"], datum: datum,
+                    qualifications: datum_qualifications(release, route, path))
+            end
+            DatumSources.new(station_id: station.station_id, selected_set_id: constants&.set_id, prediction_binding: datum_prediction_binding(constants, offsets),
+                declarations: declarations, alternative_paths: alternatives)
         end
         def validate_astronomy_correction(constants, quantity)
             correction = constants.raw["astronomy_correction"]
@@ -286,7 +446,8 @@ class OpenTideConstants
                 if c.selected_offset_id && c.offsets && c.offsets["offset_id"].nil?
                     fields.merge!(set_id: nil, source: c.offsets["source"] || c.constants.source, offset_id: c.selected_offset_id,
                                   reference_set_id: c.constants.set_id, reference_source_version: c.constants.source_version)
-                    fields[:source_note] = [fields[:source_note], "OTC subordinate-offset calculation; explicitly selected preserved profile; no transfer to own harmonic model."].compact.reject(&:empty?).join("; ")
+                    selection_note = c.event_default ? "automatically selected current NOAA offsets" : "explicitly selected preserved profile"
+                    fields[:source_note] = [fields[:source_note], "OTC subordinate-offset calculation; #{selection_note}; no transfer to own harmonic model."].compact.reject(&:empty?).join("; ")
                 end
             end
             if [HeightSeries, ExtremeList].include?(klass) && c.offsets && c.offsets["offset_id"]

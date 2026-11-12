@@ -388,6 +388,49 @@ export interface SourceRecord {
     readonly raw: JsonObject;
 }
 
+/** Existing prediction binding, independent of source declarations. */
+export interface DatumPredictionBinding {
+    readonly chart_datum: string | null;
+    readonly status: 'bound' | 'qualified' | 'unbound';
+    readonly limitations: readonly string[];
+}
+
+/** An original datum object with its exact source ownership and stored path. */
+export interface DatumDeclaration {
+    readonly scope: 'set' | 'offset' | 'station';
+    readonly set_id: string | null;
+    readonly source: string | null;
+    readonly source_record_id: string | null;
+    readonly source_version: string | null;
+    readonly disposition: string | null;
+    readonly licence_id: string | null;
+    readonly upstream_licence_id: string | null;
+    readonly published_set_ids: readonly string[];
+    readonly field_path: string;
+    readonly candidate: Json;
+    readonly provenance: JsonObject | null;
+}
+
+/** A discoverable path; its presence does not authorize prediction. */
+export interface DatumAlternativePath {
+    readonly kind: 'set' | 'offset';
+    readonly set_id: string | null;
+    readonly offset_id: string | null;
+    readonly reference_station_id: string | null;
+    readonly chart_datum: string | null;
+    readonly datum: JsonObject | null;
+    readonly qualifications: readonly {readonly field_path: string; readonly value: Json}[];
+}
+
+/** Source metadata discovery without a new prediction transform. */
+export interface DatumSources {
+    readonly station_id: string;
+    readonly selected_set_id: string | null;
+    readonly prediction_binding: DatumPredictionBinding;
+    readonly declarations: readonly DatumDeclaration[];
+    readonly alternative_paths: readonly DatumAlternativePath[];
+}
+
 export interface Fallback {
     readonly reason: FallbackReason | Other;
     readonly basis: string;

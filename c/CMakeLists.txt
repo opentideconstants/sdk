@@ -213,6 +213,9 @@ if(OTC_BUILD_TESTS)
             continue()
         endif()
         add_executable(${name} ${src})
+        if(name STREQUAL "test_noaa_events_datum")
+            target_compile_definitions(${name} PRIVATE OTC_EVENTS_DATUM_DESCRIPTOR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/noaa-events-datum.json")
+        endif()
         otc_sanitize(${name})
         target_include_directories(${name} PRIVATE tests src vendor/cjson)
         if(name MATCHES "^test_fetch_lock")
@@ -232,7 +235,7 @@ if(OTC_BUILD_TESTS)
         set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
         # The full-source tests use separately supplied release files.
         # CI uses only the committed public vector data for portable tests.
-        if(name STREQUAL "test_core_native" OR name STREQUAL "test_noaa_historical")
+        if(name STREQUAL "test_core_native" OR name STREQUAL "test_noaa_historical" OR name STREQUAL "test_noaa_events_datum")
             set_tests_properties(${name} PROPERTIES LABELS source_acceptance)
         endif()
 

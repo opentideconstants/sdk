@@ -45,3 +45,27 @@ for point in series.items {
 ```
 
 Existing calls and result constructors remain valid with their SI defaults.
+
+For a subordinate station whose effective recommendation is a flagged FES2022
+fallback, a default `extremes` call uses the existing ordinary NOAA offsets when
+available. Explicit `setId`, `offsetId`, and `profile` selections retain precedence,
+as do stored profile bindings. Continuous height calls retain their existing model.
+
+Use `datumSources(stationId:setId:)` or `datumSources(station:setId:)` on the client
+or its release to discover original datum declarations separately from the datum
+used for prediction. The immutable `DatumSources` result contains
+`predictionBinding`, `declarations`, and `alternativePaths`. Each declaration keeps
+its original candidate and provenance as `JSONValue`; `raw` provides the common
+JSON projection. Units, source frames, epochs, restrictions, and qualifications
+remain as stored. A source declaration does not establish a chart tie for FES2022.
+
+```swift
+let sources = try client.datumSources(stationId: stationId)
+for declaration in sources.declarations {
+    print(declaration.scope, declaration.fieldPath, declaration.candidate)
+}
+```
+
+An explicit `setId` validates the existing set identity and commercial policy.
+Station declarations remain separate, and alternative routes remain discoverable.
+Existing `datums`, ranges, and prediction transforms retain their behavior.

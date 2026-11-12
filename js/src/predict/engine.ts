@@ -6,7 +6,7 @@ import {Sum,events,unroundedEvents,RAD,type Event} from './harmonic.js';
 import {HeightPoint,Extreme,CurrentPoint,CurrentEvent,HeightSeries,ExtremeList,CurrentSeries,CurrentEventList} from './results.js';
 import type {ExtremeType,CurrentEventType,PredictionMethod} from '../types.js';
 import {requireHistoricalOffset} from '../historical-offsets.js';
-import {retainedDatum,observedMonthlyProfiles,type MonthlyProfile} from './datum.js';
+import {retainedDatum,subordinateOffsetId,observedMonthlyProfiles,type MonthlyProfile} from './datum.js';
 
 export type PredictionProfile = 'observed-best'|'official';
 /** Metadata reserved for profile-aware prediction results once selection is implemented. */
@@ -28,13 +28,14 @@ export interface Context {
     datumName:string|null;datumKind:string|null;datumUncertainty:number|null;omitted:readonly CurrentEventType[]|null;
     selectedOffsetId:string|null;datumMethod:string|null;datumFlags:readonly string[];
     requestedProfile:PredictionProfile|null;resolvedProfile:PredictionProfile|null;selectionStatus:'measured'|'unmeasured'|null;selectionEvidence:string|null;
+    defaultEventOffsets:boolean;
 }
 const objects=(o:JsonObject|null,key:string)=>arr(o,key).filter(isObject);
 export function astroTable(release:Release,id:string|null=null):AstroTable|null {return predictionAstroTable(release,id);}
 /** @internal */
 export function contextFor(station:Station,constants:ConstantSet,table:AstroTable):Context {
     return {station,constants,table,method:'harmonic',reference:null,referenceBin:null,binNumber:null,offsets:null,
-        total:new Sum(table,[]),minor:null,currentBin:null,sigma:1,datumName:null,datumKind:null,datumUncertainty:null,omitted:null,selectedOffsetId:null,datumMethod:null,datumFlags:[],requestedProfile:null,resolvedProfile:null,selectionStatus:null,selectionEvidence:null};
+        total:new Sum(table,[]),minor:null,currentBin:null,sigma:1,datumName:null,datumKind:null,datumUncertainty:null,omitted:null,selectedOffsetId:null,datumMethod:null,datumFlags:[],requestedProfile:null,resolvedProfile:null,selectionStatus:null,selectionEvidence:null,defaultEventOffsets:false};
 }
 /** @internal */
 export function window(start:Date,stop:Date,step?:number):readonly[number,number] {
@@ -49,7 +50,7 @@ function tableFor(release:Release,constants:ConstantSet):AstroTable {
     const id=str(convention.raw,'astro_table_id')??'',table=astroTable(release,id);
     if(!table)throw new X.NoAstroTableError(`release ${release.datestamp} has no astro table "${id}" for convention "${convention.convention_id}". Format 1.0 requires astro_tables when a convention uses f_u_at_prediction; this file was written before that revision or is invalid.`);return table;
 }
-function profileContext(release:Release,input:Station|string,quantity:string,opts:Pick<HeightOptions,'profile'|'setId'|'datum'|'offsetId'> & Pick<CurrentOptions,'binNumber'>,series=false):Context {
+function profileContext(release:Release,input:Station|string,quantity:string,opts:Pick<HeightOptions,'profile'|'setId'|'datum'|'offsetId'> & Pick<CurrentOptions,'binNumber'>,series=false,eventDefault=false):Context {
     validateOffsetArguments(opts.setId,opts.offsetId);
     const profile=opts.profile;
     if(profile!==undefined&&profile!=='observed-best'&&profile!=='official')throw new X.InvalidArgumentError('profile must be observed-best or official');
@@ -71,7 +72,13 @@ function profileContext(release:Release,input:Station|string,quantity:string,opt
             status='unmeasured';
         }
     }
+    if(eventDefault&&profile===undefined&&opts.setId==null&&opts.offsetId==null&&profiles===undefined){
+        const effective=chosen(release,station,null),offsets=obj(station.raw,'subordinate_offsets');
+        if(station.type==='subordinate'&&station.recommended_is_fallback===true&&effective?.quantity==='water_level'&&effective.source==='fes2022'&&effective.source_type==='model'&&effective.qc_status==='flagged'&&obj(effective.raw,'fallback')!==null&&offsets&&offsets['offset_id']==null&&offsets['vintage']==null)
+            selectedOffset=subordinateOffsetId(station.station_id,offsets);
+    }
     const result=context(release,station,quantity,selected,opts.datum,opts.binNumber,series,selectedOffset);
+    result.defaultEventOffsets=eventDefault&&opts.offsetId==null&&selectedOffset!=null&&profiles===undefined;
     if(requested!==null&&(!result.offsets&&station.constantSet(result.constants.set_id)||result.selectedOffsetId!==null&&subordinateOffsetModels(station.raw).has(result.selectedOffsetId))){result.requestedProfile=requested;result.resolvedProfile=requested;result.selectionStatus=status;result.selectionEvidence=evidence;}
     return result;
 }
@@ -195,7 +202,7 @@ function tideFields(release:Release,c:Context,datum:string|null|undefined=null) 
     const fields={...resultFields(release,c,datum),offset_id:null as string|null,offset_source:null as string|null,offset_source_version:null as string|null,historical_offsets:false,current_validity:null as string|null,current_accuracy:null as string|null,reference_set_id:null as string|null,reference_source_version:null as string|null,reference_2020_equivalence:null as string|null,source_note:null as string|null};
     if(c.datumMethod)fields.source_note=[`Retained datum method: ${c.datumMethod}`,...c.datumFlags].join('; ');
     if(c.selectedOffsetId!==null&&!c.offsets)fields.offset_id=c.selectedOffsetId;
-    if(c.selectedOffsetId!==null&&c.offsets&&c.offsets['offset_id']==null){Object.assign(fields,{set_id:null,source:str(c.offsets,'source')||c.constants.source,offset_id:c.selectedOffsetId,reference_set_id:c.constants.set_id,reference_source_version:c.constants.source_version});fields.source_note=[fields.source_note,'OTC subordinate-offset calculation; explicitly selected preserved profile; no transfer to own harmonic model.'].filter(Boolean).join('; ');}
+    if(c.selectedOffsetId!==null&&c.offsets&&c.offsets['offset_id']==null){Object.assign(fields,{set_id:null,source:str(c.offsets,'source')||c.constants.source,offset_id:c.selectedOffsetId,reference_set_id:c.constants.set_id,reference_source_version:c.constants.source_version});fields.source_note=[fields.source_note,c.defaultEventOffsets?'OTC subordinate-offset calculation; default NOAA event route; no transfer to own harmonic model.':'OTC subordinate-offset calculation; explicitly selected preserved profile; no transfer to own harmonic model.'].filter(Boolean).join('; ');}
     if(c.offsets?.['offset_id']){const vintage=obj(c.offsets,'vintage');Object.assign(fields,{set_id:null,offset_id:str(c.offsets,'offset_id'),offset_source:str(c.offsets,'source'),offset_source_version:str(c.offsets,'source_version'),historical_offsets:true,current_validity:str(vintage,'current_validity'),current_accuracy:str(vintage,'current_accuracy'),reference_set_id:c.constants.set_id,reference_source_version:c.constants.source_version,reference_2020_equivalence:str(vintage,'reference_2020_equivalence'),source_note:'OTC historical-offset calculation using NOAA2020 parameters; retired NOAA profile; current validity unestablished; current accuracy unverified.'});}return fields;
 }
 export function heights(release:Release,station:Station|string,opts:HeightWindowOptions):HeightSeries {
@@ -220,7 +227,7 @@ export function heightSeriesFromContext(release:Release,c:Context,seconds:readon
     return new HeightSeries({...tideFields(release,c,datum),items:seconds.map(t=>new HeightPoint({time:utc(t),height_m:c.total.value(t),local_time:null,utc_offset_s:null}))});
 }
 export function extremes(release:Release,station:Station|string,opts:Omit<HeightWindowOptions,'stepS'>):ExtremeList {
-    const [start,stop]=window(opts.start,opts.stop),c=profileContext(release,station,'water_level',opts);let candidates;
+    const [start,stop]=window(opts.start,opts.stop),c=profileContext(release,station,'water_level',opts,false,true);let candidates;
     if(c.method==='offsets'&&start!==stop){const off=c.offsets as JsonObject,margin=Math.max(120,Math.max(Math.abs(num(off,'time_offset_high_min')??0),Math.abs(num(off,'time_offset_low_min')??0))+60)*60;
         candidates=events(c.total,start-margin,stop+margin).map(([root,kind,value]):[number,string,number]=>{const height=num(off,`height_offset_${kind}`);return [root+(num(off,`time_offset_${kind}_min`)??0)*60,kind,(off['height_adjusted_type']==='R'?value*(height??1):value+(height??0))+(num(off,'_subterm')??0)];}).sort((a,b)=>Math.floor(a[0]+0.5)-Math.floor(b[0]+0.5));
     }else candidates=events(c.total,start,stop);

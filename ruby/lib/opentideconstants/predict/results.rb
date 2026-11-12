@@ -238,6 +238,76 @@ class OpenTideConstants
             Predict.localize(self, tz)
         end
     end
+    class DatumPredictionBinding
+        attr_reader :chart_datum, :status, :limitations
+        def initialize(chart_datum: nil, status:, limitations: [])
+            @chart_datum = Util.deep_freeze(chart_datum)
+            @status = Util.deep_freeze(status)
+            @limitations = Util.deep_freeze(limitations)
+            freeze
+        end
+        def to_h
+            {"chart_datum" => chart_datum, "status" => status, "limitations" => limitations}
+        end
+    end
+    class DatumDeclaration
+        attr_reader :scope, :set_id, :source, :source_record_id, :source_version, :disposition,
+                    :licence_id, :upstream_licence_id, :published_set_ids, :field_path, :candidate, :provenance
+        def initialize(scope:, set_id: nil, source: nil, source_record_id: nil, source_version: nil, disposition: nil,
+                       licence_id: nil, upstream_licence_id: nil, published_set_ids: [], field_path:, candidate:, provenance: nil)
+            @scope = Util.deep_freeze(scope)
+            @set_id = Util.deep_freeze(set_id)
+            @source = Util.deep_freeze(source)
+            @source_record_id = Util.deep_freeze(source_record_id)
+            @source_version = Util.deep_freeze(source_version)
+            @disposition = Util.deep_freeze(disposition)
+            @licence_id = Util.deep_freeze(licence_id)
+            @upstream_licence_id = Util.deep_freeze(upstream_licence_id)
+            @published_set_ids = Util.deep_freeze(published_set_ids)
+            @field_path = Util.deep_freeze(field_path)
+            @candidate = Util.deep_freeze(candidate)
+            @provenance = Util.deep_freeze(provenance)
+            freeze
+        end
+        def to_h
+            {"scope" => scope, "set_id" => set_id, "source" => source, "source_record_id" => source_record_id,
+                "source_version" => source_version, "disposition" => disposition, "licence_id" => licence_id,
+                "upstream_licence_id" => upstream_licence_id, "published_set_ids" => published_set_ids,
+                "field_path" => field_path, "candidate" => candidate, "provenance" => provenance}
+        end
+    end
+    class DatumAlternativePath
+        attr_reader :kind, :set_id, :offset_id, :reference_station_id, :chart_datum, :datum, :qualifications
+        def initialize(kind:, set_id: nil, offset_id: nil, reference_station_id: nil, chart_datum: nil, datum: nil, qualifications: [])
+            @kind = Util.deep_freeze(kind)
+            @set_id = Util.deep_freeze(set_id)
+            @offset_id = Util.deep_freeze(offset_id)
+            @reference_station_id = Util.deep_freeze(reference_station_id)
+            @chart_datum = Util.deep_freeze(chart_datum)
+            @datum = Util.deep_freeze(datum)
+            @qualifications = Util.deep_freeze(qualifications)
+            freeze
+        end
+        def to_h
+            {"kind" => kind, "set_id" => set_id, "offset_id" => offset_id, "reference_station_id" => reference_station_id,
+                "chart_datum" => chart_datum, "datum" => datum, "qualifications" => qualifications}
+        end
+    end
+    class DatumSources
+        attr_reader :station_id, :selected_set_id, :prediction_binding, :declarations, :alternative_paths
+        def initialize(station_id:, selected_set_id: nil, prediction_binding:, declarations: [], alternative_paths: [])
+            @station_id = Util.deep_freeze(station_id)
+            @selected_set_id = Util.deep_freeze(selected_set_id)
+            @prediction_binding = Util.deep_freeze(prediction_binding)
+            @declarations = Util.deep_freeze(declarations)
+            @alternative_paths = Util.deep_freeze(alternative_paths)
+            freeze
+        end
+        def to_h
+            {"station_id" => station_id, "selected_set_id" => selected_set_id, "prediction_binding" => prediction_binding.to_h,
+                "declarations" => declarations.map(&:to_h), "alternative_paths" => alternative_paths.map(&:to_h)}
+        end
+    end
     class DatumInfo
         attr_reader :set_id, :zero, :zero_name, :chart_datum, :msl_offset_m, :levels
         def initialize(set_id: nil, zero: nil, zero_name: nil, chart_datum: nil, msl_offset_m: nil, levels: [], _local: nil)

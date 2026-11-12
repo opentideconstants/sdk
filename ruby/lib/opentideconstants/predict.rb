@@ -34,10 +34,14 @@ class OpenTideConstants
         end
         def extremes(station, start:, stop:, datum: nil, set_id: nil, offset_id: nil, units: "meters", profile: nil)
             check_open!
+            default_selection = set_id.nil? && offset_id.nil? && profile.nil?
             set_id, offset_id, profile_info = resolve_profile(station, profile, set_id, offset_id)
             Predict.validate_units(units, "meters")
             first, last = Predict.window(start, stop)
+            event_offset = Predict.default_event_offset_id(self, station) if default_selection && set_id.nil? && offset_id.nil?
+            offset_id = event_offset if event_offset
             c = Predict.context(self, station, "water_level", set_id, datum, offset_id: offset_id)
+            c.event_default = !event_offset.nil?
             c.profile_info = profile_info
             if c.method == "offsets" && first != last
                 off = c.offsets
@@ -137,6 +141,13 @@ class OpenTideConstants
             [set_id || (binding && target), offset_id || target_offset, info]
         end
         private :resolve_profile
+        def datum_sources(station, set_id: nil)
+            check_open!
+            station = Predict.station_for(self, station)
+            Predict.options(set_id)
+            constants = Predict.chosen(self, station, set_id)
+            Predict.datum_sources(self, station, constants, set_id)
+        end
         def datums(station, set_id: nil, all_sets: false)
             check_open!
             station = Predict.station_for(self, station)
@@ -168,7 +179,7 @@ class OpenTideConstants
             Ranges.new(mn: difference.call("mhw", "mlw"), gt: difference.call("mhhw", "mllw"), dhq: difference.call("mhhw", "mhw"), dlq: difference.call("mlw", "mllw"))
         end
     end
-    %i[heights heights_at extremes currents current_events datums ranges].each do |name|
+    %i[heights heights_at extremes currents current_events datums datum_sources ranges].each do |name|
         define_method(name) do |*args, **kw, &blk|
             check_open!
             maybe_auto_update

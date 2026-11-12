@@ -1260,12 +1260,20 @@ class Release:
     def extremes(self, station, *, start, stop, datum=None, set_id=None, offset_id=None, units='meters', profile=None):
         """Extremes using otc-predict-1."""
         self._check_open()
+        default_selection = set_id is None and offset_id is None and profile is None
         candidate, set_id, offset_id, selected_profile, binding = self._profile_selection(station, profile, set_id, offset_id)
         if units not in ('meters', 'feet'):
             raise InvalidArgumentError("unsupported prediction units")
         from ._predict._results import _with_units
-        from ._predict._engine import extremes
-        return _with_units(self._profile_result(extremes(self, station, start=start, stop=stop, datum=datum, set_id=set_id, offset_id=offset_id), candidate, selected_profile, binding), units)
+        from ._predict._engine import extremes, _default_event_offset_id
+        if default_selection and binding is None:
+            offset_id = _default_event_offset_id(candidate)
+        result = extremes(self, station, start=start, stop=stop, datum=datum, set_id=set_id, offset_id=offset_id)
+        if default_selection and binding is None and offset_id is not None:
+            from dataclasses import replace
+            result = replace(result, source_note=(result.source_note or '').replace(
+                'explicitly selected preserved profile', 'default event route'))
+        return _with_units(self._profile_result(result, candidate, selected_profile, binding), units)
 
     def currents(self, station, *, start, stop, step_s=600, bin_number=None, set_id=None, units='m/s', profile=None):
         """Currents using otc-predict-1."""
@@ -1296,6 +1304,12 @@ class Release:
         self._check_open()
         from ._predict._engine import datums
         return datums(self, station, set_id=set_id, all_sets=all_sets)
+
+    def datum_sources(self, station, *, set_id=None):
+        """Original datum declarations and alternative paths, separate from prediction binding."""
+        self._check_open()
+        from ._predict._engine import datum_sources
+        return datum_sources(self, station, set_id=set_id)
 
     def ranges(self, station, *, set_id=None):
         """Ranges using otc-predict-1."""

@@ -75,3 +75,17 @@ values. Existing fields such as `height_m`, `velocity_major_ms`, `speed_ms`, and
 heights by `0.3048` for feet and currents by `1852.0 / 3600.0` for knots. Times,
 event types, directions, and provenance are unchanged. `to_local()` preserves
 the selected units. Unsupported unit strings raise `InvalidArgumentError`.
+
+Default `extremes()` calls use current NOAA subordinate offsets when the station's
+recommendation is a flagged FES2022 fallback and the reference passes the existing
+prediction guards. Explicit `set_id`, `offset_id`, or `profile` choices and stored
+profile bindings take precedence. Continuous heights keep their existing model.
+
+`otc.datum_sources(station, set_id=None)` returns an immutable `DatumSources` value.
+It separates the selected model's `prediction_binding` from original source
+`declarations` and all `alternative_paths`. The same method is available on
+`otc.release`. An explicit set filters set-scoped declarations; station-scoped
+declarations remain separate. Each declaration retains its original candidate,
+units, frame, epoch, provenance, restrictions, and stored field path. Source datum
+discovery does not establish a chart-datum tie or authorize a prediction.
+Existing `datums()` results and prediction transforms are unchanged.
