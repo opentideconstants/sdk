@@ -286,6 +286,9 @@ class Runner
                     {"value" => table.public_send(op, args["name"], at)}
                 end
             end
+        when "datum_sources"
+            value = q(target).datum_sources(args["station_id"], **sym_kw(args, %w[set_id]))
+            {"datum_sources" => prediction_value(value.to_h)}
         when "datums", "ranges"
             kw = args.reject { |k, _| k == "station_id" }.to_h { |k, v| [k.to_sym, v] }
             value = q(target).public_send(op, args["station_id"], **kw)

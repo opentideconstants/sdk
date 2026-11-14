@@ -205,6 +205,28 @@ def enc_datums(info):
                                     if f.name != 'fallback' or level.fallback is not None]) for level in info.levels]
     return encoded
 
+
+def enc_datum_prediction_binding(binding):
+    return pick(binding, ['chart_datum', 'status', 'limitations'])
+
+
+def enc_datum_declaration(declaration):
+    return pick(declaration, ['scope', 'set_id', 'source', 'source_record_id', 'source_version',
+                              'disposition', 'licence_id', 'upstream_licence_id', 'published_set_ids',
+                              'field_path', 'candidate', 'provenance'])
+
+
+def enc_datum_alternative_path(path):
+    return pick(path, ['kind', 'set_id', 'offset_id', 'reference_station_id', 'chart_datum',
+                       'datum', 'qualifications'])
+
+
+def enc_datum_sources(info):
+    return {**pick(info, ['station_id', 'selected_set_id']),
+            'prediction_binding': enc_datum_prediction_binding(info.prediction_binding),
+            'declarations': [enc_datum_declaration(declaration) for declaration in info.declarations],
+            'alternative_paths': [enc_datum_alternative_path(path) for path in info.alternative_paths]}
+
 # --------------------------------------------------------------------------- ops
 
 FILTERS = ("country", "type", "kind", "source", "source_type", "include_flagged", "include_fallback")
@@ -449,6 +471,9 @@ class Runner:
                 return dict(zip(('first_year', 'last_year'), table.valid_range))
             at = prediction_time(a['at']) if 'at' in a else a['year']
             return {'value': getattr(table, op)(a['name'], at)}
+        if op == 'datum_sources':
+            arguments = {'set_id': a['set_id']} if 'set_id' in a else {}
+            return {'datum_sources': enc_datum_sources(self.target(req).datum_sources(a['station_id'], **arguments))}
         if op in ('datums', 'ranges'):
             arguments = {k: v for k, v in a.items() if k != 'station_id'}
             value = getattr(self.target(req), op)(a['station_id'], **arguments)
