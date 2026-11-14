@@ -142,6 +142,7 @@ OPS = {
     "currents": ["station_id", "start", "stop", "step_s", "bin_number", "set_id", "units"],
     "current_events": ["station_id", "start", "stop", "bin_number", "set_id", "units"],
     "datums": ["station_id", "set_id", "all_sets"], "ranges": ["station_id", "set_id"],
+    "datum_sources": ["station_id", "set_id"],
     "astro_table": ["id"],
     "equilibrium_argument": ["id", "name", "at"], "node_factor": ["id", "name", "at"],
     "equilibrium_for_year": ["id", "name", "year"], "node_factor_for_year": ["id", "name", "year"],

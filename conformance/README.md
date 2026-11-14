@@ -192,6 +192,7 @@ The driver skips a case whose `requires` names a feature that the runner lacks. 
 | `to_local` | `tz` | `to_local(tz)` on the last prediction result (C `otc_tz_open`, `otc_tz_local`, `otc_tz_version`, `otc_tz_close`) | `{prediction: Prediction}`, with `local_time` and `utc_offset_s` on every item and `tz`, `tz_version` set; `tz` is the resolved zone name (for `"station"`, the station's timezone), never the literal `"station"` |
 | `datums` | `station_id`, `set_id`, `all_sets` | R `datums` (C `otc_datums`) | `{datums: DatumInfo or [DatumInfo]}` |
 | `ranges` | `station_id`, `set_id` | R `ranges` (C: from `otc_datums`) | `{ranges: Ranges}` |
+| `datum_sources` | `station_id`, `set_id` | R `datum_sources` (C `otc_datum_sources_json`) | `{datum_sources: DatumSources}` |
 | `astro_table` | `id` | `release.astro_table(id)` (C `otc_astro_table`) | `{astro_table: {first_year, last_year} or null}` (from `valid_range`) |
 | `equilibrium_argument`, `node_factor` | `id`, `name`, `at` | the table's function (C `otc_astro_*`) | `{value}` (degrees, or the node factor) |
 | `equilibrium_for_year`, `node_factor_for_year` | `id`, `name`, `year` | the table's function | `{value}` |
@@ -199,7 +200,9 @@ The driver skips a case whose `requires` names a feature that the runner lacks. 
 
 Filters are `country`, `type`, `kind`, `source`, `source_type`.
 
-The ops from `heights` on need the feature `predict` (`to_local` also `localtime_module` and `localtime`), except `datums` and `ranges`; `localtime` implies `localtime_module` (zone rules need the module), so a case that names `localtime` in `requires` or `expect_if_missing` covers both, and a runner that claims `localtime` without `localtime_module` fails the handshake; `--check-cases` requires a case that uses one to name the feature in `requires` or cover it with an `expect_if_missing` (expected behavior: `not-built/<function>` cases cover `predict` with `{"error": "not_built"}`).
+The ops from `heights` on need the feature `predict` (`to_local` also `localtime_module` and `localtime`), except `datums`, `ranges` and `datum_sources`; `localtime` implies `localtime_module` (zone rules need the module), so a case that names `localtime` in `requires` or `expect_if_missing` covers both, and a runner that claims `localtime` without `localtime_module` fails the handshake; `--check-cases` requires a case that uses one to name the feature in `requires` or cover it with an `expect_if_missing` (expected behavior: `not-built/<function>` cases cover `predict` with `{"error": "not_built"}`).
+
+`datum_sources` discovers retained source metadata. An omitted or null `set_id` uses the native recommended model. It accepts the existing `on` envelope and preserves native errors. It takes no prediction, units, datum, profile, offset or bin arguments. Discovery does not bind a datum or establish numeric accuracy. An empty declaration list is an ordinary success when returned by the SDK.
 
 ## Result encodings
 
@@ -226,6 +229,12 @@ Every object is a JSON object with exactly these keys (the driver fails extra or
 | DatumInfo | `set_id`, `zero`, `zero_name`, `chart_datum`, `msl_offset_m`, `levels` ([DatumLevel] in key order) |
 | DatumLevel | `key`, `value_m`, `above_chart_m`, `kind`, `method`, `source_name`, `epoch` (`{start, end, name}` or null), `data_span` (`{start, end, months}` or null), `control_station_id`, `control_set_id`, `control_source_id`, `uncertainty_m`, `uncertainty_basis`, `flags` (`[]` if none); optional `fallback` (complete per-level object, including additional fields; omitted when absent) |
 | Ranges | `mn`, `gt`, `dhq`, `dlq` (each null when the levels do not give it) |
+| DatumSources | `station_id`, `selected_set_id` (string or null), `prediction_binding` (DatumPredictionBinding), `declarations` ([DatumDeclaration]), `alternative_paths` ([DatumAlternativePath]) |
+| DatumPredictionBinding | `chart_datum` (string or null), `status` (`bound`, `qualified` or `unbound`), `limitations` ([string]) |
+| DatumDeclaration | `scope` (`set`, `offset` or `station`), `set_id`, `source`, `source_record_id`, `source_version`, `disposition`, `licence_id`, `upstream_licence_id` (each string or null), `published_set_ids` ([string]), `field_path` (string), `candidate` (any stored JSON value, including null), `provenance` (stored JSON object or null) |
+| DatumAlternativePath | `kind` (`set` or `offset`), `set_id`, `offset_id`, `reference_station_id`, `chart_datum` (each string or null), `datum` (stored JSON object or null), `qualifications` ([`{field_path: string, value: any JSON value}`]) |
+
+The complete `DatumSources` projection preserves array order, nulls and every stored candidate, provenance and qualification value. The common `datum-sources` cases use zero numeric tolerance. The existing good fixture covers a set declaration, per-set provenance, model qualifications and a primary offset path. It does not establish retained `source_records` or `offset_alternatives` coverage.
 
 `FileInfo.url` is absolute: the SDK resolves the pointer's `url` against the URL of the pointer it read (RFC 3986), so with `base_url` `http://127.0.0.1:P/good/` the url of `OTC_20991231.2.json` is `http://127.0.0.1:P/good/OTC_20991231.2.json`.
 

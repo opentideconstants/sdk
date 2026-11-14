@@ -3603,6 +3603,70 @@ def group_knc():
     return out + [discovery_case("knc", R2, "strict"), discovery_case("knc", R2, "as_published_upstream")]
 
 
+def group_datum_sources(rel):
+    """Measured native DTOs for the existing good fixture; no prediction values are derived."""
+    def sources(station_id, set_id=None):
+        station = rel.by_id[station_id]
+        chosen = set_id if set_id is not None else station.get("recommended_set_id")
+        declarations, alternatives = [], []
+        for i, constants in enumerate(station.get("constant_sets", [])):
+            path = f'$["constant_sets"][{i}]'
+            qualifications = []
+            if constants.get("qc_status") != "ok":
+                qualifications.append({"field_path": path + '["qc_status"]',
+                                       "value": constants.get("qc_status")})
+            if constants.get("qc_flags"):
+                qualifications.append({"field_path": path + '["qc_flags"]',
+                                       "value": copy.deepcopy(constants["qc_flags"])})
+            alternatives.append({"kind": "set", "set_id": constants["set_id"], "offset_id": None,
+                                 "reference_station_id": None, "chart_datum": None,
+                                 "datum": copy.deepcopy(constants.get("datum")),
+                                 "qualifications": qualifications})
+            if constants["set_id"] == chosen and "datum" in constants:
+                declarations.append({
+                    "scope": "set", "set_id": chosen, "source": constants.get("source"),
+                    "source_record_id": constants.get("source_record_id"),
+                    "source_version": constants.get("source_version"), "disposition": None,
+                    "licence_id": constants.get("licence_id"), "upstream_licence_id": None,
+                    "published_set_ids": [], "field_path": path + '["datum"]',
+                    "candidate": copy.deepcopy(constants["datum"]),
+                    "provenance": copy.deepcopy(constants.get("provenance"))})
+        offsets = station.get("subordinate_offsets")
+        if offsets is not None:
+            reference = offsets["reference_station_id"]
+            alternatives.append({"kind": "offset", "set_id": None,
+                                 "offset_id": f"{station_id}/subordinate-offsets/{reference}",
+                                 "reference_station_id": reference, "chart_datum": None,
+                                 "datum": None, "qualifications": []})
+        return {"station_id": station_id, "selected_set_id": chosen,
+                "prediction_binding": {"chart_datum": None, "status": "unbound", "limitations": []},
+                "declarations": declarations, "alternative_paths": alternatives}
+
+    # These metadata expectations were checked against all five native SDKs.
+    # Copy stored datum/provenance/qualification JSON intact, including unknown fields.
+    station_id = "OTC-T-0001"
+    selectors = [("default", {}, station_id), ("null-set", {"set_id": None}, station_id),
+                 ("explicit-noaa", {"set_id": station_id + "/noaa"}, station_id),
+                 ("explicit-gesla-fit", {"set_id": station_id + "/gesla-fit"}, station_id),
+                 ("no-declarations", {}, "OTC-T-0020"), ("primary-offset", {}, "OTC-T-0003")]
+    calls = []
+    for name, options, sid in selectors:
+        calls.append((name, "complete native datum source metadata; discovery does not bind a datum",
+                      step("datum_sources", {"datum_sources": sources(sid, options.get("set_id")),
+                                             "tolerance": 0}, station_id=sid, **options)))
+    for name, sid, options, code in [
+            ("unknown-station", "NO-SUCH-STATION", {}, "station_not_found"),
+            ("removed-station", "OTC-T-0005", {}, "station_removed"),
+            ("invalid-set", station_id, {"set_id": "NO-SUCH-SET"}, "invalid_argument")]:
+        calls.append((name, "preserve the native datum source error",
+                      step("datum_sources", err(code), station_id=sid, **options)))
+    return [case(f"datum-sources/{name}", title, "datum-source discovery",
+                 [step("open", {"datestamp": rel.datestamp},
+                       file=f"{FIX}/good/OTC_{rel.datestamp}.jsonl", mode="stream"),
+                  call, step("close")], requires=["fs", "stream"])
+            for name, title, call in calls]
+
+
 GROUPS = {
     "load": lambda R2, R1: group_load(),
     "release": group_release,
@@ -3622,6 +3686,7 @@ GROUPS = {
     "rules": lambda R2, R1: group_rules(),
     "lifecycle": lambda R2, R1: group_lifecycle(R2),
     "knc": lambda R2, R1: group_knc(),
+    "datum-sources": lambda R2, R1: group_datum_sources(R2),
 }
 
 
