@@ -1336,6 +1336,34 @@ static cJSON *datum_object(request *q, const otc_station_t *station, const char 
     }
     free(levels); return result;
 }
+static void op_datum_sources(request *q, reply *r)
+{
+    otc_station_t *station=NULL;
+    otc_status rc;
+    size_t needed=0, actual=0;
+    char *text=NULL;
+    cJSON *result;
+    int bad=0;
+    const char *id=arg_str(&q->a,"station_id"), *set_id=arg_str(&q->a,"set_id");
+    if (q->a.bad || !id) { set_error(r,"invalid_argument","datum source arguments"); return; }
+    rc=otc_require_station(q->rel,id,&station);
+    if (rc!=OTC_OK) { set_status(r,rc,"otc_require_station"); return; }
+    rc=otc_datum_sources_json(q->rel,station,set_id,NULL,0,&needed);
+    if (rc==OTC_OK && needed) {
+        text=malloc(needed);
+        if (!text) rc=OTC_E_NOMEM;
+        else {
+            rc=otc_datum_sources_json(q->rel,station,set_id,text,needed,&actual);
+            if (rc==OTC_OK && (actual!=needed || text[needed-1]!='\0')) bad=1;
+        }
+    } else if (rc==OTC_OK) bad=1;
+    otc_station_free(station);
+    if (rc!=OTC_OK) { free(text); set_status(r,rc,"otc_datum_sources_json"); return; }
+    if (bad) { free(text); set_error(r,"uncaught:BufferProtocol","an accessor broke the buffer or list rules"); return; }
+    result=j_parse_or_null(text,&bad);
+    if (bad) { cJSON_Delete(result); set_error(r,"uncaught:BufferProtocol","an accessor broke the buffer or list rules"); return; }
+    cJSON_AddItemToObject(r->result,"datum_sources",result);
+}
 static void op_datums(request *q, reply *r)
 {
     otc_station_t *station=NULL;
@@ -1413,6 +1441,7 @@ static void op_query(request *q, reply *r)
 
     if (p_operation(op)) { op_prediction(q, r);
     } else if (!strcmp(op,"to_local")) { op_local(q,r);
+    } else if (!strcmp(op,"datum_sources")) { op_datum_sources(q,r);
     } else if (!strcmp(op,"datums") || !strcmp(op,"ranges")) { op_datums(q,r);
     } else if (astro_operation(op)) { op_astro(q,r);
     } else if (!strcmp(op, "loaded_from")) {
