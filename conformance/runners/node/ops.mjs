@@ -250,6 +250,7 @@ const ops = {
         const result=Object.hasOwn(a,'tz')?state.prediction.toLocal(a.tz):state.prediction.toLocal();
         state.prediction=result;return {prediction:encPrediction(result)};
     },
+    datum_sources: (a,msg)=>({datum_sources:target(msg).datumSources(a.station_id,opts(a,['set_id']))}),
     datums(a,msg) {const t=target(msg),station=t.station(a.station_id);return {datums:station?encDatum(t.datums(station,opts(a,['set_id','all_sets']))):null};},
     ranges(a,msg) {const t=target(msg),station=t.station(a.station_id);return {ranges:station?pick(t.ranges(station,opts(a,['set_id'])),['mn','gt','dhq','dlq']):null};},
     async astro_table(a,msg) {const table=await release(msg).astroTable(a.id);return {astro_table:table?{first_year:table.validRange[0],last_year:table.validRange[1]}:null};},
