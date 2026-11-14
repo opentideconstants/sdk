@@ -232,6 +232,7 @@ function encDatum(info) {
     return {...pick(info,['set_id','zero','zero_name','chart_datum','msl_offset_m']),levels:info.levels.map(l=>pick(l,['key','value_m','above_chart_m','kind','method','source_name','epoch','data_span','control_station_id','control_set_id','control_source_id','uncertainty_m','uncertainty_basis','flags',...(l.fallback == null ? [] : ['fallback'])]))};
 }
 async function prediction(op,a,msg) {
+    state.prediction=null;
     const t=target(msg),station=t.station(a.station_id) ?? (t.tombstone(a.station_id) ? a.station_id : null);
     if(!station)return {prediction:null};
     const options=opts(a,['start','stop','step_s','datum','set_id','offset_id','bin_number','units','profile']);
