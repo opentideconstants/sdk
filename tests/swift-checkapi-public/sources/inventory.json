@@ -1,0 +1,36 @@
+[
+  {
+    "file": "PUBLIC-VALUES.json",
+    "sha256": "461000c60205547a0d305a46060ce32ccb1d005b502cce62cd91e4f6378f6c76",
+    "generator": "CONGEN 1.7-r2 -a1 -b 1969 -e 2021; libtcd 2.2.7-r3; unchanged upstream catalog",
+    "source_url": "https://flaterco.com/files/xtide/congen-1.7-r2.tar.xz",
+    "source_sha256": "1dbae015e338e5780a505ebf233058f5e91628319a11bfbc465cb556cfb4b0d7",
+    "libtcd_url": "https://flaterco.com/files/xtide/libtcd-2.2.7-r3.tar.xz",
+    "libtcd_sha256": "e1dde9aafb771eab57c676a99b4b79d61c6800990a0e72782bc20057a8a2d877"
+  },
+  {
+    "file": "cc0-no-constants-control.json",
+    "sha256": "d3b95f6739b42d31b645ea20b756273ddd757bc3f426b43422e897c762d1f726",
+    "source": "conformance/fixtures/good/OTC_20991231.2.json",
+    "source_sha256": "c5f783e44d9de259d1e2a88734668de19399f53b9b5693db86fdd6101d8744cd",
+    "licence": "CC0-1.0; conformance/fixtures/README.md",
+    "edit": "Only the existing empty consumer-control set extracted, without harmonic constants."
+  },
+  {
+    "file": "congen-1969-2021.tcd",
+    "sha256": "f0f0c81e1bc834886cc7f03052129f9dd0a31cc6c48f7b57caca43eed7ac351a",
+    "generator": "CONGEN 1.7-r2 -a1 -b 1969 -e 2021; libtcd 2.2.7-r3; unchanged upstream catalog",
+    "source_url": "https://flaterco.com/files/xtide/congen-1.7-r2.tar.xz",
+    "source_sha256": "1dbae015e338e5780a505ebf233058f5e91628319a11bfbc465cb556cfb4b0d7",
+    "libtcd_url": "https://flaterco.com/files/xtide/libtcd-2.2.7-r3.tar.xz",
+    "libtcd_sha256": "e1dde9aafb771eab57c676a99b4b79d61c6800990a0e72782bc20057a8a2d877"
+  },
+  {
+    "file": "synthetic-harmonics.json",
+    "sha256": "6ea9550a0fd56d9518220d3e656a536cbb9af9f492485f0d0aaca010a88b2bc6"
+  },
+  {
+    "file": "synthetic-japan.json",
+    "sha256": "01d702ab6ed089fc106bcc64b958f304006239812506bf0f67d4fcc0499134f3"
+  }
+]
