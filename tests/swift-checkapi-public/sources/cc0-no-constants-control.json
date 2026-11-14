@@ -1,0 +1,60 @@
+{
+  "constituents": [],
+  "convention_id": "otc-greenwich-v1",
+  "licence_id": "gesla-derived",
+  "no_constants_reason": "fit_unusable",
+  "provenance": {
+    "adapter_version": "0.0.0-test",
+    "build": {
+      "build_commit": "0123456"
+    }
+  },
+  "qc_flags": [
+    {
+      "flag": "broken_record",
+      "reason": "no segment gives a usable fit",
+      "values": {
+        "step_m": 0.4
+      }
+    }
+  ],
+  "qc_status": "no_constants",
+  "quantity": "water_level",
+  "record_issues": [
+    {
+      "issue": "datum_step",
+      "reason": "a 0.4 m datum step",
+      "start": "2095-06-01T00:00:00Z",
+      "values": {
+        "step_m": 0.4
+      }
+    }
+  ],
+  "record_span": {
+    "end": "2098-12-31T23:00:00Z",
+    "good_hours": 9000.0,
+    "start": "2090-01-01T00:00:00Z"
+  },
+  "set_id": "OTC-T-0002/gesla-fit",
+  "source": "gesla-fit",
+  "source_record_id": "gesla-fit:T-0002",
+  "source_type": "gauge",
+  "source_version": "20991231",
+  "time_base": {
+    "code": "verified",
+    "decided_build_commit": "0123456",
+    "decided_in": "20991231",
+    "declared": "utc_instant",
+    "evidence": [
+      {
+        "comparator_id": "noaa:9900001",
+        "comparator_kind": "official_constants",
+        "detail": "M2 phase lag against the official constants",
+        "distance_km": 0.0,
+        "lag_min": 0.5
+      }
+    ],
+    "published": "utc_instant",
+    "reason": "test: time base verified"
+  }
+}

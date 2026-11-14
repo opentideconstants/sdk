@@ -1,0 +1,32 @@
+{
+  "count": 1,
+  "units": null,
+  "stations": [
+    {
+      "currentpredictionoffsets": {
+        "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT1616_1/currentpredictionoffsets.json"
+      },
+      "currbin": 1,
+      "type": "H",
+      "depth": 4.57,
+      "depthType": "S",
+      "timezone_offset": "-5",
+      "harmonicConstituents": {
+        "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT1616/harcon.json"
+      },
+      "id": "ACT1616",
+      "name": "Pollock Rip Channel (Butler Hole)",
+      "lat": 41.54999923706055,
+      "lng": -69.9832992553711,
+      "affiliations": "",
+      "portscode": "",
+      "products": null,
+      "disclaimers": null,
+      "notices": null,
+      "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT1616.json",
+      "expand": "currentpredictionoffsets,harcon",
+      "tideType": ""
+    }
+  ],
+  "self": null
+}

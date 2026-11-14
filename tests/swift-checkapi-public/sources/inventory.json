@@ -1,0 +1,70 @@
+[
+  {
+    "file": "PUBLIC-VALUES.json",
+    "sha256": "461000c60205547a0d305a46060ce32ccb1d005b502cce62cd91e4f6378f6c76",
+    "generator": "CONGEN 1.7-r2 -a1 -b 1969 -e 2021; libtcd 2.2.7-r3; unchanged upstream catalog",
+    "source_url": "https://flaterco.com/files/xtide/congen-1.7-r2.tar.xz",
+    "source_sha256": "1dbae015e338e5780a505ebf233058f5e91628319a11bfbc465cb556cfb4b0d7",
+    "libtcd_url": "https://flaterco.com/files/xtide/libtcd-2.2.7-r3.tar.xz",
+    "libtcd_sha256": "e1dde9aafb771eab57c676a99b4b79d61c6800990a0e72782bc20057a8a2d877"
+  },
+  {
+    "file": "cc0-no-constants-control.json",
+    "sha256": "d3b95f6739b42d31b645ea20b756273ddd757bc3f426b43422e897c762d1f726",
+    "source": "conformance/fixtures/good/OTC_20991231.2.json",
+    "source_sha256": "c5f783e44d9de259d1e2a88734668de19399f53b9b5693db86fdd6101d8744cd",
+    "licence": "CC0-1.0; conformance/fixtures/README.md",
+    "edit": "Only the existing empty consumer-control set extracted, without harmonic constants."
+  },
+  {
+    "file": "congen-1969-2021.tcd",
+    "sha256": "f0f0c81e1bc834886cc7f03052129f9dd0a31cc6c48f7b57caca43eed7ac351a",
+    "generator": "CONGEN 1.7-r2 -a1 -b 1969 -e 2021; libtcd 2.2.7-r3; unchanged upstream catalog",
+    "source_url": "https://flaterco.com/files/xtide/congen-1.7-r2.tar.xz",
+    "source_sha256": "1dbae015e338e5780a505ebf233058f5e91628319a11bfbc465cb556cfb4b0d7",
+    "libtcd_url": "https://flaterco.com/files/xtide/libtcd-2.2.7-r3.tar.xz",
+    "libtcd_sha256": "e1dde9aafb771eab57c676a99b4b79d61c6800990a0e72782bc20057a8a2d877"
+  },
+  {
+    "file": "jma-B3-2026.html",
+    "url": "https://www.data.jma.go.jp/kaiyou/db/tide/suisan/harms60.php?stn=B3&year=2026&tyear=2026",
+    "sha256": "28234b9d8874415fce74461793f8bd994b6eaed38e2aa998d3c0ab5146a3c8f1"
+  },
+  {
+    "file": "jma-B3-station-row.html",
+    "url": "https://www.data.jma.go.jp/kaiyou/db/tide/suisan/station2026.php",
+    "source_sha256": "f826fb76a810a00d0309613159832e1e9126f19a410c82c76c1c3c7f7f693efa",
+    "sha256": "ab6b3eacf4f4c38d3a95e0bbfc73af32f0fbe4c4b1c1199c86f0a990186d5e25",
+    "edit": "Exact single B3 row extracted; other stations and navigation omitted."
+  },
+  {
+    "file": "noaa-9414290-datums.json",
+    "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414290/datums.json?units=metric",
+    "sha256": "7b5d1b79efb7656499fd91508fec05bce539f1eec177f42456ac6aa4b1b4c79f"
+  },
+  {
+    "file": "noaa-9414290-harcon.json",
+    "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414290/harcon.json?units=metric",
+    "sha256": "7129032615c5638aced9f798596e1805809ea6cb0fec29d9b99c7c034d1667eb"
+  },
+  {
+    "file": "noaa-9414290-reference.json",
+    "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414290/tidepredoffsets.json?units=metric",
+    "sha256": "1b917084dee958d2e94d0d778611031db11a2e65f166c6c73e6ebedd32c83083"
+  },
+  {
+    "file": "noaa-9414290-station.json",
+    "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414290.json?units=metric",
+    "sha256": "23d1c617cdb91ed6b8f8082406cf1bb0d5e64d32f717bc6efcbf02d9d67c16a4"
+  },
+  {
+    "file": "noaa-ACT1616-bin1-harcon.json",
+    "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT1616/harcon.json?bin=1&units=metric",
+    "sha256": "8d3ef97077296e0192364c9f461589c2185d60446ebdcf499bfacc6cbdc225e3"
+  },
+  {
+    "file": "noaa-ACT1616-station.json",
+    "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/ACT1616.json",
+    "sha256": "20a02a24b0ad38537d88820df97a5979b0b038e5db9ac38e915121e272541649"
+  }
+]
