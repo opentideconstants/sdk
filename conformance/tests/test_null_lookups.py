@@ -104,3 +104,22 @@ def test_removed_station_preserves_native_error(real_runner, op):
     reply = real_runner(op, prediction_args(op, "OTC-P-0097"))
     assert reply["ok"] is False, reply
     assert reply["error"]["code"] == "station_removed", reply
+
+
+@pytest.mark.parametrize("real_runner", sorted(set(RUNNERS) & {"python", "ruby", "typescript"}), indirect=True)
+@pytest.mark.parametrize("station_id", ["OTC-NOT-PRESENT", "OTC-P-0097"])
+def test_prediction_attempt_replaces_held_result(real_runner, station_id):
+    empty = real_runner("to_local", {"tz": "America/Los_Angeles"})
+    assert empty["ok"] is False, empty
+    first = real_runner("heights_at", {**prediction_args("heights_at", "OTC-P-0001"), "units": "feet"})
+    assert first["ok"] and first["result"]["prediction"]["units"] == "feet", first
+    latest = real_runner("heights_at", prediction_args("heights_at", station_id))
+    if station_id == "OTC-NOT-PRESENT":
+        assert latest == {"ok": True, "result": {"prediction": None}}
+    else:
+        assert latest["ok"] is False and latest["error"]["code"] == "station_removed", latest
+    assert real_runner("to_local", {"tz": "America/Los_Angeles"}) == empty
+    subsequent = real_runner("heights_at", prediction_args("heights_at", "OTC-P-0001"))
+    assert subsequent["ok"], subsequent
+    assert subsequent["result"]["prediction"]["station_id"] == "OTC-P-0001"
+    assert "units" not in subsequent["result"]["prediction"]

@@ -254,6 +254,7 @@ class Runner
             set = find_set(args, target)
             { "validation" => set ? set.validation.map { |v| validation(v) } : nil }
         when "heights", "heights_at", "extremes", "currents", "current_events"
+            @prediction = nil
             if q(target).station(args["station_id"]).nil? && q(target).tombstone(args["station_id"]).nil?
                 return {"prediction" => nil}
             end

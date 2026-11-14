@@ -444,6 +444,7 @@ class Runner:
                 raise ValueError(f"unknown raw object {obj!r}")
             return {"raw": None if x is None else plain(x.raw)}
         if op in ('heights', 'heights_at', 'extremes', 'currents', 'current_events'):
+            self.prediction = None
             target = self.target(req)
             if target.station(a['station_id']) is None and target.tombstone(a['station_id']) is None:
                 return {'prediction': None}
