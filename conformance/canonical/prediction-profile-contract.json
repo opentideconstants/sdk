@@ -15,6 +15,18 @@
     "selection_evidence": "receipt reference for measured selections, otherwise null"
   },
   "resolution": {
+    "operation_routing": {
+      "scope": "Existing native operation-specific selection; this object is shared contract metadata, not a serialized station field.",
+      "eligible_unprofiled_events": "With no explicit profile, set_id or offset_id and no actual profile binding, extremes uses current native NOAA subordinate offsets when the subordinate's recommended water-level set is a flagged fallback FES2022 model and the singular offsets have no stored offset_id or vintage.",
+      "continuous": "heights and heights_at retain the recommended harmonic model for the same unprofiled station; the event override does not change continuous predictions.",
+      "profiled": "An actual observed-best binding retains precedence for omitted-profile calls. Explicit official or observed-best profiles use their existing binding, or the existing unmeasured legacy recommendation.",
+      "explicit_controls": "Explicit set_id and offset_id retain their existing selection and validation. An omitted profile with an explicit selector keeps both profile fields null. Conflicting selectors or bindings remain invalid_argument.",
+      "default_event_metadata": "The implicit event route retains requested_profile and resolved_profile observed-best, selection_status unmeasured and null selection_evidence. It reports the actual NOAA offset source and identity, not the fallback harmonic set.",
+      "nontarget_defaults": "Reference, current-only, ineligible and retired explicit-only records keep existing defaults and explicit-only behavior. Metadata getters do not trigger prediction routing.",
+      "selection_evidence": "Independent nullable profile-selection receipt reference; it neither chooses the operation route nor encodes operation_routing.",
+      "format_boundary": "Format 1.1 serialization of operation_routing is not defined by this contract.",
+      "c_boundary": "C adds no profile option or capability"
+    },
     "default": "Omitted profile, set_id and offset_id select observed-best; official is opt-in.",
     "explicit_set": "Omitted profile with explicit set_id selects that set; both profile fields are null.",
     "profile_and_set": "When both are supplied, require the set_id to match the named profile binding or return invalid_argument.",

@@ -3667,6 +3667,682 @@ def group_datum_sources(rel):
             for name, title, call in calls]
 
 
+def group_routing():
+    """Pin existing native routing and complete projections; do not regenerate science."""
+    fixture = ROOT.parent / "tests" / "noaa-events-datum.json"
+    fixture_sha = "19beda497ef8a7a43308c6ab2388b15005a5ac8069f0d71201de0220ff987980"
+    if file_sha(fixture) != fixture_sha:
+        raise SystemExit("routing public fixture changed")
+    # Captured from the existing public SDK behavior before this contract addition.
+    # Shared metadata and all item values remain exact native controls, not a new
+    # numerical accuracy qualification or an independently recomputed reference.
+    observed = json.loads(r'''{
+  "prediction_base": {
+    "requested_profile": "observed-best",
+    "resolved_profile": "observed-best",
+    "selection_status": "unmeasured",
+    "selection_evidence": null,
+    "source": "noaa",
+    "station_id": "OTC-P-0035",
+    "timezone": "America/New_York",
+    "method": "folded_offsets",
+    "set_id": null,
+    "convention_id": "predict-greenwich-v1",
+    "astro_table_id": "otc-test-predict-a",
+    "reference_station_id": "OTC-P-0001",
+    "reference_bin": null,
+    "datum": null,
+    "datum_name": "mllw",
+    "datum_kind": "published",
+    "datum_uncertainty_m": null,
+    "bin_number": null,
+    "omitted_event_types": null,
+    "tz": null,
+    "tz_version": null,
+    "release": "20991231.7",
+    "algorithm": "otc-predict-1"
+  },
+  "items": [
+    [
+      {
+        "time": "2027-01-01T12:00:29Z",
+        "type": "high",
+        "height_m": 1.7214797385434242,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-01T17:54:00Z",
+        "type": "low",
+        "height_m": 0.7568354084399544,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-01T22:56:46Z",
+        "type": "high",
+        "height_m": 1.3245547007985008,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-02T05:44:46Z",
+        "type": "low",
+        "height_m": 0.13652333628172186,
+        "local_time": null,
+        "utc_offset_s": null
+      }
+    ],
+    [
+      {
+        "time": "2027-01-01T11:23:29Z",
+        "type": "high",
+        "height_m": 0.7927552650482268,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-01T17:17:00Z",
+        "type": "low",
+        "height_m": -0.2790717684000169,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-01T22:19:46Z",
+        "type": "high",
+        "height_m": 0.3517274453316545,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-02T05:07:46Z",
+        "type": "low",
+        "height_m": -0.9683074041314181,
+        "local_time": null,
+        "utc_offset_s": null
+      }
+    ],
+    [
+      {
+        "time": "2027-01-01T08:00:00Z",
+        "height_m": 0.1356305972638105,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-01T14:00:00Z",
+        "height_m": 0.3933721045005818,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-01T20:00:00Z",
+        "height_m": 0.11041969986686763,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-02T02:00:00Z",
+        "height_m": -0.2554204678937715,
+        "local_time": null,
+        "utc_offset_s": null
+      }
+    ],
+    [
+      {
+        "time": "2027-01-01T08:00:00Z",
+        "height_m": 0.1356305972638105,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-01T20:00:00Z",
+        "height_m": 0.11041969986686763,
+        "local_time": null,
+        "utc_offset_s": null
+      }
+    ],
+    [
+      {
+        "time": "2027-01-01T09:40:44Z",
+        "type": "high",
+        "height_m": 1.004492751220594,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-01T16:09:47Z",
+        "type": "low",
+        "height_m": -0.8998743951059783,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-01T22:15:56Z",
+        "type": "high",
+        "height_m": 0.6623451772685166,
+        "local_time": null,
+        "utc_offset_s": null
+      },
+      {
+        "time": "2027-01-02T04:10:06Z",
+        "type": "low",
+        "height_m": -0.7467572012730807,
+        "local_time": null,
+        "utc_offset_s": null
+      }
+    ]
+  ],
+  "rows": {
+    "events-default": {
+      "metadata": {},
+      "items": 0
+    },
+    "events-chart": {
+      "metadata": {
+        "datum": "chart"
+      },
+      "items": 0
+    },
+    "events-offset": {
+      "metadata": {
+        "requested_profile": null,
+        "resolved_profile": null,
+        "selection_status": null
+      },
+      "items": 0
+    },
+    "events-set": {
+      "metadata": {
+        "requested_profile": null,
+        "resolved_profile": null,
+        "selection_status": null,
+        "source": "fes2022",
+        "method": "harmonic",
+        "set_id": "OTC-P-0035/fes2022",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 1
+    },
+    "events-observed": {
+      "metadata": {
+        "source": "fes2022",
+        "method": "harmonic",
+        "set_id": "OTC-P-0035/fes2022",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 1
+    },
+    "events-official": {
+      "metadata": {
+        "requested_profile": "official",
+        "resolved_profile": "official",
+        "source": "fes2022",
+        "method": "harmonic",
+        "set_id": "OTC-P-0035/fes2022",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 1
+    },
+    "recommended": {
+      "result": {
+        "set_id": "OTC-P-0035/fes2022"
+      }
+    },
+    "heights-default": {
+      "metadata": {
+        "source": "fes2022",
+        "method": "harmonic",
+        "set_id": "OTC-P-0035/fes2022",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 2
+    },
+    "heights-set": {
+      "metadata": {
+        "requested_profile": null,
+        "resolved_profile": null,
+        "selection_status": null,
+        "source": "fes2022",
+        "method": "harmonic",
+        "set_id": "OTC-P-0035/fes2022",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 2
+    },
+    "points-default": {
+      "metadata": {
+        "source": "fes2022",
+        "method": "harmonic",
+        "set_id": "OTC-P-0035/fes2022",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 3
+    },
+    "points-set": {
+      "metadata": {
+        "requested_profile": null,
+        "resolved_profile": null,
+        "selection_status": null,
+        "source": "fes2022",
+        "method": "harmonic",
+        "set_id": "OTC-P-0035/fes2022",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 3
+    },
+    "points-chart-error": {
+      "error": "datum_unavailable"
+    },
+    "mutual-selector-error": {
+      "error": "invalid_argument"
+    },
+    "unknown-profile-error": {
+      "error": "invalid_argument"
+    },
+    "invalid-set-error": {
+      "error": "invalid_argument"
+    },
+    "nontarget-default": {
+      "metadata": {
+        "source": "gesla-fit",
+        "station_id": "OTC-P-0042",
+        "method": "harmonic",
+        "set_id": "OTC-P-0042/gesla-fit",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 4
+    },
+    "nontarget-set": {
+      "metadata": {
+        "requested_profile": null,
+        "resolved_profile": null,
+        "selection_status": null,
+        "source": "gesla-fit",
+        "station_id": "OTC-P-0042",
+        "method": "harmonic",
+        "set_id": "OTC-P-0042/gesla-fit",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 4
+    },
+    "reference-default": {
+      "metadata": {
+        "station_id": "OTC-P-0001",
+        "method": "harmonic",
+        "set_id": "OTC-P-0001/noaa",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 1
+    },
+    "profiled-default": {
+      "metadata": {
+        "station_id": "OTC-P-0001",
+        "method": "harmonic",
+        "set_id": "OTC-P-0001/noaa",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 1
+    },
+    "profiled-observed": {
+      "metadata": {
+        "station_id": "OTC-P-0001",
+        "method": "harmonic",
+        "set_id": "OTC-P-0001/noaa",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 1
+    },
+    "profiled-official": {
+      "metadata": {
+        "requested_profile": "official",
+        "resolved_profile": "official",
+        "station_id": "OTC-P-0001",
+        "method": "harmonic",
+        "set_id": "OTC-P-0001/noaa",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 1
+    },
+    "profiled-set": {
+      "metadata": {
+        "requested_profile": null,
+        "resolved_profile": null,
+        "selection_status": null,
+        "station_id": "OTC-P-0001",
+        "method": "harmonic",
+        "set_id": "OTC-P-0001/noaa",
+        "reference_station_id": null,
+        "datum_name": "mean_level",
+        "datum_kind": null
+      },
+      "items": 1
+    },
+    "profiled-conflict-error": {
+      "error": "invalid_argument"
+    },
+    "profiled-recommended": {
+      "result": {
+        "set_id": "OTC-P-0001/noaa"
+      }
+    }
+  },
+  "groups": {
+    "unprofiled-events": [
+      "events-default",
+      "events-chart",
+      "events-offset",
+      "events-set",
+      "events-observed",
+      "events-official",
+      "recommended"
+    ],
+    "continuous-controls": [
+      "heights-default",
+      "heights-set",
+      "points-default",
+      "points-set",
+      "points-chart-error",
+      "mutual-selector-error",
+      "unknown-profile-error",
+      "invalid-set-error",
+      "recommended"
+    ],
+    "nontarget-defaults": [
+      "nontarget-default",
+      "nontarget-set",
+      "reference-default"
+    ],
+    "profiled-defaults": [
+      "profiled-default",
+      "profiled-observed",
+      "profiled-official",
+      "profiled-set",
+      "profiled-conflict-error",
+      "profiled-recommended"
+    ]
+  },
+  "requests": {
+    "events-default": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z"
+      }
+    },
+    "events-chart": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "datum": "chart"
+      }
+    },
+    "events-offset": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "offset_id": "OTC-P-0035/subordinate-offsets/OTC-P-0001"
+      }
+    },
+    "events-set": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "set_id": "OTC-P-0035/fes2022"
+      }
+    },
+    "events-observed": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "profile": "observed-best"
+      }
+    },
+    "events-official": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "profile": "official"
+      }
+    },
+    "heights-default": {
+      "op": "heights",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "step_s": 21600
+      }
+    },
+    "heights-set": {
+      "op": "heights",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "step_s": 21600,
+        "set_id": "OTC-P-0035/fes2022"
+      }
+    },
+    "points-default": {
+      "op": "heights_at",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "times": [
+          "2027-01-01T08:00:00Z",
+          "2027-01-01T20:00:00Z"
+        ]
+      }
+    },
+    "points-set": {
+      "op": "heights_at",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "times": [
+          "2027-01-01T08:00:00Z",
+          "2027-01-01T20:00:00Z"
+        ],
+        "set_id": "OTC-P-0035/fes2022"
+      }
+    },
+    "points-chart-error": {
+      "op": "heights_at",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "times": [
+          "2027-01-01T08:00:00Z",
+          "2027-01-01T20:00:00Z"
+        ],
+        "datum": "chart"
+      }
+    },
+    "mutual-selector-error": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "set_id": "OTC-P-0035/fes2022",
+        "offset_id": "OTC-P-0035/subordinate-offsets/OTC-P-0001"
+      }
+    },
+    "unknown-profile-error": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "profile": "unknown-profile"
+      }
+    },
+    "invalid-set-error": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0035",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "set_id": "missing-set"
+      }
+    },
+    "recommended": {
+      "op": "recommended_set",
+      "args": {
+        "station_id": "OTC-P-0035"
+      }
+    },
+    "nontarget-default": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0042",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z"
+      }
+    },
+    "nontarget-set": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0042",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "set_id": "OTC-P-0042/gesla-fit"
+      }
+    },
+    "reference-default": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0001",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z"
+      }
+    },
+    "profiled-default": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0001",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z"
+      }
+    },
+    "profiled-observed": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0001",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "profile": "observed-best"
+      }
+    },
+    "profiled-official": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0001",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "profile": "official"
+      }
+    },
+    "profiled-set": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0001",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "set_id": "OTC-P-0001/noaa"
+      }
+    },
+    "profiled-conflict-error": {
+      "op": "extremes",
+      "args": {
+        "station_id": "OTC-P-0001",
+        "start": "2027-01-01T08:00:00Z",
+        "stop": "2027-01-02T08:00:00Z",
+        "profile": "official",
+        "set_id": "OTC-P-0001/gesla-fit"
+      }
+    },
+    "profiled-recommended": {
+      "op": "recommended_set",
+      "args": {
+        "station_id": "OTC-P-0001"
+      }
+    }
+  }
+}''')
+
+    def outcome(name):
+        row = observed["rows"][name]
+        if "error" in row:
+            return err(row["error"])
+        if "result" in row:
+            return copy.deepcopy(row["result"])
+        prediction = copy.deepcopy(observed["prediction_base"])
+        prediction.update(copy.deepcopy(row["metadata"]))
+        prediction["items"] = copy.deepcopy(observed["items"][row["items"]])
+        return {"prediction": prediction}
+
+    out = []
+    for name, controls in observed["groups"].items():
+        profiled = name == "profiled-defaults"
+        if profiled:
+            source = "profile/OTC_20991231.7.json"
+            source_sha = file_sha(FIXTURES / source)
+            steps = [step("open", {"datestamp": "20991231.7"}, file=f"{FIX}/{source}", mode="eager")]
+        else:
+            source = "tests/noaa-events-datum.json"
+            source_sha = fixture_sha
+            target = "${tmp}/routing/OTC_20991231.7.json"
+            steps = [drv("write", path=target, text=fixture.read_text(encoding="utf-8")),
+                     drv("assert_sha256", path=target, equals=fixture_sha),
+                     step("open", {"datestamp": "20991231.7"}, file=target, mode="eager")]
+        for control in controls:
+            request = observed["requests"][control]
+            steps.append(step(request["op"], outcome(control), **request["args"]))
+        steps.append(step("close"))
+        out.append(case(f"predict-routing/{name}", "existing operation-specific selection and unchanged controls",
+                        "prediction operation routing", steps, requires=["fs", "json", "eager", "predict"],
+                        routing_provenance={"fixture": source, "fixture_sha256": source_sha,
+                                            "purpose": "native routing control; numerical qualification unchanged"}))
+    return out
+
+
 GROUPS = {
     "load": lambda R2, R1: group_load(),
     "release": group_release,
@@ -3687,6 +4363,7 @@ GROUPS = {
     "lifecycle": lambda R2, R1: group_lifecycle(R2),
     "knc": lambda R2, R1: group_knc(),
     "datum-sources": lambda R2, R1: group_datum_sources(R2),
+    "predict-routing": lambda R2, R1: group_routing(),
 }
 
 
