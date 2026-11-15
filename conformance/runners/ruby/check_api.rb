@@ -20,6 +20,7 @@ unless ENV["OTC_RUBY_USE_INSTALLED"] == "1"
 end
 require "json"
 require "tempfile"
+require "tmpdir"
 require "opentideconstants"
 
 MANIFEST = JSON.parse(File.read(File.expand_path("../../api.json", __dir__)))
@@ -126,6 +127,101 @@ def pending_names(manifest, fail)
     ruby_codes = manifest["errors"].select { |e| e["languages"].include?("ruby") && e["class"] }.map { |e| e["code"] }
     (errors - ruby_codes).sort.each { |c| fail.call("pending_port.ruby: error #{c} is not a manifest error with a Ruby class") }
     [objects, members, enums, errors]
+end
+
+# Real public calls, with both matching and nonmatching valid values. The
+# anchors are from the existing good fixture; the fallback label is the exact
+# preparation used by stations/qfilt-labelled-fallback, not a new fixture.
+FILTER_WITNESSES = {
+    "country" => ["OTC-T-0001", "USA", "NOR", {}],
+    "type" => ["OTC-T-0001", "reference", "subordinate", {}],
+    "kind" => ["OTC-T-0001", "tide", "current", {}],
+    "source" => ["OTC-T-0001", "noaa", "eot20", {}],
+    "source_type" => ["OTC-T-0001", "official", "model", {}],
+    "include_flagged" => ["OTC-T-0012", true, false, {}],
+    "include_fallback" => ["OTC-T-0002", true, false, { source: "ticon-fallback" }],
+}.freeze
+
+def filtered_members(manifest)
+    pending = Array(manifest.dig("pending_port", "ruby", "members"))
+    return [] if Array(manifest.dig("pending_port", "ruby", "objects")).include?("Release")
+    manifest.fetch("objects").fetch("Release").fetch("members").select do |m|
+        m["filters"] && ruby_member?(m) && !pending.include?("Release.#{m['name']}")
+    end
+end
+
+def filter_query(name, station)
+    lat, lon = station.values_at("lat", "lon")
+    case name
+    when "stations", "iter_stations" then {}
+    when "search" then { name: station.fetch("name"), match: :exact }
+    when "bbox" then { south: lat, west: lon, north: lat, east: lon }
+    when "near" then { lat: lat, lon: lon, radius_km: 0 }
+    when "nearest" then { lat: lat, lon: lon, max_km: 0 }
+    else raise "no public-call filter probe for #{name}"
+    end
+end
+
+def filter_result_ids(result)
+    rows = result.respond_to?(:each) ? result.to_a : [result].compact
+    rows.map { |row| (row.is_a?(OTC::Nearby) ? row.station : row).station_id }
+end
+
+def check_filter_consumers(manifest, fail)
+    members = filtered_members(manifest)
+    return if members.empty?
+    filters = manifest.fetch("filters")
+    filters.each do |filter|
+        fail.call("filter #{filter['name']}: no valid-value witness") unless FILTER_WITNESSES.key?(filter["name"])
+    end
+    fixture = JSON.parse(File.read(File.expand_path("../../../tests/fixtures/good/OTC_20991231.2.json", __dir__)))
+    cases = JSON.parse(File.read(File.expand_path("../../cases/stations.json", __dir__)))
+    fallback = cases.fetch("cases").find { |c| c["id"] == "stations/qfilt-labelled-fallback" }.fetch("steps")
+                    .find { |s| s["driver"] == "json_set" }
+    parts = fallback.fetch("pointer").split("/").drop(1)
+    parent = parts[0...-1].reduce(fixture) { |node, key| node.is_a?(Array) ? node.fetch(Integer(key)) : node.fetch(key) }
+    parent[parts.last] = fallback.fetch("value")
+    Dir.mktmpdir("otc_api_filters") do |dir|
+        path = File.join(dir, "OTC_20991231.2.json")
+        File.write(path, JSON.generate(fixture))
+        OTC.open(file: path, mode: :eager) do |client|
+            members.each do |member|
+                consumers = [client.release]
+                consumers << client if member["forwarded_to_client"]
+                consumers.each do |consumer|
+                    ruby_names(member).each do |name|
+                        next unless consumer.respond_to?(name)
+                        filters.each do |filter|
+                            witness = FILTER_WITNESSES[filter["name"]]
+                            next unless witness
+                            id, matching, nonmatching, context = witness
+                            where = "#{consumer.class}##{name} filter #{filter['name']}"
+                            begin
+                                station = fixture.fetch("stations").find { |s| s["station_id"] == id }
+                                args = filter_query(member["name"], station).merge(context)
+                                [[matching, true], [nonmatching, false]].each do |value, present|
+                                    ids = filter_result_ids(consumer.public_send(name, **args, **{ filter["name"].to_sym => value }))
+                                    unless ids.include?(id) == present
+                                        fail.call("#{where}: #{value.inspect} must #{present ? 'include' : 'exclude'} #{id}, got #{ids.inspect}")
+                                    end
+                                end
+                                begin
+                                    consumer.public_send(name, **args, **{ filter["name"].to_sym => 5 }).then { |r| filter_result_ids(r) }
+                                    fail.call("#{where}: accepts an invalid value")
+                                rescue OTC::InvalidArgumentError
+                                    # Value validation is additional to valid-value sensitivity.
+                                end
+                            rescue StandardError => e
+                                fail.call("#{where}: public call failed (#{e.class}: #{e.message})")
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+rescue StandardError => e
+    fail.call("filter public-call setup failed (#{e.class}: #{e.message})")
 end
 
 def run_checks(manifest = MANIFEST)
@@ -241,6 +337,7 @@ def run_checks(manifest = MANIFEST)
     else
         fail.call("OpenTideConstants::Release::FILTER_KEYS is missing")
     end
+    check_filter_consumers(manifest, fail)
 
     # ---- errors: classes, codes, detail fields.
     base = OTC.const_defined?(:Error, false) ? OTC::Error : nil
@@ -491,6 +588,36 @@ def self_test
         new = got - base
         out << "#{name}: not caught (wanted a problem with #{expect.inspect}; new problems #{new.inspect})" unless new.any? { |p| p.include?(expect) }
     end
+    # Drop one valid filter on one actual consumer at a time. A signature
+    # diagnostic alone cannot satisfy this control: the public-call witness
+    # for that exact method/filter must report the lost behavior.
+    filtered_members(MANIFEST).each do |member|
+        owners = [OTC::Release]
+        owners << OTC if member["forwarded_to_client"]
+        owners.each do |klass|
+            ruby_names(member).each do |name|
+                next unless klass.public_method_defined?(name)
+                MANIFEST.fetch("filters").each do |filter|
+                    original = klass.instance_method(name)
+                    quietly do
+                        klass.send(:define_method, name) do |*args, **kwargs, &block|
+                            kwargs.delete(filter["name"].to_sym)
+                            original.bind_call(self, *args, **kwargs, &block)
+                        end
+                    end
+                    got = begin
+                        run_checks - base
+                    ensure
+                        quietly { klass.send(:define_method, name, original) }
+                    end
+                    expect = "#{klass}##{name} filter #{filter['name']}:"
+                    unless got.any? { |p| p.start_with?(expect) && p.include?(" must ") }
+                        out << "drop-filter #{expect} not caught by valid-value public call"
+                    end
+                end
+            end
+        end
+    end
     after = run_checks
     out << "a mutation was not undone: #{(after - base) + (base - after)}" if after != base
     out
@@ -510,7 +637,8 @@ rc = failures.empty? ? 0 : 1
 unless ARGV.include?("--no-self-test")
     bad = self_test
     bad.each { |f| warn "SELF-TEST #{f}" }
-    n = MUTATIONS.size + API_MUTATIONS.size - SKIPPED.size
+    filter_controls = filtered_members(MANIFEST).sum { |m| ruby_names(m).size * (m["forwarded_to_client"] ? 2 : 1) * MANIFEST.fetch("filters").size }
+    n = MUTATIONS.size + API_MUTATIONS.size + filter_controls - SKIPPED.size
     note = SKIPPED.empty? ? "" : " (#{SKIPPED.size} not applicable: their name is no longer pending)"
     puts "self-test: #{n - bad.size} of #{n} mutations caught#{note}"
     rc = 1 unless bad.empty?
