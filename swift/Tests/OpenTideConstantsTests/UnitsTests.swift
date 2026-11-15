@@ -41,7 +41,7 @@ final class UnitsTests: XCTestCase {
     }
 
     func testPublicCallsAndOverloads() async throws {
-        let client = try await OpenTideConstants.open(file: fixture.path)
+        let client = try await OpenTideConstants.open(file: fixture.path, mode: .eager)
         defer { client.close() }
         let release = client.release
         let start = Date(timeIntervalSince1970: 1267401600)
