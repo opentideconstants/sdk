@@ -297,7 +297,7 @@
        "required": false,
        "positional": false,
        "default": "strict",
-       "note": "source-type filter: strict or as_published_upstream only; inherited by every loaded Release/update. Discovery only; explicit non-commercial licences remain excluded. Python implemented; other SDK alignment deferred.",
+       "note": "source-type filter: strict or as_published_upstream only; inherited by every loaded Release/update. Discovery only; explicit non-commercial licences remain excluded.",
        "swift": "commercialBasis",
        "swift_type": "String",
        "swift_default": "\"strict\""
