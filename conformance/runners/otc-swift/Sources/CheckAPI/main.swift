@@ -325,8 +325,18 @@ import OpenTideConstants
         check(heights == step && heights == byId && heights.items.count == 3, "Client.heights.stepS=600/StationId/Date")
         check(heights.items.map { $0.time.timeIntervalSince1970 } == [1577836800, 1577837400, 1577838000], "HeightSeries.Date.floor")
         let negative = Date(timeIntervalSince1970: -0.25)
-        let at = try client.heightsAt(station: tide, times: [negative]), atId = try release.heightsAt(stationId: tide.stationId, times: [Date(timeIntervalSince1970: -1)])
-        check(at.items.first?.time.timeIntervalSince1970 == -1 && at == atId, "heightsAt.negativeDate.floor")
+        let negativeStation = try release.requireStation(stationId: "OTC-FIXTURE-NOAA9414290")
+        let negativeSetId = "OTC-FIXTURE-NOAA9414290/noaa"
+        for (seconds, floorSeconds, truncationSeconds) in [(-0.25, -1.0, 0.0), (-1.25, -2.0, -1.0), (-86400.25, -86401.0, -86400.0)] {
+            let negative = Date(timeIntervalSince1970: seconds)
+            check(negative.timeIntervalSince1970 == seconds && seconds != floorSeconds, "heightsAt.negativeDate[\(seconds)].unquantized")
+            let at = try release.heightsAt(stationId: negativeStation.stationId, times: [negative], setId: negativeSetId)
+            let atClient = try client.heightsAt(station: negativeStation, times: [negative], setId: negativeSetId)
+            let atFloor = try release.heightsAt(stationId: negativeStation.stationId, times: [Date(timeIntervalSince1970: floorSeconds)], setId: negativeSetId)
+            let atTruncation = try release.heightsAt(stationId: negativeStation.stationId, times: [Date(timeIntervalSince1970: truncationSeconds)], setId: negativeSetId)
+            check(at == atFloor && at == atClient && at.items.map { $0.time.timeIntervalSince1970 } == [floorSeconds], "heightsAt.negativeDate[\(seconds)].floor")
+            check(atTruncation.items.map { $0.time.timeIntervalSince1970 } == [truncationSeconds] && at.items.map(\.heightM) != atTruncation.items.map(\.heightM), "heightsAt.negativeDate[\(seconds)].truncation")
+        }
         let one = try client.datums(station: tide), oneId = try release.datums(stationId: tide.stationId, setId: nil, allSets: false), all = try client.datums(stationId: tide.stationId, allSets: true)
         if case .one(let info) = one {
             check(info != nil && one == oneId, "Client.datums.allSets=false/one")
