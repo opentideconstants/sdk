@@ -653,6 +653,8 @@
     "ruby",
     "typescript",
     "swift",
+    "kotlin",
+    "kotlin-android",
     "typescript-browser",
     "python-no-tz",
     "ruby-no-tz"
@@ -901,6 +903,8 @@
     "ruby",
     "typescript",
     "swift",
+    "kotlin",
+    "kotlin-android",
     "typescript-browser",
     "python-no-tz",
     "ruby-no-tz"

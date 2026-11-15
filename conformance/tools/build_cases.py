@@ -886,7 +886,7 @@ def group_geo(R2):
 
 def group_bbox(rel):
     """Common bbox cases using discovery eligibility and an independent inclusive predicate."""
-    runners = ["python", "ruby", "typescript", "swift", "python-no-tz", "ruby-no-tz"]
+    runners = ["python", "ruby", "typescript", "swift", "kotlin", "kotlin-android", "python-no-tz", "ruby-no-tz"]
     rectangle = dict(south=37.665, west=-122.4659, north=37.8063, east=-122.3)
     queries = [
         ("rectangle", rectangle),
@@ -4537,7 +4537,7 @@ def units_cases(predictions):
             ready["id"] = f"{group}/{name.removeprefix('predict-')}"
             ready["title"] = f"{units}: {ready['title']}"
             ready["requires"] = sorted(set(ready["requires"]) | {"prediction_units"})
-            ready["runners"] = ["python", "ruby", "typescript", "swift", "typescript-browser",
+            ready["runners"] = ["python", "ruby", "typescript", "swift", "kotlin", "kotlin-android", "typescript-browser",
                                 "python-no-tz", "ruby-no-tz"]
             ready["units_provenance"] = {"source_case": name, "si_divisor": factor,
                                          "note": "Selected values only; accepted SI items and science provenance unchanged."}
