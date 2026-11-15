@@ -79,8 +79,6 @@ def runner_skips(case, runner, profile):
     """Whether a case's runners filter (a list of runner or profile names) leaves this runner out. The RED runners
     (null, almost) run every case."""
     names = case.get("runners")
-    if (runner == "swift" or profile == "swift") and case["id"].split("@", 1)[0] == "predict-heights/fractional-instants":
-        return False
     return names is not None and runner not in RED_RUNNERS and runner not in names and profile not in names
 
 
@@ -191,6 +189,8 @@ PROFILES = {
     "ruby": LANG_FEATURES + ["prediction_units"] + PREDICT_FEATURES,
     "typescript": LANG_FEATURES + ["https_proxy", "prediction_units"] + PREDICT_FEATURES,
     "swift": LANG_FEATURES + ["prediction_units"] + PREDICT_FEATURES,
+    "kotlin": LANG_FEATURES + ["prediction_units"] + PREDICT_FEATURES,
+    "kotlin-android": LANG_FEATURES + ["prediction_units"] + PREDICT_FEATURES,
     "typescript-browser": ["fetch", "json", "eager", "stream", "prediction_units", "station_bbox"] + PREDICT_FEATURES,
     "c": _C + PREDICT_FEATURES + ["tzdir_env"],
     "c-fetch": ["fs", "fetch", "stream", "require_checksum", "https_proxy"] + PREDICT_FEATURES + ["tzdir_env"],
@@ -230,7 +230,7 @@ class CaseError(Exception):
 
 EXPECTED_FAILURES = HERE / "expected-failures.json"
 # The runner names an entry may list: the profiles (a hello's "runner"), and "cross" for a --cross run.
-XF_RUNNERS = {"python", "ruby", "typescript", "typescript-browser", "swift", "c", "c-fetch", "python-no-tz", "ruby-no-tz",
+XF_RUNNERS = {"python", "ruby", "typescript", "typescript-browser", "swift", "kotlin", "kotlin-android", "c", "c-fetch", "python-no-tz", "ruby-no-tz",
               "c-no-localtime", "c-no-predict", "cross"}
 # The --cross names the CI and the gates use; a cross entry's case pattern must match one of these expansions.
 CROSS_NAMES = ["python", "ruby", "typescript", "c", "swift"]

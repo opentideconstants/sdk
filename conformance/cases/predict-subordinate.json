@@ -111,8 +111,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -249,8 +249,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -387,8 +387,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -591,8 +591,8 @@
    "note": "step 1: the reference high at 05:01:52 shifts +250 min to 09:11:52; a padding of 120 min (or none) loses it",
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -844,8 +844,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -937,8 +937,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -985,8 +985,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -1285,8 +1285,8 @@
    "note": "step 1: the reference slack_before_flood at 08:54:40 shifts +5.5 min to 09:00:10",
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -1463,8 +1463,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -1772,8 +1772,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -2762,8 +2762,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -3852,8 +3852,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -4134,8 +4134,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -4378,8 +4378,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -4526,8 +4526,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -4666,8 +4666,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -4954,8 +4954,8 @@
    "note": "OTC-P-0049's reference has no noaa set (reference_unavailable without the X)",
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -5030,8 +5030,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -5162,8 +5162,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -5241,8 +5241,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -5285,8 +5285,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [
@@ -5329,8 +5329,8 @@
    ],
    "scientific_gate_ready": true,
    "prediction_provenance": {
-    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
-    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "calls_sha256": "d1e550f96cf9c404a94222d280e5bc3d39e5d7f75422049228433b8dd7271b52",
+    "expected_sha256": "c9cb15a37c4e83c7f8c16e843163d35a9696e0ea64984f55d3f20a7ec8736951",
     "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
     "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
     "steps": [

@@ -702,7 +702,10 @@
     "ruby",
     "ruby-no-tz",
     "typescript",
-    "typescript-browser"
+    "typescript-browser",
+    "swift",
+    "kotlin",
+    "kotlin-android"
    ],
    "spec": "prediction behavior",
    "steps": [
@@ -887,7 +890,7 @@
      }
     }
    ],
-   "title": "an instant at 12:00:00.7 is floored to 12:00:00 and gives the whole-second height (TypeScript, Python, Ruby)"
+   "title": "a fractional instant is floored to the preceding whole second and gives the whole-second height"
   },
   {
    "id": "predict-set-not-found",
