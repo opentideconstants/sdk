@@ -435,10 +435,6 @@ public struct DatumPredictionBinding: Sendable, Equatable {
     public let chartDatum: String?
     public let status: String
     public let limitations: [String]
-    public var raw: JSONValue {
-        .object(["chart_datum": chartDatum.map(JSONValue.string) ?? .null,
-            "status": .string(status), "limitations": .array(limitations.map(JSONValue.string))])
-    }
 }
 
 /// One complete original datum object and its containing source identity.
@@ -455,17 +451,6 @@ public struct DatumDeclaration: Sendable, Equatable {
     public let fieldPath: String
     public let candidate: JSONValue
     public let provenance: JSONValue
-    public var raw: JSONValue {
-        var fields: [String: JSONValue] = ["scope": .string(scope),
-            "published_set_ids": .array(publishedSetIds.map(JSONValue.string)),
-            "field_path": .string(fieldPath), "candidate": candidate, "provenance": provenance]
-        for (key, value) in [("set_id", setId), ("source", source), ("source_record_id", sourceRecordId),
-            ("source_version", sourceVersion), ("disposition", disposition), ("licence_id", licenceId),
-            ("upstream_licence_id", upstreamLicenceId)] {
-            fields[key] = value.map(JSONValue.string) ?? .null
-        }
-        return .object(fields)
-    }
 }
 
 /// A discoverable stored route; discovery does not authorize prediction.
@@ -477,13 +462,6 @@ public struct DatumAlternativePath: Sendable, Equatable {
     public let chartDatum: String?
     public let datum: JSONValue
     public let qualifications: [JSONValue]
-    public var raw: JSONValue {
-        .object(["kind": .string(kind), "set_id": setId.map(JSONValue.string) ?? .null,
-            "offset_id": offsetId.map(JSONValue.string) ?? .null,
-            "reference_station_id": referenceStationId.map(JSONValue.string) ?? .null,
-            "chart_datum": chartDatum.map(JSONValue.string) ?? .null, "datum": datum,
-            "qualifications": .array(qualifications)])
-    }
 }
 
 /// Original source metadata, kept separate from the effective prediction tie.
@@ -493,11 +471,6 @@ public struct DatumSources: Sendable, Equatable {
     public let predictionBinding: DatumPredictionBinding
     public let declarations: [DatumDeclaration]
     public let alternativePaths: [DatumAlternativePath]
-    public var raw: JSONValue {
-        .object(["station_id": .string(stationId), "selected_set_id": selectedSetId.map(JSONValue.string) ?? .null,
-            "prediction_binding": predictionBinding.raw, "declarations": .array(declarations.map(\.raw)),
-            "alternative_paths": .array(alternativePaths.map(\.raw))])
-    }
 }
 
 internal func validatePredictionUnits(_ units: String, height: Bool) throws {
