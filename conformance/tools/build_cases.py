@@ -433,7 +433,7 @@ def discovery_case(group, rel, basis=None):
     steps.append(step("constant_set", {"set": value}, station_id=sid, set_id=cs["set_id"]))
     return case(f"{group}/qfilt-labelled-fallback" + (f"-{basis}" if basis else ""),
                 "Independent fallback/flagged discovery opt-ins retain explicit metadata and licence basis", "source-type filter",
-                steps, requires=["fs", "json", "eager"], runners=["python"])
+                steps, requires=["fs", "json", "eager"])
 
 
 def occurrences(text, sub):
@@ -636,7 +636,7 @@ def mcase(cid, title, spec, steps, root="good", release="20991231.2", **extra):
 
 
 def fallback_case(group, rel):
-    """Supplementary Python typed/raw annotation checks; other SDK ports are not included."""
+    """Typed/raw annotation checks for compatible native reader profiles."""
     station = copy.deepcopy(rel.by_id["OTC-T-0001"])
     cs = station["constant_sets"][0]
     label = {"reason": "licence_reading", "basis": "Published source constants",
@@ -664,8 +664,8 @@ def fallback_case(group, rel):
         value["recommended_is_fallback"] = True
         steps += [step("station", {"station": value}, station_id=sid),
                   step("raw", {"raw": station}, object="station", station_id=sid)]
-    return case(f"{group}/fallback-python", f"Python typed and raw retained fallback {group}",
-                "reader behavior", steps, runners=["python"], requires=["fs", "json", "eager"])
+    return case(f"{group}/fallback-python", f"Typed and raw retained fallback {group}",
+                "reader behavior", steps, requires=["fs", "json", "eager"])
 
 
 # --------------------------------------------------------------------------- groups

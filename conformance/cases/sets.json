@@ -3057,11 +3057,8 @@
   },
   {
    "id": "sets/fallback-python",
-   "title": "Python typed and raw retained fallback sets",
+   "title": "Typed and raw retained fallback sets",
    "spec": "reader behavior",
-   "runners": [
-    "python"
-   ],
    "requires": [
     "fs",
     "json",
