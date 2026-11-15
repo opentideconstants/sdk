@@ -378,7 +378,7 @@ private enum HeldPrediction {
                                 result = .object(["value": .number(value)])
                             }
                         }
-                    case "datum_sources": result = .object([op: try r.datumSources(stationId: id, setId: string(args, "set_id")).raw])
+                    case "datum_sources": result = .object([op: plain(try r.datumSources(stationId: id, setId: string(args, "set_id")))])
                     case "datums":
                         switch try r.datums(stationId: id, setId: string(args, "set_id"), allSets: boolean(args, "all_sets")) {
                         case .one(let info): result = .object([op: info.map(plain) ?? .null])
