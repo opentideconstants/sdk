@@ -104,7 +104,7 @@ import OpenTideConstants
         for (canonical, object) in api["objects"].object.sorted(by: { $0.key < $1.key }) {
             let owner = object["swift"].string ?? canonical
             if !symbols.contains(where: { $0["pathComponents"].array == [.string(owner)] }) { problems.append("missing public type \(owner)") }
-            let members = (object["members"].array + (canonical == "Client" ? forwarded : []) + api["swift_public_support"][canonical].array).filter(applicable)
+            let members = (object["members"].array + (canonical == "Client" ? forwarded : [])).filter(applicable)
             let expectedNames = Set(members.compactMap { $0["swift"].string })
             let actual = symbols.filter { $0["pathComponents"].array.count == 2 && $0["pathComponents"].array.first == .string(owner) }
             for member in members {
@@ -163,9 +163,11 @@ import OpenTideConstants
             let got = Set(symbols.filter { $0["pathComponents"].array.count == 2 && $0["pathComponents"].array.first == .string(owner) && $0["kind"]["identifier"].string == "swift.enum.case" }.compactMap { $0["pathComponents"].array.last?.string })
             if got != want { problems.append("enum \(owner): missing \(want.subtracting(got).sorted()), extra \(got.subtracting(want).sorted())") }
         }
+        let errorOwner = api["error_base_class"]["swift"].string ?? ""
+        try require(errorOwner == String(describing: OpenTideConstantsError.self), "error_base_class.swift must name the actual OpenTideConstantsError type")
         let errors = api["errors"].array.filter(applicable)
         let wantErrors = Set(errors.filter { !$0["class"].isNull }.compactMap { $0["swift"].string })
-        let gotErrors = Set(symbols.filter { $0["pathComponents"].array.first == .string("OpenTideConstantsError") && $0["kind"]["identifier"].string == "swift.enum.case" }.compactMap { $0["pathComponents"].array.last?.string?.split(separator: "(").first.map(String.init) })
+        let gotErrors = Set(symbols.filter { $0["pathComponents"].array.first == .string(errorOwner) && $0["kind"]["identifier"].string == "swift.enum.case" }.compactMap { $0["pathComponents"].array.last?.string?.split(separator: "(").first.map(String.init) })
         if wantErrors != gotErrors { problems.append("error cases: missing \(wantErrors.subtracting(gotErrors).sorted()), extra \(gotErrors.subtracting(wantErrors).sorted())") }
         for (name, row) in api["constants"].object where name != "c_only" && applicable(row) {
             let native = row["swift"].string ?? camel(name)
@@ -175,7 +177,7 @@ import OpenTideConstants
                 if !declaration.hasPrefix("let ") || compact(declaration.components(separatedBy: ": ").dropFirst().joined(separator: ": ")) != compact(expectedType) { problems.append("constant \(native): immutable \(expectedType) declaration required") }
             } else { problems.append("missing public constant \(native)") }
         }
-        let expectedTop = Set(api["objects"].object.map { $0.value["swift"].string ?? $0.key } + api["enums"].object.keys.map(enumName) + ["OpenTideConstantsError", "JSONValue", "DatumsResult"] + api["constants"].object.filter { $0.key != "c_only" && applicable($0.value) }.map { $0.value["swift"].string ?? camel($0.key) })
+        let expectedTop = Set(api["objects"].object.map { $0.value["swift"].string ?? $0.key } + api["enums"].object.keys.map(enumName) + [errorOwner, "JSONValue", "DatumsResult"] + api["constants"].object.filter { $0.key != "c_only" && applicable($0.value) }.map { $0.value["swift"].string ?? camel($0.key) })
         let actualTop = Set(symbols.filter { $0["pathComponents"].array.count == 1 }.compactMap { $0["pathComponents"].array.first?.string })
         for extra in actualTop.subtracting(expectedTop).sorted() { problems.append("extra public name \(extra)") }
         let names = api["objects"].object.count + api["enums"].object.count + errors.count + api["constants"].object.filter { $0.key != "c_only" && applicable($0.value) }.count + 1

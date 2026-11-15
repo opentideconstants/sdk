@@ -272,7 +272,7 @@ private enum HeldPrediction {
                     case "citation": result = .object([op: .string(r.citation)])
                     case "stats": result = .object([op: stats(try r.stats)])
                     case "constituent_names": result = .object(["names": .array(try r.constituentNames.map(JSONValue.string))])
-                    case "release_files": result = .object(["files": .array(r.files.map { $0.raw })])
+                    case "release_files": result = .object(["files": .array(r.files.map { .object(["name": plain($0.name), "url": plain($0.url), "size": plain($0.size), "sha256": plain($0.sha256)]) })])
                     case "release_metadata": result = .object(["datestamp": .string(r.datestamp), "created": plain(r.created), "format_version": .string(r.formatVersion), "concept_doi": plain(r.conceptDoi), "zenodo_version_doi": plain(r.zenodoVersionDoi), "source_versions": .object(r.sourceVersions.mapValues(JSONValue.string)), "build_commit": plain(r.buildCommit), "changelog_url": plain(r.changelogUrl)])
                     case "conventions": result = .object([op: .array(try r.conventions.map(convention))])
                     case "licences": result = .object([op: .array(try r.licences.map(licence))])
