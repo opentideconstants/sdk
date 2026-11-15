@@ -433,6 +433,7 @@ import OpenTideConstants
         let package = "conformance/runners/otc-swift"
         try fm.createDirectory(at: scratch.appendingPathComponent(package), withIntermediateDirectories: true)
         for name in ["Package.swift", "Sources"] { try fm.copyItem(at: root.appendingPathComponent(package + "/" + name), to: scratch.appendingPathComponent(package + "/" + name)) }
+        try fm.copyItem(at: URL(fileURLWithPath: manifest), to: scratch.appendingPathComponent("conformance/api.json"))
         let mutations: [(String, String, String, String, String?)] = [
             ("missing-member", "Release.swift", "public func convention(conventionId:String)", "public func removedConvention(conventionId:String)", "missing public member Release.convention"),
             ("extra-member", "Release.swift", "public var buildCommit:", "public var extraCheckerMember:Bool { true };public var buildCommit:", "extra public member Release.extraCheckerMember"),
