@@ -8080,6 +8080,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8089,7 +8090,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let chartDatum: String?"
-     ]
+     ],
+     "c": "(the $.prediction_binding.chart_datum field in otc_datum_sources_json output)"
     },
     {
      "name": "status",
@@ -8097,6 +8099,7 @@
      "type": "string",
      "nullable": false,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8111,7 +8114,8 @@
       "bound",
       "qualified",
       "unbound"
-     ]
+     ],
+     "c": "(the $.prediction_binding.status field in otc_datum_sources_json output)"
     },
     {
      "name": "limitations",
@@ -8119,6 +8123,7 @@
      "type": "string[]",
      "nullable": false,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8128,7 +8133,8 @@
      "swift_returns": "[String]",
      "swift_declarations": [
       "let limitations: [String]"
-     ]
+     ],
+     "c": "(the $.prediction_binding.limitations field in otc_datum_sources_json output)"
     },
     {
      "name": "to_h",
@@ -8140,21 +8146,6 @@
       "ruby"
      ],
      "note": "Serializes the immutable result as a Ruby hash."
-    },
-    {
-     "name": "raw",
-     "kind": "field",
-     "type": "object",
-     "nullable": false,
-     "languages": [
-      "swift"
-     ],
-     "swift": "raw",
-     "swift_returns": "JSONValue",
-     "swift_declarations": [
-      "var raw: JSONValue { get }"
-     ],
-     "note": "Computed JSON projection of the result."
     }
    ]
   },
@@ -8166,6 +8157,7 @@
      "type": "string",
      "nullable": false,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8180,7 +8172,8 @@
       "set",
       "offset",
       "station"
-     ]
+     ],
+     "c": "(the $.declarations[*].scope field in otc_datum_sources_json output)"
     },
     {
      "name": "set_id",
@@ -8188,6 +8181,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8197,7 +8191,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let setId: String?"
-     ]
+     ],
+     "c": "(the $.declarations[*].set_id field in otc_datum_sources_json output)"
     },
     {
      "name": "source",
@@ -8205,6 +8200,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8214,7 +8210,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let source: String?"
-     ]
+     ],
+     "c": "(the $.declarations[*].source field in otc_datum_sources_json output)"
     },
     {
      "name": "source_record_id",
@@ -8222,6 +8219,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8231,7 +8229,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let sourceRecordId: String?"
-     ]
+     ],
+     "c": "(the $.declarations[*].source_record_id field in otc_datum_sources_json output)"
     },
     {
      "name": "source_version",
@@ -8239,6 +8238,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8248,7 +8248,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let sourceVersion: String?"
-     ]
+     ],
+     "c": "(the $.declarations[*].source_version field in otc_datum_sources_json output)"
     },
     {
      "name": "disposition",
@@ -8256,6 +8257,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8265,7 +8267,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let disposition: String?"
-     ]
+     ],
+     "c": "(the $.declarations[*].disposition field in otc_datum_sources_json output)"
     },
     {
      "name": "licence_id",
@@ -8273,6 +8276,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8282,7 +8286,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let licenceId: String?"
-     ]
+     ],
+     "c": "(the $.declarations[*].licence_id field in otc_datum_sources_json output)"
     },
     {
      "name": "upstream_licence_id",
@@ -8290,6 +8295,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8299,7 +8305,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let upstreamLicenceId: String?"
-     ]
+     ],
+     "c": "(the $.declarations[*].upstream_licence_id field in otc_datum_sources_json output)"
     },
     {
      "name": "published_set_ids",
@@ -8307,6 +8314,7 @@
      "type": "string[]",
      "nullable": false,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8316,7 +8324,8 @@
      "swift_returns": "[String]",
      "swift_declarations": [
       "let publishedSetIds: [String]"
-     ]
+     ],
+     "c": "(the $.declarations[*].published_set_ids field in otc_datum_sources_json output)"
     },
     {
      "name": "field_path",
@@ -8324,6 +8333,7 @@
      "type": "string",
      "nullable": false,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8333,7 +8343,8 @@
      "swift_returns": "String",
      "swift_declarations": [
       "let fieldPath: String"
-     ]
+     ],
+     "c": "(the $.declarations[*].field_path field in otc_datum_sources_json output)"
     },
     {
      "name": "candidate",
@@ -8341,6 +8352,7 @@
      "type": "any",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8351,7 +8363,8 @@
      "swift_declarations": [
       "let candidate: JSONValue"
      ],
-     "note": "Exact stored JSON candidate, including scalar/array/null where returned; no datum conversion or invented binding."
+     "note": "Exact stored JSON candidate, including scalar/array/null where returned; no datum conversion or invented binding.",
+     "c": "(the $.declarations[*].candidate field in otc_datum_sources_json output)"
     },
     {
      "name": "provenance",
@@ -8359,6 +8372,7 @@
      "type": "map<string,any>",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8368,7 +8382,8 @@
      "swift_returns": "JSONValue",
      "swift_declarations": [
       "let provenance: JSONValue"
-     ]
+     ],
+     "c": "(the $.declarations[*].provenance field in otc_datum_sources_json output)"
     },
     {
      "name": "to_h",
@@ -8380,21 +8395,6 @@
       "ruby"
      ],
      "note": "Serializes the immutable result as a Ruby hash."
-    },
-    {
-     "name": "raw",
-     "kind": "field",
-     "type": "object",
-     "nullable": false,
-     "languages": [
-      "swift"
-     ],
-     "swift": "raw",
-     "swift_returns": "JSONValue",
-     "swift_declarations": [
-      "var raw: JSONValue { get }"
-     ],
-     "note": "Computed JSON projection of the result."
     }
    ]
   },
@@ -8406,6 +8406,7 @@
      "type": "string",
      "nullable": false,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8419,7 +8420,8 @@
      "values": [
       "set",
       "offset"
-     ]
+     ],
+     "c": "(the $.alternative_paths[*].kind field in otc_datum_sources_json output)"
     },
     {
      "name": "set_id",
@@ -8427,6 +8429,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8436,7 +8439,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let setId: String?"
-     ]
+     ],
+     "c": "(the $.alternative_paths[*].set_id field in otc_datum_sources_json output)"
     },
     {
      "name": "offset_id",
@@ -8444,6 +8448,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8453,7 +8458,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let offsetId: String?"
-     ]
+     ],
+     "c": "(the $.alternative_paths[*].offset_id field in otc_datum_sources_json output)"
     },
     {
      "name": "reference_station_id",
@@ -8461,6 +8467,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8470,7 +8477,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let referenceStationId: String?"
-     ]
+     ],
+     "c": "(the $.alternative_paths[*].reference_station_id field in otc_datum_sources_json output)"
     },
     {
      "name": "chart_datum",
@@ -8478,6 +8486,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8487,7 +8496,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let chartDatum: String?"
-     ]
+     ],
+     "c": "(the $.alternative_paths[*].chart_datum field in otc_datum_sources_json output)"
     },
     {
      "name": "datum",
@@ -8495,6 +8505,7 @@
      "type": "map<string,any>",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8504,7 +8515,8 @@
      "swift_returns": "JSONValue",
      "swift_declarations": [
       "let datum: JSONValue"
-     ]
+     ],
+     "c": "(the $.alternative_paths[*].datum field in otc_datum_sources_json output)"
     },
     {
      "name": "qualifications",
@@ -8512,6 +8524,7 @@
      "type": "object[]",
      "nullable": false,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8522,7 +8535,8 @@
      "swift_declarations": [
       "let qualifications: [JSONValue]"
      ],
-     "note": "Each exact item preserves named field_path:string and value:any JSON; source units/frame/epoch/licence/quality facts remain unchanged."
+     "note": "Each exact item preserves named field_path:string and value:any JSON; source units/frame/epoch/licence/quality facts remain unchanged.",
+     "c": "(the $.alternative_paths[*].qualifications field in otc_datum_sources_json output)"
     },
     {
      "name": "to_h",
@@ -8534,21 +8548,6 @@
       "ruby"
      ],
      "note": "Serializes the immutable result as a Ruby hash."
-    },
-    {
-     "name": "raw",
-     "kind": "field",
-     "type": "object",
-     "nullable": false,
-     "languages": [
-      "swift"
-     ],
-     "swift": "raw",
-     "swift_returns": "JSONValue",
-     "swift_declarations": [
-      "var raw: JSONValue { get }"
-     ],
-     "note": "Computed JSON projection of the result."
     }
    ]
   },
@@ -8560,6 +8559,7 @@
      "type": "string",
      "nullable": false,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8569,7 +8569,8 @@
      "swift_returns": "String",
      "swift_declarations": [
       "let stationId: String"
-     ]
+     ],
+     "c": "(the $.station_id field in otc_datum_sources_json output)"
     },
     {
      "name": "selected_set_id",
@@ -8577,6 +8578,7 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8586,7 +8588,8 @@
      "swift_returns": "String?",
      "swift_declarations": [
       "let selectedSetId: String?"
-     ]
+     ],
+     "c": "(the $.selected_set_id field in otc_datum_sources_json output)"
     },
     {
      "name": "prediction_binding",
@@ -8594,6 +8597,7 @@
      "type": "DatumPredictionBinding",
      "nullable": false,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8603,7 +8607,8 @@
      "swift_returns": "DatumPredictionBinding",
      "swift_declarations": [
       "let predictionBinding: DatumPredictionBinding"
-     ]
+     ],
+     "c": "(the $.prediction_binding field in otc_datum_sources_json output)"
     },
     {
      "name": "declarations",
@@ -8611,6 +8616,7 @@
      "type": "DatumDeclaration[]",
      "nullable": false,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8620,7 +8626,8 @@
      "swift_returns": "[DatumDeclaration]",
      "swift_declarations": [
       "let declarations: [DatumDeclaration]"
-     ]
+     ],
+     "c": "(the $.declarations field in otc_datum_sources_json output)"
     },
     {
      "name": "alternative_paths",
@@ -8628,6 +8635,7 @@
      "type": "DatumAlternativePath[]",
      "nullable": false,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
@@ -8637,7 +8645,8 @@
      "swift_returns": "[DatumAlternativePath]",
      "swift_declarations": [
       "let alternativePaths: [DatumAlternativePath]"
-     ]
+     ],
+     "c": "(the $.alternative_paths field in otc_datum_sources_json output)"
     },
     {
      "name": "to_h",
@@ -8649,21 +8658,6 @@
       "ruby"
      ],
      "note": "Serializes the immutable result as a Ruby hash."
-    },
-    {
-     "name": "raw",
-     "kind": "field",
-     "type": "object",
-     "nullable": false,
-     "languages": [
-      "swift"
-     ],
-     "swift": "raw",
-     "swift_returns": "JSONValue",
-     "swift_declarations": [
-      "var raw: JSONValue { get }"
-     ],
-     "note": "Computed JSON projection of the result."
     }
    ]
   }
