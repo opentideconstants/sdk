@@ -2449,12 +2449,12 @@ def predict_calls():
          [error("heights", "invalid_argument", station_id=B, start="2010-03-01T00:00:00", stop="2010-03-01T01:00:00")],
          runners=["python", "python-no-tz"])
     case("predict-heights/fractional-instants",
-         "an instant at 12:00:00.7 is floored to 12:00:00 and gives the whole-second height (TypeScript, Python, Ruby)", "prediction behavior",
+         "a fractional instant is floored to the preceding whole second and gives the whole-second height", "prediction behavior",
          [heights_at(B, ["2010-03-01T12:00:00.7Z"], strict_times=["2010-03-01T12:00:00Z"], extra={"same_items_as_step": 1}),
           heights_at(B, ["2010-03-01T12:00:00Z"]),
           dict(heights(B, "2010-03-01T12:00:00.7Z", "2010-03-01T12:30:00Z"), same_items_as_step=3),
           heights(B, "2010-03-01T12:00:00Z", "2010-03-01T12:30:00Z")],
-         runners=["python", "python-no-tz", "ruby", "ruby-no-tz", "typescript", "typescript-browser"],
+         runners=["python", "python-no-tz", "ruby", "ruby-no-tz", "typescript", "typescript-browser", "swift", "kotlin", "kotlin-android"],
          note="steps 0 and 2 have the items of steps 1 and 3 (same_items_as_step); the strict mode gets the floored instants")
     case("predict-set-not-found", "heights with a set_id that is not the station's is invalid_argument naming it", "prediction behavior",
          [error("heights", "invalid_argument", message={"$contains": "OTC-P-0001/no-such-set"}, station_id=B,
