@@ -1,0 +1,87 @@
+{
+ "suite_version": "1.0",
+ "group": "predict-no-astro-table",
+ "description": "Generated from authored prediction calls and independent reference expectations; do not edit.",
+ "cases": [
+  {
+   "id": "predict-no-astro-table",
+   "title": "the convention names a table that is absent; a convention with no astro_table_id ({id} empty)",
+   "spec": "prediction behavior",
+   "matrix": {
+    "root": "predict-bad/no-astro-table",
+    "release": "20991231.7"
+   },
+   "requires": [
+    "predict"
+   ],
+   "steps": [
+    {
+     "args": {
+      "start": "2010-03-01T00:00:00Z",
+      "station_id": "OTC-P-0001",
+      "stop": "2010-03-01T01:00:00Z"
+     },
+     "expect": {
+      "error": "no_astro_table",
+      "error_message": {
+       "$all": [
+        {
+         "$contains": "has no astro table \"otc-test-predict-a\" for convention \"predict-greenwich-v1\""
+        },
+        {
+         "$contains": "Format 1.0 requires astro_tables when a convention uses f_u_at_prediction; this file was written before that revision or is invalid."
+        }
+       ]
+      }
+     },
+     "op": "heights"
+    },
+    {
+     "args": {
+      "start": "2010-03-01T00:00:00Z",
+      "station_id": "OTC-P-0004",
+      "stop": "2010-03-01T01:00:00Z"
+     },
+     "expect": {
+      "error": "no_astro_table",
+      "error_message": {
+       "$all": [
+        {
+         "$contains": "has no astro table \"\" for convention \"predict-local-utc1-v1\""
+        },
+        {
+         "$contains": "Format 1.0 requires astro_tables when a convention uses f_u_at_prediction; this file was written before that revision or is invalid."
+        }
+       ]
+      }
+     },
+     "op": "heights"
+    }
+   ],
+   "note": "the fixture is invalid under the schema; the SDK loads it and fails only when it predicts",
+   "scientific_gate_ready": true,
+   "prediction_provenance": {
+    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
+    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
+    "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
+    "steps": [
+     {
+      "authored_step": 0,
+      "source": "authored_interface",
+      "authored_controls": {
+       "strict": null
+      }
+     },
+     {
+      "authored_step": 1,
+      "source": "authored_interface",
+      "authored_controls": {
+       "strict": null
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

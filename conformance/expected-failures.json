@@ -1,0 +1,4 @@
+{
+ "description": "Expected failure entries for SDK conformance cases. Each entry identifies a runner, case pattern, package, and reason. An empty list means all selected cases are expected to pass.",
+ "entries": []
+}
