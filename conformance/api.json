@@ -2505,6 +2505,55 @@
      "swift_declarations": [
       "let historicalOffsetsPolicy: String"
      ]
+    },
+    {
+     "name": "datum_sources",
+     "kind": "method",
+     "args": [
+      {
+       "name": "station",
+       "type": "Station|string",
+       "required": true,
+       "positional": true,
+       "swift": "station",
+       "swift_type": "Station",
+       "swift_default": null
+      },
+      {
+       "name": "set_id",
+       "type": "string",
+       "required": false,
+       "positional": false,
+       "default": null,
+       "swift": "setId",
+       "swift_type": "String?",
+       "swift_default": "nil"
+      }
+     ],
+     "returns": "DatumSources",
+     "errors": [
+      "station_not_found",
+      "station_removed",
+      "invalid_argument",
+      "invalid_release"
+     ],
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "c",
+      "swift"
+     ],
+     "c": "otc_datum_sources_json",
+     "forwarded_to_client": true,
+     "swift": "datumSources",
+     "swift_returns": "DatumSources",
+     "swift_async": false,
+     "swift_declarations": [
+      "func datumSources(station: Station, setId: String? = nil) throws -> DatumSources",
+      "func datumSources(stationId: String, setId: String? = nil) throws -> DatumSources"
+     ],
+     "note": "Source datum discovery. An omitted set selects the current recommended set; an explicit set uses identity and commercial validation. Discovery preserves declarations and alternatives without applying a datum shift. C uses a caller-buffer JSON API; the four result records have no C native type. Calls after close follow the after_close contract."
     }
    ],
    "swift": "Release"
@@ -8022,6 +8071,601 @@
     }
    ],
    "swift": "HistoricalOffsetProvenance"
+  },
+  "DatumPredictionBinding": {
+   "members": [
+    {
+     "name": "chart_datum",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "chartDatum",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let chartDatum: String?"
+     ]
+    },
+    {
+     "name": "status",
+     "kind": "field",
+     "type": "string",
+     "nullable": false,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "status",
+     "swift_returns": "String",
+     "swift_declarations": [
+      "let status: String"
+     ],
+     "values": [
+      "bound",
+      "qualified",
+      "unbound"
+     ]
+    },
+    {
+     "name": "limitations",
+     "kind": "field",
+     "type": "string[]",
+     "nullable": false,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "limitations",
+     "swift_returns": "[String]",
+     "swift_declarations": [
+      "let limitations: [String]"
+     ]
+    },
+    {
+     "name": "to_h",
+     "kind": "method",
+     "args": [],
+     "returns": "object",
+     "errors": [],
+     "languages": [
+      "ruby"
+     ],
+     "note": "Serializes the immutable result as a Ruby hash."
+    },
+    {
+     "name": "raw",
+     "kind": "field",
+     "type": "object",
+     "nullable": false,
+     "languages": [
+      "swift"
+     ],
+     "swift": "raw",
+     "swift_returns": "JSONValue",
+     "swift_declarations": [
+      "var raw: JSONValue { get }"
+     ],
+     "note": "Computed JSON projection of the result."
+    }
+   ]
+  },
+  "DatumDeclaration": {
+   "members": [
+    {
+     "name": "scope",
+     "kind": "field",
+     "type": "string",
+     "nullable": false,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "scope",
+     "swift_returns": "String",
+     "swift_declarations": [
+      "let scope: String"
+     ],
+     "values": [
+      "set",
+      "offset",
+      "station"
+     ]
+    },
+    {
+     "name": "set_id",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "setId",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let setId: String?"
+     ]
+    },
+    {
+     "name": "source",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "source",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let source: String?"
+     ]
+    },
+    {
+     "name": "source_record_id",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "sourceRecordId",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let sourceRecordId: String?"
+     ]
+    },
+    {
+     "name": "source_version",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "sourceVersion",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let sourceVersion: String?"
+     ]
+    },
+    {
+     "name": "disposition",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "disposition",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let disposition: String?"
+     ]
+    },
+    {
+     "name": "licence_id",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "licenceId",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let licenceId: String?"
+     ]
+    },
+    {
+     "name": "upstream_licence_id",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "upstreamLicenceId",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let upstreamLicenceId: String?"
+     ]
+    },
+    {
+     "name": "published_set_ids",
+     "kind": "field",
+     "type": "string[]",
+     "nullable": false,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "publishedSetIds",
+     "swift_returns": "[String]",
+     "swift_declarations": [
+      "let publishedSetIds: [String]"
+     ]
+    },
+    {
+     "name": "field_path",
+     "kind": "field",
+     "type": "string",
+     "nullable": false,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "fieldPath",
+     "swift_returns": "String",
+     "swift_declarations": [
+      "let fieldPath: String"
+     ]
+    },
+    {
+     "name": "candidate",
+     "kind": "field",
+     "type": "any",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "candidate",
+     "swift_returns": "JSONValue",
+     "swift_declarations": [
+      "let candidate: JSONValue"
+     ],
+     "note": "Exact stored JSON candidate, including scalar/array/null where returned; no datum conversion or invented binding."
+    },
+    {
+     "name": "provenance",
+     "kind": "field",
+     "type": "map<string,any>",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "provenance",
+     "swift_returns": "JSONValue",
+     "swift_declarations": [
+      "let provenance: JSONValue"
+     ]
+    },
+    {
+     "name": "to_h",
+     "kind": "method",
+     "args": [],
+     "returns": "object",
+     "errors": [],
+     "languages": [
+      "ruby"
+     ],
+     "note": "Serializes the immutable result as a Ruby hash."
+    },
+    {
+     "name": "raw",
+     "kind": "field",
+     "type": "object",
+     "nullable": false,
+     "languages": [
+      "swift"
+     ],
+     "swift": "raw",
+     "swift_returns": "JSONValue",
+     "swift_declarations": [
+      "var raw: JSONValue { get }"
+     ],
+     "note": "Computed JSON projection of the result."
+    }
+   ]
+  },
+  "DatumAlternativePath": {
+   "members": [
+    {
+     "name": "kind",
+     "kind": "field",
+     "type": "string",
+     "nullable": false,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "kind",
+     "swift_returns": "String",
+     "swift_declarations": [
+      "let kind: String"
+     ],
+     "values": [
+      "set",
+      "offset"
+     ]
+    },
+    {
+     "name": "set_id",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "setId",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let setId: String?"
+     ]
+    },
+    {
+     "name": "offset_id",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "offsetId",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let offsetId: String?"
+     ]
+    },
+    {
+     "name": "reference_station_id",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "referenceStationId",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let referenceStationId: String?"
+     ]
+    },
+    {
+     "name": "chart_datum",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "chartDatum",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let chartDatum: String?"
+     ]
+    },
+    {
+     "name": "datum",
+     "kind": "field",
+     "type": "map<string,any>",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "datum",
+     "swift_returns": "JSONValue",
+     "swift_declarations": [
+      "let datum: JSONValue"
+     ]
+    },
+    {
+     "name": "qualifications",
+     "kind": "field",
+     "type": "object[]",
+     "nullable": false,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "qualifications",
+     "swift_returns": "[JSONValue]",
+     "swift_declarations": [
+      "let qualifications: [JSONValue]"
+     ],
+     "note": "Each exact item preserves named field_path:string and value:any JSON; source units/frame/epoch/licence/quality facts remain unchanged."
+    },
+    {
+     "name": "to_h",
+     "kind": "method",
+     "args": [],
+     "returns": "object",
+     "errors": [],
+     "languages": [
+      "ruby"
+     ],
+     "note": "Serializes the immutable result as a Ruby hash."
+    },
+    {
+     "name": "raw",
+     "kind": "field",
+     "type": "object",
+     "nullable": false,
+     "languages": [
+      "swift"
+     ],
+     "swift": "raw",
+     "swift_returns": "JSONValue",
+     "swift_declarations": [
+      "var raw: JSONValue { get }"
+     ],
+     "note": "Computed JSON projection of the result."
+    }
+   ]
+  },
+  "DatumSources": {
+   "members": [
+    {
+     "name": "station_id",
+     "kind": "field",
+     "type": "string",
+     "nullable": false,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "stationId",
+     "swift_returns": "String",
+     "swift_declarations": [
+      "let stationId: String"
+     ]
+    },
+    {
+     "name": "selected_set_id",
+     "kind": "field",
+     "type": "string",
+     "nullable": true,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "selectedSetId",
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "let selectedSetId: String?"
+     ]
+    },
+    {
+     "name": "prediction_binding",
+     "kind": "field",
+     "type": "DatumPredictionBinding",
+     "nullable": false,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "predictionBinding",
+     "swift_returns": "DatumPredictionBinding",
+     "swift_declarations": [
+      "let predictionBinding: DatumPredictionBinding"
+     ]
+    },
+    {
+     "name": "declarations",
+     "kind": "field",
+     "type": "DatumDeclaration[]",
+     "nullable": false,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "declarations",
+     "swift_returns": "[DatumDeclaration]",
+     "swift_declarations": [
+      "let declarations: [DatumDeclaration]"
+     ]
+    },
+    {
+     "name": "alternative_paths",
+     "kind": "field",
+     "type": "DatumAlternativePath[]",
+     "nullable": false,
+     "languages": [
+      "python",
+      "ruby",
+      "typescript",
+      "swift"
+     ],
+     "swift": "alternativePaths",
+     "swift_returns": "[DatumAlternativePath]",
+     "swift_declarations": [
+      "let alternativePaths: [DatumAlternativePath]"
+     ]
+    },
+    {
+     "name": "to_h",
+     "kind": "method",
+     "args": [],
+     "returns": "object",
+     "errors": [],
+     "languages": [
+      "ruby"
+     ],
+     "note": "Serializes the immutable result as a Ruby hash."
+    },
+    {
+     "name": "raw",
+     "kind": "field",
+     "type": "object",
+     "nullable": false,
+     "languages": [
+      "swift"
+     ],
+     "swift": "raw",
+     "swift_returns": "JSONValue",
+     "swift_declarations": [
+      "var raw: JSONValue { get }"
+     ],
+     "note": "Computed JSON projection of the result."
+    }
+   ]
   }
  },
  "enums": {
