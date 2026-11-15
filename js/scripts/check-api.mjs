@@ -68,7 +68,12 @@ function pendingNames(api, fail) {
 /** The problems of the declarations in dir/index.d.ts (and the runtime module, if given; and the manifest api). */
 function check(dir, runtime, api = API) {
     const dts = join(dir, "index.d.ts");
-    const program = ts.createProgram([dts], { strict: true, skipLibCheck: false, noEmit: true, types: ["node"] });
+    const program = ts.createProgram([dts], {
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.NodeNext,
+        moduleResolution: ts.ModuleResolutionKind.NodeNext,
+        strict: true, skipLibCheck: false, noEmit: true, types: ["node"],
+    });
     const checker = program.getTypeChecker();
     const problems = [];
     const fail = (msg) => problems.push(msg);
