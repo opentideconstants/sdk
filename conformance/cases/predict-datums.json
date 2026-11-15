@@ -1,0 +1,512 @@
+{
+ "suite_version": "1.0",
+ "group": "predict-datums",
+ "description": "Generated from authored prediction calls and independent reference expectations; do not edit.",
+ "cases": [
+  {
+   "id": "predict-datums/list",
+   "title": "datums(): the recommended set's levels in key order, with their basis",
+   "spec": "prediction behavior",
+   "matrix": {
+    "root": "predict",
+    "release": "20991231.7"
+   },
+   "requires": [
+    "predict"
+   ],
+   "steps": [
+    {
+     "args": {
+      "station_id": "OTC-P-0001"
+     },
+     "expect": {
+      "datums": {
+       "chart_datum": "mllw",
+       "levels": [
+        {
+         "above_chart_m": -0.38,
+         "control_set_id": null,
+         "control_source_id": null,
+         "control_station_id": null,
+         "data_span": null,
+         "epoch": null,
+         "flags": [],
+         "key": "lat",
+         "kind": "published",
+         "method": "source",
+         "source_name": null,
+         "uncertainty_basis": null,
+         "uncertainty_m": null,
+         "value_m": -0.38
+        },
+        {
+         "above_chart_m": 2.31,
+         "control_set_id": null,
+         "control_source_id": null,
+         "control_station_id": null,
+         "data_span": null,
+         "epoch": {
+          "end": "2001-12-31",
+          "name": "NTDE 1983-2001",
+          "start": "1983-01-01"
+         },
+         "flags": [],
+         "key": "mhhw",
+         "kind": "published",
+         "method": "source",
+         "source_name": null,
+         "uncertainty_basis": null,
+         "uncertainty_m": null,
+         "value_m": 2.31
+        },
+        {
+         "above_chart_m": 2.05,
+         "control_set_id": null,
+         "control_source_id": null,
+         "control_station_id": null,
+         "data_span": null,
+         "epoch": {
+          "end": "2001-12-31",
+          "name": "NTDE 1983-2001",
+          "start": "1983-01-01"
+         },
+         "flags": [],
+         "key": "mhw",
+         "kind": "published",
+         "method": "source",
+         "source_name": null,
+         "uncertainty_basis": null,
+         "uncertainty_m": null,
+         "value_m": 2.05
+        },
+        {
+         "above_chart_m": 0.0,
+         "control_set_id": null,
+         "control_source_id": "9990001",
+         "control_station_id": null,
+         "data_span": null,
+         "epoch": {
+          "end": "2001-12-31",
+          "name": "NTDE 1983-2001",
+          "start": "1983-01-01"
+         },
+         "flags": [],
+         "key": "mllw",
+         "kind": "published",
+         "method": "source",
+         "source_name": null,
+         "uncertainty_basis": "source",
+         "uncertainty_m": 0.01,
+         "value_m": 0.0
+        },
+        {
+         "above_chart_m": 0.15,
+         "control_set_id": null,
+         "control_source_id": null,
+         "control_station_id": null,
+         "data_span": null,
+         "epoch": {
+          "end": "2001-12-31",
+          "name": "NTDE 1983-2001",
+          "start": "1983-01-01"
+         },
+         "flags": [],
+         "key": "mlw",
+         "kind": "published",
+         "method": "source",
+         "source_name": null,
+         "uncertainty_basis": null,
+         "uncertainty_m": null,
+         "value_m": 0.15
+        },
+        {
+         "above_chart_m": 1.12,
+         "control_set_id": null,
+         "control_source_id": null,
+         "control_station_id": null,
+         "data_span": null,
+         "epoch": {
+          "end": "2001-12-31",
+          "name": "NTDE 1983-2001",
+          "start": "1983-01-01"
+         },
+         "flags": [],
+         "key": "msl",
+         "kind": "published",
+         "method": "source",
+         "source_name": null,
+         "uncertainty_basis": null,
+         "uncertainty_m": null,
+         "value_m": 1.12
+        },
+        {
+         "above_chart_m": 1.1,
+         "control_set_id": null,
+         "control_source_id": null,
+         "control_station_id": null,
+         "data_span": null,
+         "epoch": {
+          "end": "2001-12-31",
+          "name": "NTDE 1983-2001",
+          "start": "1983-01-01"
+         },
+         "flags": [],
+         "key": "mtl",
+         "kind": "published",
+         "method": "source",
+         "source_name": null,
+         "uncertainty_basis": null,
+         "uncertainty_m": null,
+         "value_m": 1.1
+        },
+        {
+         "above_chart_m": -0.41,
+         "control_set_id": null,
+         "control_source_id": null,
+         "control_station_id": null,
+         "data_span": null,
+         "epoch": {
+          "end": "2038-12-31",
+          "name": "OTC LAT 2020-2038",
+          "start": "2020-01-01"
+         },
+         "flags": [],
+         "key": "otc_lat",
+         "kind": "computed",
+         "method": "harmonic_extremes",
+         "source_name": null,
+         "uncertainty_basis": "calibrated",
+         "uncertainty_m": 0.02,
+         "value_m": -0.41
+        }
+       ],
+       "msl_offset_m": 1.12,
+       "set_id": "OTC-P-0001/noaa",
+       "zero": "chart_datum",
+       "zero_name": "MLLW"
+      }
+     },
+     "op": "datums"
+    }
+   ],
+   "scientific_gate_ready": true,
+   "prediction_provenance": {
+    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
+    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
+    "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
+    "steps": [
+     {
+      "authored_step": 0,
+      "source": "authored_interface",
+      "authored_controls": {
+       "strict": null
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "predict-datums/all-sets",
+   "title": "datums(all_sets: true): one DatumInfo per set, in file order",
+   "spec": "prediction behavior",
+   "matrix": {
+    "root": "predict",
+    "release": "20991231.7"
+   },
+   "requires": [
+    "predict"
+   ],
+   "steps": [
+    {
+     "args": {
+      "all_sets": true,
+      "station_id": "OTC-P-0001"
+     },
+     "expect": {
+      "datums": [
+       {
+        "chart_datum": "mllw",
+        "levels": [
+         {
+          "above_chart_m": -0.38,
+          "control_set_id": null,
+          "control_source_id": null,
+          "control_station_id": null,
+          "data_span": null,
+          "epoch": null,
+          "flags": [],
+          "key": "lat",
+          "kind": "published",
+          "method": "source",
+          "source_name": null,
+          "uncertainty_basis": null,
+          "uncertainty_m": null,
+          "value_m": -0.38
+         },
+         {
+          "above_chart_m": 2.31,
+          "control_set_id": null,
+          "control_source_id": null,
+          "control_station_id": null,
+          "data_span": null,
+          "epoch": {
+           "end": "2001-12-31",
+           "name": "NTDE 1983-2001",
+           "start": "1983-01-01"
+          },
+          "flags": [],
+          "key": "mhhw",
+          "kind": "published",
+          "method": "source",
+          "source_name": null,
+          "uncertainty_basis": null,
+          "uncertainty_m": null,
+          "value_m": 2.31
+         },
+         {
+          "above_chart_m": 2.05,
+          "control_set_id": null,
+          "control_source_id": null,
+          "control_station_id": null,
+          "data_span": null,
+          "epoch": {
+           "end": "2001-12-31",
+           "name": "NTDE 1983-2001",
+           "start": "1983-01-01"
+          },
+          "flags": [],
+          "key": "mhw",
+          "kind": "published",
+          "method": "source",
+          "source_name": null,
+          "uncertainty_basis": null,
+          "uncertainty_m": null,
+          "value_m": 2.05
+         },
+         {
+          "above_chart_m": 0.0,
+          "control_set_id": null,
+          "control_source_id": "9990001",
+          "control_station_id": null,
+          "data_span": null,
+          "epoch": {
+           "end": "2001-12-31",
+           "name": "NTDE 1983-2001",
+           "start": "1983-01-01"
+          },
+          "flags": [],
+          "key": "mllw",
+          "kind": "published",
+          "method": "source",
+          "source_name": null,
+          "uncertainty_basis": "source",
+          "uncertainty_m": 0.01,
+          "value_m": 0.0
+         },
+         {
+          "above_chart_m": 0.15,
+          "control_set_id": null,
+          "control_source_id": null,
+          "control_station_id": null,
+          "data_span": null,
+          "epoch": {
+           "end": "2001-12-31",
+           "name": "NTDE 1983-2001",
+           "start": "1983-01-01"
+          },
+          "flags": [],
+          "key": "mlw",
+          "kind": "published",
+          "method": "source",
+          "source_name": null,
+          "uncertainty_basis": null,
+          "uncertainty_m": null,
+          "value_m": 0.15
+         },
+         {
+          "above_chart_m": 1.12,
+          "control_set_id": null,
+          "control_source_id": null,
+          "control_station_id": null,
+          "data_span": null,
+          "epoch": {
+           "end": "2001-12-31",
+           "name": "NTDE 1983-2001",
+           "start": "1983-01-01"
+          },
+          "flags": [],
+          "key": "msl",
+          "kind": "published",
+          "method": "source",
+          "source_name": null,
+          "uncertainty_basis": null,
+          "uncertainty_m": null,
+          "value_m": 1.12
+         },
+         {
+          "above_chart_m": 1.1,
+          "control_set_id": null,
+          "control_source_id": null,
+          "control_station_id": null,
+          "data_span": null,
+          "epoch": {
+           "end": "2001-12-31",
+           "name": "NTDE 1983-2001",
+           "start": "1983-01-01"
+          },
+          "flags": [],
+          "key": "mtl",
+          "kind": "published",
+          "method": "source",
+          "source_name": null,
+          "uncertainty_basis": null,
+          "uncertainty_m": null,
+          "value_m": 1.1
+         },
+         {
+          "above_chart_m": -0.41,
+          "control_set_id": null,
+          "control_source_id": null,
+          "control_station_id": null,
+          "data_span": null,
+          "epoch": {
+           "end": "2038-12-31",
+           "name": "OTC LAT 2020-2038",
+           "start": "2020-01-01"
+          },
+          "flags": [],
+          "key": "otc_lat",
+          "kind": "computed",
+          "method": "harmonic_extremes",
+          "source_name": null,
+          "uncertainty_basis": "calibrated",
+          "uncertainty_m": 0.02,
+          "value_m": -0.41
+         }
+        ],
+        "msl_offset_m": 1.12,
+        "set_id": "OTC-P-0001/noaa",
+        "zero": "chart_datum",
+        "zero_name": "MLLW"
+       },
+       {
+        "chart_datum": null,
+        "levels": [],
+        "msl_offset_m": 3.4,
+        "set_id": "OTC-P-0001/gesla-fit",
+        "zero": "gauge_zero",
+        "zero_name": null
+       }
+      ]
+     },
+     "op": "datums"
+    }
+   ],
+   "scientific_gate_ready": true,
+   "prediction_provenance": {
+    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
+    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
+    "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
+    "steps": [
+     {
+      "authored_step": 0,
+      "source": "authored_interface",
+      "authored_controls": {
+       "strict": null
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "predict-datums/ranges",
+   "title": "ranges(): MN, GT, DHQ, DLQ from levels of the same kind and epoch",
+   "spec": "prediction behavior",
+   "matrix": {
+    "root": "predict",
+    "release": "20991231.7"
+   },
+   "requires": [
+    "predict"
+   ],
+   "steps": [
+    {
+     "args": {
+      "station_id": "OTC-P-0001"
+     },
+     "expect": {
+      "ranges": {
+       "dhq": 0.26000000000000023,
+       "dlq": 0.15,
+       "gt": 2.31,
+       "mn": 1.9
+      }
+     },
+     "op": "ranges"
+    }
+   ],
+   "scientific_gate_ready": true,
+   "prediction_provenance": {
+    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
+    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
+    "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
+    "steps": [
+     {
+      "authored_step": 0,
+      "source": "authored_interface",
+      "authored_controls": {
+       "strict": null
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "predict-datums/ranges-mixed-kinds",
+   "title": "a range from levels of different kinds or epochs is refused (null)",
+   "spec": "prediction behavior",
+   "matrix": {
+    "root": "predict",
+    "release": "20991231.7"
+   },
+   "requires": [
+    "predict"
+   ],
+   "steps": [
+    {
+     "args": {
+      "station_id": "OTC-P-0054"
+     },
+     "expect": {
+      "ranges": {
+       "dhq": 0.19999999999999996,
+       "dlq": 0.25,
+       "gt": null,
+       "mn": null
+      }
+     },
+     "op": "ranges"
+    }
+   ],
+   "scientific_gate_ready": true,
+   "prediction_provenance": {
+    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
+    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
+    "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
+    "steps": [
+     {
+      "authored_step": 0,
+      "source": "authored_interface",
+      "authored_controls": {
+       "strict": null
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

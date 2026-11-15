@@ -1,0 +1,34 @@
+{
+  "status": "implemented",
+  "description": "Shared prediction profile contract. Supported profiles resolve to selected models and populate selection metadata; unsupported providers may still report an error.",
+  "operations": ["heights", "heights_at", "extremes", "currents", "current_events"],
+  "profiles": ["observed-best", "official"],
+  "result_metadata": {
+    "requested_profile": "nullable profile name; null for explicit set-only or offset-only selection",
+    "resolved_profile": "nullable profile name where meaningful",
+    "set_id": "actual selected set identifier; null for selected offset models",
+    "offset_id": "actual selected offset identity; null for harmonic models",
+    "convention_id": "actual convention identifier",
+    "astro_table_id": "actual astronomy table identifier",
+    "source": "actual selected source",
+    "selection_status": "measured or unmeasured where applicable",
+    "selection_evidence": "receipt reference for measured selections, otherwise null"
+  },
+  "resolution": {
+    "default": "Omitted profile, set_id and offset_id select observed-best; official is opt-in.",
+    "explicit_set": "Omitted profile with explicit set_id selects that set; both profile fields are null.",
+    "profile_and_set": "When both are supplied, require the set_id to match the named profile binding or return invalid_argument.",
+    "explicit_offset": "Omitted profile with explicit offset_id selects the original generated handle or retained alternative wrapper; both profile fields are null.",
+    "profile_and_offset": "When both are supplied, require offset_id to match the offset-bound profile or return invalid_argument. set_id and offset_id remain mutually exclusive.",
+    "native_binding": "Exactly one set_id or offset_id, with selection_status and selection_evidence. Offset bindings resolve within the station. Alternative wrapper identities are unique and do not alter historical offsets.offset_id semantics.",
+    "native_alternatives": "An optional nonempty subordinate_offset_alternatives array of closed {offset_id, offsets} wrappers. The singular subordinate_offsets and its generated handle remain unchanged. Explicit set_id retains own harmonics.",
+    "legacy": "A legacy station without bindings resolves either named profile to its recommended set with unmeasured status and null evidence.",
+    "unsupported": "Unknown profiles and conflicting explicit sets return invalid_argument. Unsupported providers or unavailable operations can still return errors; they must not claim a harmonic model."
+  },
+  "fixture": {
+    "path": "conformance/fixtures/profile/OTC_20991231.7.json",
+    "base": "conformance/fixtures/predict/OTC_20991231.7.json",
+    "station_id": "OTC-P-0001",
+    "purpose": "Generic annual unmeasured binding and explicit-set control; not a numerical profile acceptance fixture."
+  }
+}

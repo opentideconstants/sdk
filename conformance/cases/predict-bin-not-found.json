@@ -1,0 +1,68 @@
+{
+ "suite_version": "1.0",
+ "group": "predict-bin-not-found",
+ "description": "Generated from authored prediction calls and independent reference expectations; do not edit.",
+ "cases": [
+  {
+   "id": "predict-bin-not-found",
+   "title": "a bin that is not in the set, and one that is not in the current_offsets",
+   "spec": "prediction behavior",
+   "matrix": {
+    "root": "predict",
+    "release": "20991231.7"
+   },
+   "requires": [
+    "predict"
+   ],
+   "steps": [
+    {
+     "args": {
+      "bin_number": 9,
+      "start": "2010-03-01T00:00:00Z",
+      "station_id": "OTC-P-0016",
+      "stop": "2010-03-01T01:00:00Z"
+     },
+     "expect": {
+      "error": "bin_not_found"
+     },
+     "op": "currents"
+    },
+    {
+     "args": {
+      "bin_number": 9,
+      "start": "2010-03-01T00:00:00Z",
+      "station_id": "OTC-P-0050",
+      "stop": "2010-03-01T12:00:00Z"
+     },
+     "expect": {
+      "error": "bin_not_found"
+     },
+     "op": "current_events"
+    }
+   ],
+   "scientific_gate_ready": true,
+   "prediction_provenance": {
+    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
+    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
+    "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
+    "steps": [
+     {
+      "authored_step": 0,
+      "source": "authored_interface",
+      "authored_controls": {
+       "strict": null
+      }
+     },
+     {
+      "authored_step": 1,
+      "source": "authored_interface",
+      "authored_controls": {
+       "strict": null
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

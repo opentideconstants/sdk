@@ -1,0 +1,236 @@
+{
+ "suite_version": "1.0",
+ "group": "predict-time-out-of-range",
+ "description": "Generated from authored prediction calls and independent reference expectations; do not edit.",
+ "cases": [
+  {
+   "id": "predict-time-out-of-range",
+   "title": "1999-12-31T23:59:59Z and 2031-01-01T00:00:00Z; extremes whose grid padding reaches out of the table (heights with the same stop work)",
+   "spec": "prediction behavior",
+   "matrix": {
+    "root": "predict",
+    "release": "20991231.7"
+   },
+   "requires": [
+    "predict"
+   ],
+   "steps": [
+    {
+     "args": {
+      "station_id": "OTC-P-0001",
+      "times": [
+       "1999-12-31T23:59:59Z"
+      ]
+     },
+     "expect": {
+      "error": "time_out_of_range",
+      "error_fields": {
+       "first_year": 2000,
+       "last_year": 2030
+      }
+     },
+     "op": "heights_at"
+    },
+    {
+     "args": {
+      "station_id": "OTC-P-0001",
+      "times": [
+       "2031-01-01T00:00:00Z"
+      ]
+     },
+     "expect": {
+      "error": "time_out_of_range",
+      "error_fields": {
+       "first_year": 2000,
+       "last_year": 2030
+      }
+     },
+     "op": "heights_at"
+    },
+    {
+     "args": {
+      "start": "2030-12-31T00:00:00Z",
+      "station_id": "OTC-P-0001",
+      "stop": "2031-01-01T00:00:00Z"
+     },
+     "expect": {
+      "error": "time_out_of_range",
+      "error_fields": {
+       "first_year": 2000,
+       "last_year": 2030
+      }
+     },
+     "op": "extremes"
+    },
+    {
+     "args": {
+      "start": "2000-01-01T00:00:00Z",
+      "station_id": "OTC-P-0001",
+      "stop": "2000-01-02T00:00:00Z"
+     },
+     "expect": {
+      "error": "time_out_of_range",
+      "error_fields": {
+       "first_year": 2000,
+       "last_year": 2030
+      }
+     },
+     "op": "extremes"
+    },
+    {
+     "args": {
+      "start": "2030-12-31T22:00:00Z",
+      "station_id": "OTC-P-0001",
+      "step_s": 3600,
+      "stop": "2031-01-01T00:00:00Z"
+     },
+     "expect": {
+      "prediction": {
+       "algorithm": "otc-predict-1",
+       "astro_table_id": "otc-test-predict-a",
+       "bin_number": null,
+       "convention_id": "predict-greenwich-v1",
+       "datum": null,
+       "datum_kind": null,
+       "datum_name": "mean_level",
+       "datum_uncertainty_m": null,
+       "method": "harmonic",
+       "omitted_event_types": null,
+       "reference_bin": null,
+       "reference_station_id": null,
+       "release": "20991231.7",
+       "set_id": "OTC-P-0001/noaa",
+       "station_id": "OTC-P-0001",
+       "timezone": "America/New_York",
+       "tz": null,
+       "tz_version": null,
+       "items": [
+        {
+         "time": "2030-12-31T22:00:00Z",
+         "height_m": 0.18726209925237686,
+         "local_time": null,
+         "utc_offset_s": null
+        },
+        {
+         "time": "2030-12-31T23:00:00Z",
+         "height_m": -0.07847188649604997,
+         "local_time": null,
+         "utc_offset_s": null
+        }
+       ],
+       "requested_profile": "observed-best",
+       "resolved_profile": "observed-best",
+       "selection_status": "unmeasured",
+       "selection_evidence": null,
+       "source": "noaa"
+      }
+     },
+     "op": "heights"
+    }
+   ],
+   "scientific_gate_ready": true,
+   "prediction_provenance": {
+    "calls_sha256": "eaa1b6dba5230eb928048f7f0490cca8d51bad8049b89ba6c1a90b1409e23f2e",
+    "expected_sha256": "195532657b55982121949c6b6f47075abdc080e1025696426caccd4d59aabb67",
+    "producer": "Independent reference outputs retained; public calls and fixture hashes, case payload digest, and case regeneration are checked by conformance/tools/build_cases.py.",
+    "cases_payload_sha256": "763370738da930301ff72b10c9cebf7f374b78e869021f046622c98361753456",
+    "steps": [
+     {
+      "authored_step": 0,
+      "source": "strict_refusal",
+      "authored_controls": {
+       "strict": {
+        "args": {
+         "astro": "otc-test-predict-a",
+         "constituents": {
+          "$set": "OTC-P-0001/noaa"
+         },
+         "datum_term": 0.0,
+         "times": [
+          "1999-12-31T23:59:59Z"
+         ]
+        },
+        "entry": "predict_strict"
+       }
+      }
+     },
+     {
+      "authored_step": 1,
+      "source": "strict_refusal",
+      "authored_controls": {
+       "strict": {
+        "args": {
+         "astro": "otc-test-predict-a",
+         "constituents": {
+          "$set": "OTC-P-0001/noaa"
+         },
+         "datum_term": 0.0,
+         "times": [
+          "2031-01-01T00:00:00Z"
+         ]
+        },
+        "entry": "predict_strict"
+       }
+      }
+     },
+     {
+      "authored_step": 2,
+      "source": "strict_refusal",
+      "authored_controls": {
+       "strict": {
+        "args": {
+         "astro": "otc-test-predict-a",
+         "constituents": {
+          "$set": "OTC-P-0001/noaa"
+         },
+         "datum_term": 0.0,
+         "start": "2030-12-31T00:00:00Z",
+         "stop": "2031-01-01T00:00:00Z"
+        },
+        "entry": "extremes_strict"
+       }
+      }
+     },
+     {
+      "authored_step": 3,
+      "source": "strict_refusal",
+      "authored_controls": {
+       "strict": {
+        "args": {
+         "astro": "otc-test-predict-a",
+         "constituents": {
+          "$set": "OTC-P-0001/noaa"
+         },
+         "datum_term": 0.0,
+         "start": "2000-01-01T00:00:00Z",
+         "stop": "2000-01-02T00:00:00Z"
+        },
+        "entry": "extremes_strict"
+       }
+      }
+     },
+     {
+      "authored_step": 4,
+      "source": "strict",
+      "authored_controls": {
+       "strict": {
+        "args": {
+         "astro": "otc-test-predict-a",
+         "constituents": {
+          "$set": "OTC-P-0001/noaa"
+         },
+         "datum_term": 0.0,
+         "times": [
+          "2030-12-31T22:00:00Z",
+          "2030-12-31T23:00:00Z"
+         ]
+        },
+        "entry": "predict_strict"
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}
