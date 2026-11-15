@@ -3458,6 +3458,19 @@
       "surfaces": [
         "driver/windows_skip"
       ]
+    },
+    {
+      "category": "platform",
+      "reason": "Ruby to_h serialization of the Datum result objects (api.json: Serializes the immutable result as a Ruby hash); native language idiom, not a port exit.",
+      "value": [
+        "ruby"
+      ],
+      "surfaces": [
+        "api/objects/DatumAlternativePath/members/to_h/languages",
+        "api/objects/DatumDeclaration/members/to_h/languages",
+        "api/objects/DatumPredictionBinding/members/to_h/languages",
+        "api/objects/DatumSources/members/to_h/languages"
+      ]
     }
   ]
 }
