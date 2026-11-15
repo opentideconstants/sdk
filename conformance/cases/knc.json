@@ -2145,9 +2145,6 @@
     "json",
     "eager"
    ],
-   "runners": [
-    "python"
-   ],
    "steps": [
     {
      "driver": "copy",
@@ -2513,9 +2510,6 @@
     "fs",
     "json",
     "eager"
-   ],
-   "runners": [
-    "python"
    ],
    "steps": [
     {

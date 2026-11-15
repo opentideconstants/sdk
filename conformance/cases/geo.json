@@ -564,9 +564,6 @@
     "json",
     "eager"
    ],
-   "runners": [
-    "python"
-   ],
    "steps": [
     {
      "driver": "copy",

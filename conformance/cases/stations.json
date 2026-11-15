@@ -3798,11 +3798,8 @@
   },
   {
    "id": "stations/fallback-python",
-   "title": "Python typed and raw retained fallback stations",
+   "title": "Typed and raw retained fallback stations",
    "spec": "reader behavior",
-   "runners": [
-    "python"
-   ],
    "requires": [
     "fs",
     "json",
@@ -4245,9 +4242,6 @@
     "fs",
     "json",
     "eager"
-   ],
-   "runners": [
-    "python"
    ],
    "steps": [
     {
