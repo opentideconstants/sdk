@@ -420,7 +420,7 @@ internal enum Predict {
                     ? historicalReferenceTable(release, constants: constants)
                     : table(release, constants: constants)
                 var context = PredictionContext(station: station, constants: constants, table: table, reference: reference, offsets: tideOffsets, selectedOffsetId: offsetId)
-                if selection.5 != nil {
+                if offsetId != nil {
                     context.requestedProfile = selection.1
                     context.resolvedProfile = selection.2
                     context.selectionStatus = selection.3
