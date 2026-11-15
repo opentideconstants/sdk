@@ -14,3 +14,134 @@ jobs:
         with: { ruby-version: "3.3" }
       - run: ruby c/tests/materialize_vectors.rb c/build/native-vectors
       - run: ctest --test-dir c/build --output-on-failure
+
+  conformance:
+    name: ${{ matrix.os }} ${{ matrix.cc }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, cc: gcc, runner: c/build/otc_runner }
+          - { os: ubuntu-24.04, cc: clang, runner: c/build/otc_runner }
+          - { os: macos-14, cc: clang, runner: c/build/otc_runner }
+          - { os: windows-2022, cc: msvc, runner: c/build/Debug/otc_runner.exe }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with: { python-version: "3.12" }
+      - name: Configure
+        shell: bash
+        run: |
+          if [ "${{ matrix.cc }}" = msvc ]; then
+            cmake -S c -B c/build -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DOTC_WITH_FETCH=OFF -DOTC_BUILD_RUNNER=ON
+          else
+            cmake -S c -B c/build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DOTC_WITH_FETCH=OFF -DOTC_BUILD_TESTS=ON -DOTC_BUILD_RUNNER=ON
+          fi
+      # The library, c/tests and the runner, all with warnings as errors
+      - name: Build
+        run: cmake --build c/build --config Debug --parallel 1
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: "3.3" }
+      - name: Authenticated native vector input (Ruby; no production publication)
+        run: ruby c/tests/materialize_vectors.rb "${{ runner.temp }}/otc-native-vectors"
+      - name: C library tests (c/tests)
+        if: runner.os != 'Windows'
+        run: cd c/build && OTC_TEST_PYTHON=python ctest --output-on-failure
+      - name: All immutable native prediction vectors
+        run: python conformance/tools/run_vectors.py --runner ${{ matrix.runner }} --no-expected-failures
+      - name: Conformance suite (profile c, no otc_fetch)
+        run: python conformance/driver.py --runner ${{ matrix.runner }} --profile ${{ runner.os == 'Windows' && 'c-no-localtime' || 'c' }} --all-steps --no-expected-failures
+      - name: Conformance suite, every query in 8 threads
+        env: { OTC_RUNNER_THREADS: "8" }
+        run: python conformance/driver.py --runner ${{ matrix.runner }} --profile ${{ runner.os == 'Windows' && 'c-no-localtime' || 'c' }} --all-steps --no-expected-failures
+
+  # libcurl is enabled in these platform builds; the driver owns its loopback server.
+  conformance-fetch:
+    name: fetch ${{ matrix.os }} ${{ matrix.cc }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, cc: gcc, runner: c/build/otc_runner }
+          - { os: ubuntu-24.04, cc: clang, runner: c/build/otc_runner }
+          - { os: macos-14, cc: clang, runner: c/build/otc_runner }
+          - { os: windows-2022, cc: msvc, runner: c/build/Debug/otc_runner.exe }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with: { python-version: "3.12" }
+      - name: libcurl (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev
+      - name: libcurl (Windows, vcpkg)
+        if: runner.os == 'Windows'
+        run: vcpkg install curl:x64-windows
+      - name: Configure
+        shell: bash
+        run: |
+          if [ "${{ matrix.cc }}" = msvc ]; then
+            cmake -S c -B c/build -DOTC_WITH_FETCH=ON -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DOTC_BUILD_RUNNER=ON
+          else
+            cmake -S c -B c/build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DOTC_WITH_FETCH=ON -DOTC_BUILD_TESTS=ON -DOTC_BUILD_RUNNER=ON
+          fi
+      # The library, c/tests and the runner, all with warnings as errors
+      - name: Build
+        run: cmake --build c/build --config Debug --parallel 1
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: "3.3" }
+      - name: Authenticated native vector input (Ruby; no production publication)
+        run: ruby c/tests/materialize_vectors.rb "${{ runner.temp }}/otc-native-vectors"
+      - name: C library tests (c/tests)
+        if: runner.os != 'Windows'
+        run: cd c/build && OTC_TEST_PYTHON=python ctest --output-on-failure
+      - name: All immutable native prediction vectors
+        run: python conformance/tools/run_vectors.py --runner ${{ matrix.runner }} --no-expected-failures
+      - name: Conformance suite (profile c-fetch)
+        run: python conformance/driver.py --runner ${{ matrix.runner }} --profile ${{ runner.os == 'Windows' && 'c-no-localtime' || 'c-fetch' }} --all-steps --no-expected-failures
+      - name: Conformance suite, every query in 8 threads
+        env: { OTC_RUNNER_THREADS: "8" }
+        run: python conformance/driver.py --runner ${{ matrix.runner }} --profile ${{ runner.os == 'Windows' && 'c-no-localtime' || 'c-fetch' }} --all-steps --no-expected-failures
+
+  prediction-options:
+    name: native prediction=${{ matrix.predict }} localtime=OFF
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        predict: ["ON", "OFF"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with: { python-version: "3.12" }
+      - run: cmake -S c -B c/build -DOTC_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug -DOTC_WITH_PREDICT=${{ matrix.predict }} -DOTC_WITH_LOCALTIME=OFF -DOTC_BUILD_RUNNER=ON
+      - run: cmake --build c/build --parallel 1
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: "3.3" }
+      - name: Authenticated native vector input
+        run: ruby c/tests/materialize_vectors.rb "${{ runner.temp }}/otc-native-vectors"
+      - run: ctest --test-dir c/build --output-on-failure
+      - run: python conformance/driver.py --runner c/build/otc_runner --profile ${{ matrix.predict == 'ON' && 'c-no-localtime' || 'c-no-predict' }} --all-steps --no-expected-failures
+
+  ci:
+    name: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'C CI (branch push)' || 'C CI' }}
+    if: always()
+    needs: [build-test, conformance, conformance-fetch, prediction-options]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          ruby -rjson <<'RUBY'
+          results = JSON.parse(ENV.fetch('RESULTS'))
+          %w[build-test conformance conformance-fetch prediction-options].each do |job|
+              abort "Required job failed: #{job}" unless results.fetch(job).fetch('result') == 'success'
+          end
+          RUBY

@@ -1,7 +1,28 @@
 name: Ruby SDK
-on: [push, pull_request, workflow_dispatch]
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 10 * * *'
+
 permissions:
   contents: read
+
+# Every run step uses bash, on Windows too. The default Windows shell (pwsh)
+# exits with the status of the last command only, so a failing command
+# earlier in a step is lost. GitHub runs `shell: bash` as bash -eo pipefail.
+defaults:
+  run:
+    shell: bash
+
+# Pull requests supersede older branch runs; branch pushes never cancel PRs.
+# Every run on main finishes. Late branch pushes can still run after a PR.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.ref != 'refs/heads/main' }}
+
 jobs:
   build-test:
     runs-on: ubuntu-latest
@@ -73,3 +94,141 @@ jobs:
           end
           abort "SDK was loaded from checkout, not the just-built installed gem" unless installed
           puts "INSTALLED_GEM_CONSUMER_GREEN"
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.paths.outputs.ruby }}
+      swift: ${{ steps.paths.outputs.swift }}
+      full_platforms: ${{ steps.paths.outputs.full_platforms }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - id: paths
+        run: ruby .github/ci_paths.rb
+
+  conformance:
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    env:
+      RUBY_YJIT_ENABLE: "1"
+    name: ${{ matrix.os }} / Ruby ${{ matrix.ruby }}${{ matrix.os == 'windows-latest' && ' / non-YJIT compatibility' || '' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 45 || 30 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.changes.outputs.full_platforms == 'true' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
+        ruby: ["3.3"]
+        include: ${{ fromJSON(needs.changes.outputs.full_platforms == 'true' && '[{"os":"ubuntu-latest","ruby":"3.4"},{"os":"macos-latest","ruby":"3.4"},{"os":"ubuntu-latest","ruby":"4.0"},{"os":"macos-latest","ruby":"4.0"}]' || '[{"os":"ubuntu-latest","ruby":"3.4"},{"os":"ubuntu-latest","ruby":"4.0"}]') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with:
+          ruby-version: ${{ matrix.ruby }}
+      - name: Report selected Ruby and actual YJIT state
+        run: |
+          ruby -rjson -e 'puts JSON.generate({ruby: RUBY_DESCRIPTION, yjit: !!(defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled?), requested: ENV["RUBY_YJIT_ENABLE"]})'
+      - name: Require YJIT on Linux and macOS
+        if: runner.os != 'Windows'
+        run: ruby -e 'abort "YJIT must run in this qualification child" unless defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled?'
+      - name: Report Windows non-YJIT compatibility
+        if: runner.os == 'Windows'
+        run: ruby -e 'puts "YJIT unsupported on Windows; running Ruby 3.3 non-YJIT compatibility qualification."'
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - name: The gem's fold table is the suite's
+        shell: bash
+        run: cmp conformance/name_fold.json ruby/lib/opentideconstants/name_fold.json
+      - name: Unit tests
+        run: ruby -Iruby/lib ruby/test/test_unit.rb
+      # Install into an empty gem directory, and use only that directory from
+      # here on, so no other copy of the gem can be loaded.
+      - name: Build and install the gem
+        shell: bash
+        working-directory: ruby
+        run: |
+          gem build opentideconstants.gemspec
+          # requirements: the gem ships supported-formats.json, the same bytes (as python.yml, typescript.yml, c.yml)
+          rm -rf "$RUNNER_TEMP/unpacked"
+          gem unpack opentideconstants-*.gem --target "$RUNNER_TEMP/unpacked"
+          cmp supported-formats.json "$RUNNER_TEMP"/unpacked/opentideconstants-*/supported-formats.json
+          gems="$RUNNER_TEMP/gems"
+          gem install --local --no-document --install-dir "$gems" opentideconstants-*.gem
+          # The runner claims localtime only when tzinfo can load zone data, and the
+          # conformance profile requires it. Windows has no system zone files.
+          gem install --no-document --install-dir "$gems" tzinfo
+          if [ "${{ runner.os }}" = Windows ]; then gem install --no-document --install-dir "$gems" tzinfo-data; fi
+          echo "GEM_HOME=$gems" >> "$GITHUB_ENV"
+          echo "GEM_PATH=$gems" >> "$GITHUB_ENV"
+      - name: The runner loads the gem that was just built
+        env:
+          OTC_RUBY_USE_INSTALLED: "1"
+        run: |
+          version=$(ruby -Iruby/lib -e 'require "opentideconstants/version"; print OpenTideConstants::VERSION')
+          # shellcheck disable=SC2016  # the single quotes hold Ruby code
+          ruby -e '
+            require "opentideconstants"
+            spec = Gem.loaded_specs["opentideconstants"] or abort "opentideconstants was not loaded from a gem"
+            home = File.realpath(ENV.fetch("GEM_HOME"))
+            file = $LOADED_FEATURES.find { |f| f.end_with?("/opentideconstants.rb") }
+            abort "loaded #{file}, not from #{home}" unless file && File.realpath(file).start_with?(home + "/")
+            abort "loaded version #{spec.version}, built #{ARGV[0]}" unless spec.version.to_s == ARGV[0]
+            puts "loaded #{file} (#{spec.version})"
+          ' "$version"
+      - name: API manifest check (installed gem)
+        shell: bash
+        env:
+          OTC_RUBY_USE_INSTALLED: "1"
+        run: ruby conformance/runners/ruby/check_api.rb
+      - name: Conformance suite (installed gem)
+        shell: bash
+        env:
+          OTC_RUBY_USE_INSTALLED: "1"
+        run: uv run conformance/driver.py --runner "ruby conformance/runners/ruby/runner.rb" --all-steps --report ruby-report.json
+      - name: Native prediction vectors (installed gem)
+        env:
+          OTC_RUBY_USE_INSTALLED: "1"
+        run: uv run conformance/tools/run_vectors.py --runner "ruby conformance/runners/ruby/runner.rb" --no-expected-failures --report ruby-vectors.json
+      - name: Complete profile without optional zone data
+        env:
+          OTC_RUBY_USE_INSTALLED: "1"
+        run: |
+          gems="$RUNNER_TEMP/gems-no-tz"
+          gem install --local --no-document --install-dir "$gems" ruby/opentideconstants-*.gem
+          GEM_HOME="$gems" GEM_PATH="$gems" uv run conformance/driver.py --runner "ruby conformance/runners/ruby/runner.rb" --profile ruby-no-tz --all-steps --no-expected-failures --report ruby-no-tz-report.json
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ruby-conformance-${{ matrix.os }}-${{ matrix.ruby }}
+          path: |
+            ruby-report.json
+            ruby-vectors.json
+            ruby-no-tz-report.json
+          if-no-files-found: error
+
+  ci:
+    name: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'Ruby CI (branch push)' || 'Ruby CI' }}
+    if: always()
+    needs: [build-test, changes, conformance]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every applicable job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          ruby -rjson <<'RUBY'
+          results = JSON.parse(ENV.fetch('RESULTS'))
+          abort 'Installed distribution job failed' unless results.fetch('build-test').fetch('result') == 'success'
+          changes = results.fetch('changes')
+          abort 'Changed-path detection failed' unless changes.fetch('result') == 'success'
+          [["conformance", "relevant"]].each do |job, output|
+              relevant = changes.fetch('outputs').fetch(output)
+              abort 'Missing path decision' unless %w[true false].include?(relevant)
+              expected = relevant == 'true' ? 'success' : 'skipped'
+              abort "Required job failed: #{job}" unless results.fetch(job).fetch('result') == expected
+          end
+          RUBY

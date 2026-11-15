@@ -29,6 +29,8 @@ project(opentideconstants VERSION ${OTC_HEADER_VERSION} LANGUAGES C)
 option(OTC_WITH_PREDICT "Build native predictions" ON)
 option(OTC_WITH_LOCALTIME "Build local time conversion" ON)
 option(OTC_WITH_FETCH "Build the otc_fetch module (needs libcurl)" OFF)
+# The conformance adapter is optional; standalone C packages do not include it.
+option(OTC_BUILD_RUNNER "Build the conformance runner" OFF)
 set(OTC_SANITIZE "" CACHE STRING "Sanitizers for the library and the tests, e.g. address,undefined")
 
 set(CMAKE_C_STANDARD 99)
@@ -169,6 +171,26 @@ function(otc_sanitize target)
 endfunction()
 target_compile_options(opentideconstants PRIVATE ${OTC_SANITIZE_COMPILE})
 target_link_options(opentideconstants PUBLIC ${OTC_SANITIZE_LINK})
+
+if(OTC_BUILD_RUNNER)
+    add_executable(otc_runner ../conformance/runners/c/runner.c vendor/cjson/cJSON.c)
+    target_include_directories(otc_runner PRIVATE vendor/cjson)
+    target_compile_definitions(otc_runner PRIVATE CJSON_HIDE_SYMBOLS)
+    if(OTC_WITH_FETCH)
+        # The runner says hello as "c-fetch" (conformance/README.md, Profiles).
+        target_compile_definitions(otc_runner PRIVATE OTC_RUNNER_FETCH=1)
+    endif()
+    target_compile_definitions(otc_runner PRIVATE OTC_RUNNER_PREDICT=$<BOOL:${OTC_WITH_PREDICT}>)
+    if(OTC_WITH_LOCALTIME AND NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+        target_compile_definitions(otc_runner PRIVATE OTC_RUNNER_LOCALTIME=1)
+    endif()
+    target_link_libraries(otc_runner PRIVATE opentideconstants Threads::Threads)
+
+    otc_sanitize(otc_runner)
+    if(NOT WIN32)
+        target_link_libraries(otc_runner PRIVATE m)
+    endif()
+endif()
 
 
 # The library's own tests (c/tests): small programs against the real library.
