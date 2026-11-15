@@ -1,6 +1,7 @@
 {
   "vectors_version": 1,
   "format_version": "1.0",
+  "release_sha256": "9707b31a79bad9e35916db6ffaad065f3b6e506130859e45ffd080c12b7b03da",
   "astro_table_id": "otc-tcd-20251228-ma2mb2",
   "tcd_sha256": "ab8fa42c6dfce040924b3b035c1a87bef1cc4f10ed17449ae3ea16d0c76516a9",
   "complete": true,
