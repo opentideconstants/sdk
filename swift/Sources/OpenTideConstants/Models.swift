@@ -1,7 +1,7 @@
 import Foundation
 
 public struct ReleaseInfo: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     internal init(_ raw: JSONValue) { self.raw = raw }
     public var datestamp: String { raw["datestamp"].string ?? "" }
     public var formatVersion: String { raw["format_version"].string ?? "" }
@@ -12,7 +12,7 @@ public struct ReleaseInfo: Sendable, Equatable {
 }
 
 public struct FileInfo: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     internal init(_ raw: JSONValue) { self.raw = raw }
     public var name: String { raw["name"].string ?? "" }
     public var url: String? { raw["url"].string }
@@ -89,7 +89,7 @@ public struct Provenance: Sendable, Equatable {
 }
 
 public struct ProvenanceBuild: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     internal init(_ raw: JSONValue) { self.raw = raw }
     public var buildCommit: String? { raw["build_commit"].string }
     public var builtAt: Date? { try? parseTime(raw["built_at"].string) }
@@ -99,7 +99,7 @@ public struct ProvenanceBuild: Sendable, Equatable {
 }
 
 public struct TimeBase: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     internal init(_ raw: JSONValue) { self.raw = raw }
     public var code: TimeBaseCode? { raw["code"].isNull ? nil : TimeBaseCode(value: raw["code"]) }
     public var reason: String? { raw["reason"].string }
@@ -126,7 +126,7 @@ public struct TimeBase: Sendable, Equatable {
 }
 
 public struct QcFlag: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     internal init(_ raw: JSONValue) { self.raw = raw }
     public var flag: QcFlagName? { raw["flag"].isNull ? nil : QcFlagName(value: raw["flag"]) }
     public var reason: String? { raw["reason"].string }
@@ -134,7 +134,7 @@ public struct QcFlag: Sendable, Equatable {
 }
 
 public struct DroppedConstituent: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     internal init(_ raw: JSONValue) { self.raw = raw }
     public var name: String? { raw["name"].string }
     public var droppedReason: DroppedReason? { raw["dropped_reason"].isNull ? nil : DroppedReason(value: raw["dropped_reason"]) }
@@ -142,7 +142,7 @@ public struct DroppedConstituent: Sendable, Equatable {
 }
 
 public struct Validation: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     internal init(_ raw: JSONValue) { self.raw = raw }
     public var setId: String? { raw["set_id"].string }
     public var referenceSource: String? { raw["reference_source"].string }
@@ -166,7 +166,7 @@ public struct Validation: Sendable, Equatable {
 }
 
 public struct SubordinateOffsets: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     private let routingId: String?
     internal init(_ raw: JSONValue, stationId: String? = nil, offsetId: String? = nil) {
         self.raw = raw
@@ -196,7 +196,7 @@ public struct SubordinateOffsets: Sendable, Equatable {
 }
 
 public struct RecordSpan: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     internal init(_ raw: JSONValue) { self.raw = raw }
     public var start: Date? { try? parseTime(raw["start"].string) }
     public var end: Date? { try? parseTime(raw["end"].string) }
@@ -204,7 +204,7 @@ public struct RecordSpan: Sendable, Equatable {
 }
 
 public struct Datum: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     internal init(_ raw: JSONValue) { self.raw = raw }
     public var mslOffsetM: Double? { raw["msl_offset_m"].number }
     public var named: JSONValue? { raw["named"].isNull ? .object([:]) : raw["named"] }
@@ -220,7 +220,7 @@ public struct Fallback: Sendable, Equatable {
 }
 
 public struct HistoricalOffsetVintage: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     internal init(_ raw: JSONValue) { self.raw = raw }
     public var publicationYear: Double { raw["publication_year"].number ?? .nan }
     public var sourceLifecycle: String { raw["source_lifecycle"].string ?? "" }
@@ -232,7 +232,7 @@ public struct HistoricalOffsetVintage: Sendable, Equatable {
 }
 
 public struct HistoricalOffsetProvenance: Sendable, Equatable {
-    public let raw: JSONValue
+    let raw: JSONValue
     internal init(_ raw: JSONValue) { self.raw = raw }
     public var sourceManifestSha256: String { raw["source_manifest_sha256"].string ?? "" }
     public var inputSha256: [String] { raw["input_sha256"].array.compactMap(\.string) }
