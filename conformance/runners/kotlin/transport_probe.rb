@@ -101,8 +101,26 @@ begin
             "TMPDIR=/data/local/tmp/otc-transport-probe/#{case_name}/tmp", "OTC_PROBE_VALUE=space ' quote $ dollar"
         ]
         remote = ["env", "OTC_PROBE_UNWANTED=must-not-leak", "env", "-i", *env_values, "app_process", "/system/bin", "org.opentideconstants.conformance.Transport"].shelljoin
-        stdout, stderr, status = Timeout.timeout(40) do
-            Open3.capture3({ "OTC_PROBE_UNWANTED" => "must-not-leak" }, adb, "-s", serial, "shell", remote, stdin_data: messages.map { |message| JSON.generate(message) + "\n" }.join)
+        stdout, stderr, status = Open3.popen3({ "OTC_PROBE_UNWANTED" => "must-not-leak" }, adb, "-s", serial, "shell", remote, pgroup: true) do |input, output, errors, child|
+            output_reader = Thread.new { output.read }
+            error_reader = Thread.new { errors.read }
+            begin
+                Timeout.timeout(40) do
+                    input.write(messages.map { |message| JSON.generate(message) + "\n" }.join)
+                    input.close
+                    [output_reader.value, error_reader.value, child.value]
+                end
+            rescue Timeout::Error
+                begin
+                    Process.kill("KILL", -child.pid)
+                rescue Errno::ESRCH
+                    # The owned process group already exited at the deadline.
+                end
+                child.value
+                output_reader.value
+                error_reader.value
+                raise Timeout::Error, "ART process exceeded 40-second deadline"
+            end
         end
         records << { argv: [adb, "-s", serial, "shell", remote], stdout: stdout, stderr: stderr, exit: status.exitstatus }
         raise "ART process failed: #{stderr}" unless status.success?
