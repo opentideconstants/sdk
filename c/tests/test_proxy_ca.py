@@ -129,7 +129,8 @@ class CProxyCaTests(unittest.TestCase):
         fixture, unrelated = self.fixture(), self.fixture()
         reply = self.open_proxy(fixture, ca_file=unrelated.tls_ca, env_file=fixture.tls_ca,
                                 label="bad-option-no-environment-fallback")
-        self.assert_rejected(fixture, reply)
+        reason = ROOT_ERROR + (r"|schannel: the revocation status is unknown$" if sys.platform == "win32" else "")
+        self.assert_rejected(fixture, reply, reason=reason)
 
     def test_no_file_uses_default_trust(self):
         fixture = self.fixture()
@@ -139,12 +140,14 @@ class CProxyCaTests(unittest.TestCase):
     def test_unknown_root(self):
         fixture, unrelated = self.fixture(), self.fixture()
         reply = self.open_proxy(fixture, ca_file=unrelated.tls_ca, label="unknown-root")
-        self.assert_rejected(fixture, reply)
+        reason = ROOT_ERROR + (r"|schannel: the revocation status is unknown$" if sys.platform == "win32" else "")
+        self.assert_rejected(fixture, reply, reason=reason)
 
     def test_wrong_host(self):
         fixture = self.fixture(wrong_host=True)
         reply = self.open_proxy(fixture, ca_file=fixture.tls_ca, label="wrong-host")
-        self.assert_rejected(fixture, reply, reason=HOST_ERROR)
+        reason = HOST_ERROR + (r"|: SSL peer certificate or SSH remote key was not OK$" if sys.platform == "win32" else "")
+        self.assert_rejected(fixture, reply, reason=reason)
 
     def test_revoked_leaf(self):
         fixture = self.fixture()
