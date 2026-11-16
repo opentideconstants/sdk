@@ -11,6 +11,11 @@ cmake --build c/build
 
 `OTC_WITH_PREDICT` and `OTC_WITH_LOCALTIME` default to `ON`. `OTC_WITH_FETCH` defaults to `OFF` and needs libcurl when enabled.
 
+On Windows, `ca_file` takes precedence over `SSL_CERT_FILE` for HTTPS proxy trust. The effective CA file replaces default/native proxy trust.
+If the proxy CA is absent from that file, native Windows trust does not supplement it for this connection.
+Without either file, libcurl uses its default/native proxy trust. Peer, hostname, and revocation verification remain enabled.
+This does not install certificates or change OS trust. Target TLS behavior and other platforms remain unchanged.
+
 Disabled modules return `OTC_E_NOT_BUILT`. Windows and FreeBSD use the local-time stub.
 
 Initialize prediction options with `otc_predict_opts_init`. Times use UTC seconds. Windows use `[start, stop)`.
