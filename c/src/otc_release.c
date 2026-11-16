@@ -690,7 +690,7 @@ static char *set_id_key(const cJSON *sid)
     if (!(lit = otc__json_escape_n(sid->valuestring, n))) return NULL;
     key = (char *)malloc(strlen(lit) + 2);
     if (key) {
-        key[0] = (char)0xff;
+        ((unsigned char *)key)[0] = 0xff;
         memcpy(key + 1, lit, strlen(lit) + 1);
     }
     free(lit);
@@ -1850,7 +1850,7 @@ static otc_status open_impl(const char *path, const otc_open_options *opts, otc_
     for (i = 1; i < b.n_set_ids; i++) {
         if (!strcmp(b.set_ids[i - 1], b.set_ids[i])) {
             otc__err_set(err, OTC_E_INVALID_RELEASE, path, "the set_id %s appears twice in the release",
-                        b.set_ids[i] + (b.set_ids[i][0] == (char)0xff));   /* a key with a NUL: its JSON literal */
+                        b.set_ids[i] + (((const unsigned char *)b.set_ids[i])[0] == 0xff));   /* a key with a NUL: its JSON literal */
             st = OTC_E_INVALID_RELEASE;
             goto done;
         }

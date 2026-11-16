@@ -1352,7 +1352,7 @@ static int parse_started_at(const char *s, long long *out)
 static int fs_mtime(const char *path, long long *out)
 {
 #ifdef _WIN32
-    struct _stat64 sb;
+    struct _stat64 sb = {0};
     wchar_t *w = widen(path);
     int r = w ? _wstat64(w, &sb) : -1;
     free(w);
