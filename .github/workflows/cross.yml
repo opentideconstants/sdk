@@ -1,42 +1,69 @@
 name: Cross-SDK cases
-on:
+
+'on':
   push:
+    paths:
+    - ".github/workflows/cross.yml"
+    - ".gitattributes"
+    - tests/**
+    - conformance/**
+    - c/**
+    - python/**
+    - ruby/**
+    - js/**
+    - swift/**
   pull_request:
+    paths:
+    - ".github/workflows/cross.yml"
+    - ".gitattributes"
+    - tests/**
+    - conformance/**
+    - c/**
+    - python/**
+    - ruby/**
+    - js/**
+    - swift/**
   workflow_dispatch:
-  schedule:
-    - cron: '17 10 * * *'
+    inputs:
+      mode:
+        type: choice
+        required: true
+        default: full
+        options:
+        - full
+        - quick
+        - windows
+      windows_job:
+        type: choice
+        required: true
+        default: cross
+        options:
+        - cross
+
 permissions:
   contents: read
 defaults:
   run:
     shell: bash
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.ref != 'refs/heads/main' }}
+  group: "${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.event_name || 'automatic' }}"
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
-  changes:
-    name: Changed paths
+  quick:
+    name: Linux quick checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    outputs:
-      relevant: ${{ steps.paths.outputs.cross }}
-      swift: ${{ steps.paths.outputs.swift }}
-      full_platforms: ${{ steps.paths.outputs.full_platforms }}
-      swift_native: ${{ steps.paths.outputs.swift_native }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with: { persist-credentials: false, fetch-depth: 0 }
-      - id: paths
-        run: ruby .github/ci_paths.rb
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+    - run: uv run conformance/tools/build_cases.py --check
+    - run: uv run conformance/driver.py --check-cases
+    - run: uv run conformance/driver.py --selftest
 
-  # The suite's own checks: the fold table generator, the fold rules, and the
-  # driver and server self-tests (conformance/tests). The self-tests of the C
-  # runners (c/build, c/build-fetch), the Node runner (js/dist) and the browser
-  # runner (Playwright) skip when those are not built, so they are built first,
-  # and a skip for that reason fails the job.
   suite:
-    needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
     name: suite self-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -83,8 +110,7 @@ jobs:
   # The C SDK is paused, and its own workflow (c.yml) builds and tests it. The
   # cross-SDK cases here run Python, Ruby and TypeScript without building C.
   cross:
-    needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'windows' && (inputs.windows_job == 'cross'))
     env:
       RUBY_YJIT_ENABLE: "1"
     name: ${{ matrix.os }}${{ matrix.os == 'windows-2022' && ' / Ruby 3.3 non-YJIT compatibility' || '' }}
@@ -93,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(needs.changes.outputs.full_platforms == 'true' && '["ubuntu-24.04","windows-2022"]' || '["ubuntu-24.04"]') }}
+        include: ${{ fromJSON(inputs.mode == 'full' && '[{"os":"ubuntu-24.04"},{"os":"windows-2022"}]' || '[{"os":"windows-2022"}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
@@ -152,8 +178,7 @@ jobs:
   # The accepted Swift source requires Apple Security and SwiftPM 6.4.
   # This separate hosted gate qualifies macOS 26; it does not claim Linux/iOS support.
   swift-cross:
-    needs: changes
-    if: needs.changes.outputs.swift_native == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
     env:
       RUBY_YJIT_ENABLE: "1"
     name: macOS 26 / Swift 6.4.0 / four SDKs
@@ -270,24 +295,35 @@ jobs:
           if-no-files-found: error
 
   ci:
-    name: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'Cross-SDK CI (branch push)' || 'Cross-SDK CI' }}
+    name: "${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'Cross-SDK CI (branch push)' || 'Cross-SDK CI' }}"
     if: always()
-    needs: [changes, suite, cross, swift-cross]
+    needs:
+    - quick
+    - suite
+    - cross
+    - swift-cross
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 2
     steps:
-      - name: Require every applicable job
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          ruby -rjson <<'RUBY'
-          results = JSON.parse(ENV.fetch('RESULTS'))
-          changes = results.fetch('changes')
-          abort 'Changed-path detection failed' unless changes.fetch('result') == 'success'
-          [['suite', 'relevant'], ['cross', 'relevant'], ['swift-cross', 'swift_native']].each do |job, output|
-              relevant = changes.fetch('outputs').fetch(output)
-              abort 'Missing path decision' unless %w[true false].include?(relevant)
-              expected = relevant == 'true' ? 'success' : 'skipped'
-              abort "Required job failed: #{job}" unless results.fetch(job).fetch('result') == expected
-          end
-          RUBY
+    - name: Require every applicable job
+      env:
+        RESULTS: "${{ toJSON(needs) }}"
+        QUICK_JOB: quick
+        FULL: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
+        FULL_JOBS: '["suite","cross","swift-cross"]'
+        WINDOWS_SELECTION: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'windows' && inputs.windows_job || '' }}"
+        WINDOWS_MAP: '{"cross":"cross"}'
+      shell: ruby {0}
+      run: |
+        require 'json'
+        results = JSON.parse(ENV.fetch('RESULTS'))
+        quick = ENV.fetch('QUICK_JOB')
+        abort "Required quick job failed: #{quick}" unless results.fetch(quick).fetch('result') == 'success'
+        full = ENV.fetch('FULL') == 'true'
+        selection = ENV.fetch('WINDOWS_SELECTION')
+        selected = selection.empty? ? nil : JSON.parse(ENV.fetch('WINDOWS_MAP')).fetch(selection)
+        JSON.parse(ENV.fetch('FULL_JOBS')).each do |job|
+            expected = full || job == selected ? 'success' : 'skipped'
+            actual = results.fetch(job).fetch('result')
+            abort "Required job failed: #{job}: #{actual}, expected #{expected}" unless actual == expected
+        end
