@@ -406,7 +406,7 @@ import OpenTideConstants
 
     static func process(_ command: [String], directory: URL? = nil, environment: [String: String]? = nil) throws -> (Int32, String) {
         let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/env"); process.arguments = command
-        process.currentDirectoryURL = directory; process.environment = environment
+        process.currentDirectoryURL = directory; process.environment = environment ?? ProcessInfo.processInfo.environment
         let pipe = Pipe(); process.standardOutput = pipe; process.standardError = pipe
         try process.run()
         let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
