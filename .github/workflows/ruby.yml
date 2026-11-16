@@ -192,6 +192,7 @@ jobs:
           OTC_RUBY_USE_INSTALLED: "1"
         run: uv run conformance/tools/run_vectors.py --runner "ruby conformance/runners/ruby/runner.rb" --no-expected-failures --report ruby-vectors.json
       - name: Complete profile without optional zone data
+        if: runner.os != 'Windows'
         env:
           OTC_RUBY_USE_INSTALLED: "1"
         run: |
@@ -209,10 +210,66 @@ jobs:
             ruby-no-tz-report.json
           if-no-files-found: error
 
+  conformance-no-tz-windows:
+    name: windows-latest / Ruby 3.3 / complete profile without optional zone data
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true' && needs.changes.outputs.full_platforms == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      RUBY_YJIT_ENABLE: "1"
+      OTC_RUBY_USE_INSTALLED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with:
+          ruby-version: "3.3"
+      - name: Report selected Ruby and actual YJIT state
+        run: |
+          ruby -rjson -e 'puts JSON.generate({ruby: RUBY_DESCRIPTION, yjit: !!(defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled?), requested: ENV["RUBY_YJIT_ENABLE"]})'
+      - name: Report Windows non-YJIT compatibility
+        run: ruby -e 'puts "YJIT unsupported on Windows; running Ruby 3.3 non-YJIT compatibility qualification."'
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - name: The gem's fold table is the suite's
+        run: cmp conformance/name_fold.json ruby/lib/opentideconstants/name_fold.json
+      - name: Build and install the gem without optional zone data
+        working-directory: ruby
+        run: |
+          gem build opentideconstants.gemspec
+          gems="$RUNNER_TEMP/gems-no-tz"
+          gem install --local --no-document --install-dir "$gems" opentideconstants-*.gem
+          echo "GEM_HOME=$gems" >> "$GITHUB_ENV"
+          echo "GEM_PATH=$gems" >> "$GITHUB_ENV"
+      - name: The runner loads the gem that was just built
+        run: |
+          version=$(ruby -Iruby/lib -e 'require "opentideconstants/version"; print OpenTideConstants::VERSION')
+          # shellcheck disable=SC2016  # the single quotes hold Ruby code
+          ruby -e '
+            require "opentideconstants"
+            spec = Gem.loaded_specs["opentideconstants"] or abort "opentideconstants was not loaded from a gem"
+            home = File.realpath(ENV.fetch("GEM_HOME"))
+            file = $LOADED_FEATURES.find { |f| f.end_with?("/opentideconstants.rb") }
+            abort "loaded #{file}, not from #{home}" unless file && File.realpath(file).start_with?(home + "/")
+            abort "loaded version #{spec.version}, built #{ARGV[0]}" unless spec.version.to_s == ARGV[0]
+            puts "loaded #{file} (#{spec.version})"
+          ' "$version"
+      - name: Complete profile without optional zone data
+        run: |
+          gems="$RUNNER_TEMP/gems-no-tz"
+          GEM_HOME="$gems" GEM_PATH="$gems" uv run conformance/driver.py --runner "ruby conformance/runners/ruby/runner.rb" --profile ruby-no-tz --all-steps --no-expected-failures --report ruby-no-tz-report.json
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ruby-no-tz-windows-ruby-3.3
+          path: ruby-no-tz-report.json
+          if-no-files-found: error
+
   ci:
     name: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'Ruby CI (branch push)' || 'Ruby CI' }}
     if: always()
-    needs: [build-test, changes, conformance]
+    needs: [build-test, changes, conformance, conformance-no-tz-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -220,15 +277,22 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          ruby -rjson <<'RUBY'
+          ruby -rjson <<'RUBY_AGGREGATE'
           results = JSON.parse(ENV.fetch('RESULTS'))
           abort 'Installed distribution job failed' unless results.fetch('build-test').fetch('result') == 'success'
           changes = results.fetch('changes')
           abort 'Changed-path detection failed' unless changes.fetch('result') == 'success'
-          [["conformance", "relevant"]].each do |job, output|
-              relevant = changes.fetch('outputs').fetch(output)
-              abort 'Missing path decision' unless %w[true false].include?(relevant)
-              expected = relevant == 'true' ? 'success' : 'skipped'
+          outputs = changes.fetch('outputs')
+          relevant = outputs.fetch('relevant')
+          full_platforms = outputs.fetch('full_platforms')
+          abort 'Missing path decision' unless %w[true false].include?(relevant)
+          abort 'Missing full-platform decision' unless %w[true false].include?(full_platforms)
+          required = {
+              'conformance' => relevant == 'true',
+              'conformance-no-tz-windows' => relevant == 'true' && full_platforms == 'true'
+          }
+          required.each do |job, applicable|
+              expected = applicable ? 'success' : 'skipped'
               abort "Required job failed: #{job}" unless results.fetch(job).fetch('result') == expected
           end
-          RUBY
+          RUBY_AGGREGATE
