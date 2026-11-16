@@ -916,7 +916,8 @@ static int add_header(struct curl_slist **list, const char *line)
 }
 
 /*
- * The CA certificates of the TLS hop to an https proxy: the system roots plus ca, so a ca_file
+ * On Windows, http_get uses the effective CA filename alone for the TLS hop to an https proxy.
+ * Other platforms use the system roots plus ca, so a ca_file
  * meant for the target does not drop the roots a public proxy's certificate chains to, and a private-CA proxy is
  * trusted too. The target hop trusts ca alone (CURLOPT_CAINFO). libcurl takes one CA source for the proxy hop, so
  * the default bundle that libcurl names (CURLINFO_CAINFO, libcurl 7.84 and later) and ca go to it as one PEM blob,
@@ -927,7 +928,9 @@ static otc_status proxy_ca_blob(fctx *c, const char *ca)
 {
     if (c->proxy_ca_done) return OTC_OK;
     c->proxy_ca_done = 1;
-#if LIBCURL_VERSION_NUM >= 0x075400
+#ifdef _WIN32
+    (void)ca; /* http_get supplies the effective filename for this hop. */
+#elif LIBCURL_VERSION_NUM >= 0x075400
     {
         CURL *h = curl_easy_init();
         char *def = NULL, *a = NULL, *b = NULL;
@@ -1056,6 +1059,10 @@ static otc_status http_get(fctx *c, const char *url, const char *if_none_match, 
             bad_opt |= curl_easy_setopt(h, CURLOPT_NOPROXY, "") != CURLE_OK;
         }
         if (ca) bad_opt |= curl_easy_setopt(h, CURLOPT_CAINFO, ca) != CURLE_OK;
+#if defined(_WIN32) && LIBCURL_VERSION_NUM >= 0x073400
+        if (ca)
+            bad_opt |= curl_easy_setopt(h, CURLOPT_PROXY_CAINFO, ca) != CURLE_OK;
+#endif
 #if LIBCURL_VERSION_NUM >= 0x075400
         if (c->proxy_ca) {   /* the proxy hop: the system roots plus ca; libcurl copies the blob */
             struct curl_blob blob;
