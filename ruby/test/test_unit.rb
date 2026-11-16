@@ -20,7 +20,7 @@ class FoldTest < Minitest::Test
 
     def test_packaged_table_is_the_suite_table
         pkg = File.join(ROOT, "ruby", "lib", "opentideconstants", "name_fold.json")
-        assert_equal File.binread(File.join(ROOT, "tests", "name_fold.json")), File.binread(pkg)
+        assert_equal File.binread(File.join(ROOT, "conformance", "name_fold.json")), File.binread(pkg)
     end
 end
 
