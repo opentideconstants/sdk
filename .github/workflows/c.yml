@@ -105,6 +105,11 @@ jobs:
       # The library, c/tests and the runner, all with warnings as errors
       - name: Build
         run: cmake --build c/build --config Debug --parallel 1
+      - name: Windows proxy CA contract
+        if: runner.os == 'Windows'
+        env:
+          OTC_C_PROXY_RUNNER: ${{ matrix.runner }}
+        run: python c/tests/test_proxy_ca.py -v
       - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
         with: { ruby-version: "3.3" }
       - name: Authenticated native vector input (Ruby; no production publication)
