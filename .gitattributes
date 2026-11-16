@@ -11,3 +11,7 @@ c/supported-formats.json -text
 ruby/README.md -text
 conformance/fixtures/** -text
 conformance/vectors/** -text
+conformance/tools/predict_calls.json -text
+conformance/tools/predict_expected.json -text
+conformance/cases/*.json -text
+conformance/cross/*.json -text
