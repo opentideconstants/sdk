@@ -209,7 +209,7 @@
       "value": "python conformance/driver.py --runner ${{ matrix.runner }} --profile ${{ runner.os == 'Windows' && 'c-no-localtime' || 'c-fetch' }} --all-steps --no-expected-failures",
       "surfaces": [
         ".github/workflows/c.yml/jobs/conformance-fetch/steps/10/run",
-        ".github/workflows/c.yml/jobs/conformance-fetch/steps/11/run"
+        ".github/workflows/c.yml/jobs/conformance-fetch/steps/13/run"
       ]
     },
     {
@@ -723,7 +723,7 @@
     {
       "category": "platform",
       "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
-      "value": "null = SSL_CERT_FILE, else the system store; checked at construction: a ca_file or SSL_CERT_FILE that does not exist or cannot be read is io, never retried, no cache fallback; TypeScript in a browser: unsupported",
+      "value": "null = SSL_CERT_FILE, else the system store; checked at construction: a ca_file or SSL_CERT_FILE that does not exist or cannot be read is io, never retried, no cache fallback; TypeScript in a browser: unsupported. C on Windows: the effective CA file, selected from ca_file before SSL_CERT_FILE, replaces default/native trust for the HTTPS proxy connection. Without either file source, default/native proxy trust remains in use. Peer, hostname and revocation verification remain enabled. Other SDKs and platforms retain their existing behavior.",
       "surfaces": [
         "api/objects/Client/members/open/args/ca_file/note"
       ]

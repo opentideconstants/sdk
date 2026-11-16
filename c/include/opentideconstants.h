@@ -886,7 +886,10 @@ typedef struct otc_fetch_options {
     const char          *proxy;         /* NULL: libcurl reads http_proxy (lower case only, for httpoxy),
                                            https_proxy / HTTPS_PROXY, ALL_PROXY and NO_PROXY */
     const char          *ca_file;       /* NULL: SSL_CERT_FILE, else libcurl's default; a file that cannot be
-                                           read is OTC_E_IO before any network access */
+                                           read is OTC_E_IO before any network access. On Windows, this option
+                                           takes precedence over SSL_CERT_FILE. The effective file replaces
+                                           native HTTPS proxy trust. Without either file, proxy trust uses
+                                           libcurl's default. Target TLS semantics are unchanged. */
     const char          *user_agent;    /* a suffix, added after one space */
     otc_on_network_error on_network_error; /* latest only: USE_CACHE (default) or RAISE */
     otc_error           *error;

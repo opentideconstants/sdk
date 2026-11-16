@@ -210,7 +210,7 @@
        "required": false,
        "positional": false,
        "default": null,
-       "note": "null = SSL_CERT_FILE, else the system store; checked at construction: a ca_file or SSL_CERT_FILE that does not exist or cannot be read is io, never retried, no cache fallback; TypeScript in a browser: unsupported",
+       "note": "null = SSL_CERT_FILE, else the system store; checked at construction: a ca_file or SSL_CERT_FILE that does not exist or cannot be read is io, never retried, no cache fallback; TypeScript in a browser: unsupported. C on Windows: the effective CA file, selected from ca_file before SSL_CERT_FILE, replaces default/native trust for the HTTPS proxy connection. Without either file source, default/native proxy trust remains in use. Peer, hostname and revocation verification remain enabled. Other SDKs and platforms retain their existing behavior.",
        "swift": "caFile",
        "swift_type": "String?",
        "swift_default": "nil"
