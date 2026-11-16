@@ -152,7 +152,6 @@ otc_status otc__read_station_line(const otc_release *rel, const char *id, uint64
     char got[160], wbuf[160];
     const char *base, *why = NULL;
     char *dir, *ix;
-    int removed;
     if (st != OTC_OK && !(st == OTC_E_INVALID_RELEASE && rel->index_used)) return st;
     if (st == OTC_OK && otc__jstr(*out, "station_id") && !strcmp(otc__jstr(*out, "station_id"), id)) {
         if (!rel->index_used) return OTC_OK;
@@ -179,13 +178,12 @@ otc_status otc__read_station_line(const otc_release *rel, const char *id, uint64
     dir = otc__strndup(rel->path, (size_t)(base - rel->path));
     ix = dir ? otc__join(dir, "index-v1.json") : NULL;
     /* another thread that read the same line may have deleted it first */
-    removed = ix && (otc__remove_file(ix) == 0 || errno == ENOENT);
+    (void)(ix && (otc__remove_file(ix) == 0 || errno == ENOENT));
     free(ix);
     free(dir);
     return otc__fail(rel, OTC_E_INVALID_RELEASE,
                      "index-v1.json names the line at offset %llu of %s for station %s, but the line is %s; the "
-                     "index is stale%s", (unsigned long long)offset, rel->path, id, got,
-                     removed ? " and was deleted (the next open rebuilds it)" : " and could not be deleted");
+                     "index is stale", (unsigned long long)offset, rel->path, id, got);
 }
 
 /* ----------------------------------------------------------------- close */

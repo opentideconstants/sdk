@@ -9,6 +9,9 @@
  * cannot pass because its index was never written as meant. */
 #include "otc_test.h"
 #include "otc_internal.h"
+#ifdef _WIN32
+#include <direct.h>
+#endif
 
 static char *g_dir, *g_jsonl;
 
@@ -233,6 +236,7 @@ static void check_station(const char *id, const char *want_name, int want_index)
 int main(void)
 {
     char sums[512], hex_l[65], hex_m[65], *ixp, *mp;
+    char deleted_error[512] = "";
     otc_release *rel = NULL;
     otc_station_t *st = NULL;
     const char *native = getenv("OTC_INDEX_NATIVE_JSONL");
@@ -288,10 +292,40 @@ int main(void)
         st = NULL;
         CHECK_STATUS(otc_last_error(rel, msg, sizeof msg, &need), OTC_OK);
         CHECK(strstr(msg, "index-v1.json") != NULL);
+        snprintf(deleted_error, sizeof deleted_error, "%s", msg);
         otc_close(rel);
     }
     CHECK(access(ixp, F_OK) != 0);
     check_station("OTC-X-1", "First", 0);
+
+    /* A nonempty index directory forces removal to fail; the invalid line reply is unchanged. */
+    write_index(swap_ids);
+    CHECK_STATUS(otc_open_file(g_jsonl, NULL, &rel), OTC_OK);
+    if (rel) {
+        char msg[512] = "", *blocked = test_tmpdir(), *marker;
+        size_t need;
+        CHECK(rel->index_used == 1);
+        test_write(blocked, "blocker", "keep\n");
+        if (remove(ixp) != 0 || rename(blocked, ixp) != 0) die("cannot block index removal");
+        CHECK(otc__remove_file(ixp) != 0);
+        CHECK_STATUS(otc_station(rel, "OTC-X-1", &st), OTC_E_INVALID_RELEASE);
+        otc_station_free(st);
+        st = NULL;
+        CHECK_STATUS(otc_last_error(rel, msg, sizeof msg, &need), OTC_OK);
+        printf("index removal success: %s\nindex removal failure: %s\n", deleted_error, msg);
+        CHECK(!strcmp(deleted_error, msg));
+        marker = test_join(ixp, "blocker");
+        CHECK(access(marker, F_OK) == 0);
+        otc_close(rel);
+        if (remove(marker) != 0 || rename(ixp, blocked) != 0) die("cannot restore blocked index");
+#ifdef _WIN32
+        if (_rmdir(blocked) != 0) die("cannot remove blocker directory");
+#else
+        if (rmdir(blocked) != 0) die("cannot remove blocker directory");
+#endif
+        free(marker);
+        free(blocked);
+    }
 
     /* out of bounds: rebuilt, right answers */
     write_index(zero_length);
