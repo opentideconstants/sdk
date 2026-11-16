@@ -9,3 +9,11 @@ c/src/otc_fold_table.c -text
 c/vendor/** -text
 c/supported-formats.json -text
 ruby/README.md -text
+conformance/fixtures/** -text
+conformance/vectors/** -text
+conformance/tools/predict_calls.json -text
+conformance/tools/predict_expected.json -text
+conformance/cases/*.json -text
+conformance/cross/*.json -text
+conformance/schemas/otc-1.0.schema.json -text
+conformance/schemas/otc-index-1.0.schema.json -text

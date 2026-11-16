@@ -55,7 +55,8 @@ def test_bbox_expected_ids_and_public_receivers():
         assert {st.get("on", "client") for st in queries} == {"client", "held"}
         assert all(st["expect"] == {"station_ids": ids} for st in queries)
         assert case["requires"] == ["station_bbox"]
-        assert set(case["runners"]) == ACTIVE - {"typescript-browser"}
+        # Future Kotlin profiles are shared applicability metadata, not native API acceptance.
+        assert set(case["runners"]) == ((ACTIVE - {"typescript-browser"}) | {"kotlin", "kotlin-android"})
     invalid = [st for st in cases["bbox/invalid-arguments"]["steps"] if st.get("op") == "bbox"]
     assert invalid and all(st["expect"] == {"error": "invalid_argument"} for st in invalid)
     assert driver.check_cases(driver.expand(list(cases.values()))) == []

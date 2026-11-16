@@ -2345,6 +2345,9 @@ static char *run_threaded(request *q, int n)
         else if (!first) first = jobs[i].out;
         else if (strcmp(first, jobs[i].out) != 0) same = 0;
     }
+    if (started == n && !same)
+        for (i = 0; i < started; i++)
+            fprintf(stderr, "thread %d reply for %s: %s\n", i, q->op, jobs[i].out ? jobs[i].out : "(no reply)");
     for (i = 0; i < started; i++)
         if (jobs[i].out != first) cJSON_free(jobs[i].out);
     free(jobs);
