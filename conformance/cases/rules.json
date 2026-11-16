@@ -5069,12 +5069,13 @@
   },
   {
    "id": "rules/pk24/https-proxy-private-ca",
-   "title": "an https proxy whose certificate comes from the ca_file's CA, and an http base_url: latest loads through it (the proxy hop trusts the system roots plus ca_file)",
+   "title": "an https proxy whose certificate comes from the ca_file's CA, and an http base_url: latest loads through it",
    "spec": "reader behavior",
    "requires": [
     "fs",
     "https_proxy"
    ],
+   "note": "Windows C uses ca_file before SSL_CERT_FILE to replace default/native HTTPS proxy trust. Other platforms retain their existing trust composition.",
    "steps": [
     {
      "op": "open",
