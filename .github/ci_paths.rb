@@ -54,7 +54,7 @@ if $PROGRAM_NAME == __FILE__
     # Main/manual/nightly runs without a range retain all active SDK checks.
     selected = files ? selected_paths(files) : %w[python ruby typescript swift cross].to_h { |name| [name, true] }
     # Cost policy is separate from the legacy dependency selections above.
-    selected['full_platforms'] = event_name == 'schedule' || ref == 'refs/heads/main'
+    selected['full_platforms'] = event_name == 'workflow_dispatch' || event_name == 'schedule' || ref == 'refs/heads/main'
     selected['swift_native'] = if strict_swift
         files.any? { |path| path.start_with?('swift/', 'conformance/runners/otc-swift/') }
     else
