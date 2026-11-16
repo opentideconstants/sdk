@@ -184,6 +184,7 @@ jobs:
           installer -pkg "$RUNNER_TEMP/swiftly.pkg" -target CurrentUserHomeDirectory
           "$HOME/.swiftly/bin/swiftly" init --skip-install --no-modify-profile --quiet-shell-followup --assume-yes
           "$HOME/.swiftly/bin/swiftly" install --use --assume-yes 6.4.0
+          "$HOME/.swiftly/bin/swiftly" use --global-default --assume-yes 6.4.0
           ruby -e 'File.open(ENV.fetch("GITHUB_PATH"), "a") { |file| file.puts(File.join(ENV.fetch("HOME"), ".swiftly", "bin")) }'
       - name: Record and require the selected native compiler
         run: |
@@ -191,6 +192,11 @@ jobs:
           xcodebuild -version
           command -v swift
           ruby -ropen3 -e 'output, status = Open3.capture2e("swift", "--version"); puts output; abort "Swift 6.4.0 is required" unless status.success? && output.match?(/Swift version 6\.4(?:\.0)?(?:\s|\()/)'
+          ruby -ropen3 <<'RUBY'
+          output, status = Open3.capture2e("swift", "--version", chdir: ENV.fetch("RUNNER_TEMP"))
+          puts output
+          abort "Swift 6.4.0 is required from RUNNER_TEMP" unless status.success? && output.match?(/Swift version 6\.4(?:\.0)?(?:\s|\()/)
+          RUBY
           "$HOME/.swiftly/bin/swiftly" use
       - name: Build the other native runners
         run: |
