@@ -393,13 +393,37 @@ _LEAF_EXT = ("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSigna
              "subjectAltName=IP:127.0.0.1,DNS:localhost\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n")
 
 
-def make_tls_files(d: Path):
+class _CrlHandler(http.server.BaseHTTPRequestHandler):
+    """Only the public revocation list; never serve the PKI directory itself."""
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_GET(self):
+        if self.path != "/ca.crl":
+            self.send_error(404)
+            return
+        try:
+            body = self.server.crl.read_bytes()  # type: ignore[attr-defined]
+        except OSError as e:
+            self.server.fixture.errors.append(f"CRL responder: {e}")  # type: ignore[attr-defined]
+            self.send_error(500, "CRL unavailable")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/pkix-crl")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def make_tls_files(d: Path, crl_url: str):
     """A throw-away CA and a server certificate for 127.0.0.1 signed by it (openssl command). Returns (ca, cert, key).
     The extensions are the ones a strict verifier (Python 3.13 VERIFY_X509_STRICT) requires."""
     def run(*args):
         subprocess.run(["openssl", *args], cwd=d, check=True, capture_output=True, timeout=60)
-    (d / "ca.ext").write_text(_CA_EXT)
-    (d / "leaf.ext").write_text(_LEAF_EXT)
+    distribution = f"crlDistributionPoints=URI:{crl_url}\n"
+    (d / "ca.ext").write_text(_CA_EXT + distribution)
+    (d / "leaf.ext").write_text(_LEAF_EXT + distribution)
     run("genrsa", "-out", "ca.key", "2048")
     run("req", "-new", "-key", "ca.key", "-subj", "/CN=otc conformance test CA", "-out", "ca.csr")
     run("x509", "-req", "-in", "ca.csr", "-signkey", "ca.key", "-days", "2", "-sha256", "-extfile", "ca.ext", "-out", "ca.pem")
@@ -407,6 +431,14 @@ def make_tls_files(d: Path):
     run("req", "-new", "-key", "leaf.key", "-subj", "/CN=127.0.0.1", "-out", "leaf.csr")
     run("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial", "2", "-days", "2", "-sha256",
         "-extfile", "leaf.ext", "-out", "leaf.pem")
+    (d / "index.txt").write_text("")
+    (d / "crlnumber").write_text("01\n")
+    (d / "ca.cnf").write_text(
+        "[ca]\ndefault_ca=fixture_ca\n[fixture_ca]\ncertificate=ca.pem\nprivate_key=ca.key\n"
+        "database=index.txt\ncrlnumber=crlnumber\ndefault_md=sha256\ndefault_crl_days=1\n"
+        "crl_extensions=crl_ext\n[crl_ext]\nauthorityKeyIdentifier=keyid:always\n")
+    run("ca", "-gencrl", "-config", "ca.cnf", "-out", "ca.crl.pem", "-batch")
+    run("crl", "-in", "ca.crl.pem", "-outform", "DER", "-out", "ca.crl")
     return d / "ca.pem", d / "leaf.pem", d / "leaf.key"
 
 
@@ -429,6 +461,9 @@ class FixtureServer:
         self._conns_lock = threading.Lock()
         self.trip_errors = []
         self._tls_httpd = None
+        self._tls_thread = None
+        self._crl_httpd = None
+        self._crl_thread = None
         self._tls_dir = None
         self.tls_url = None
         self.tls_ca = None
@@ -558,35 +593,52 @@ class FixtureServer:
 
     def start_tls(self):
         """Serve the fixtures over https too. OSError or subprocess.CalledProcessError when it cannot (no openssl)."""
+        if self._tls_httpd is not None:
+            return self
         self._tls_dir = Path(tempfile.mkdtemp(prefix="otc-tls-"))
         try:
-            ca, cert, key = make_tls_files(self._tls_dir)
+            self._crl_httpd = _ThreadingServer(("127.0.0.1", 0), _CrlHandler)
+            self._crl_httpd.crl = self._tls_dir / "ca.crl"  # type: ignore[attr-defined]
+            self._crl_httpd.fixture = self  # type: ignore[attr-defined]
+            self._crl_thread = threading.Thread(target=self._crl_httpd.serve_forever,
+                                                kwargs={"poll_interval": 0.05}, daemon=True)
+            self._crl_thread.start()
+            crl_url = f"http://127.0.0.1:{self._crl_httpd.server_address[1]}/ca.crl"
+            ca, cert, key = make_tls_files(self._tls_dir, crl_url)
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.load_cert_chain(cert, key)
-            httpd = _ThreadingServer((self.host, 0), _FixtureHandler)
+            self._tls_httpd = _ThreadingServer((self.host, 0), _FixtureHandler)
             # no handshake in accept(): it happens on the first read, in the request's own thread
-            httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True, do_handshake_on_connect=False)
+            self._tls_httpd.socket = ctx.wrap_socket(self._tls_httpd.socket, server_side=True, do_handshake_on_connect=False)
+            self._tls_httpd.fixture = self  # type: ignore[attr-defined]
+            self.tls_url = f"https://{self.host}:{self._tls_httpd.server_address[1]}"
+            self.tls_ca = str(ca)
+            self._tls_thread = threading.Thread(target=self._tls_httpd.serve_forever,
+                                                kwargs={"poll_interval": 0.05}, daemon=True)
+            self._tls_thread.start()
         except BaseException:
-            shutil.rmtree(self._tls_dir, ignore_errors=True)
+            self._close_tls()
             raise
-        httpd.fixture = self  # type: ignore[attr-defined]
-        self._tls_httpd = httpd
-        self.tls_url = f"https://{self.host}:{httpd.server_address[1]}"
-        self.tls_ca = str(ca)
-        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         return self
+
+    def _close_tls(self):
+        for httpd, thread in ((self._tls_httpd, self._tls_thread), (self._crl_httpd, self._crl_thread)):
+            if httpd is not None:
+                if thread is not None and thread.ident is not None:
+                    httpd.shutdown()
+                    thread.join()
+                httpd.server_close()
+        self._tls_httpd = self._tls_thread = self._crl_httpd = self._crl_thread = None
+        self.tls_url = self.tls_ca = None
+        if self._tls_dir is not None:
+            shutil.rmtree(self._tls_dir)
+            self._tls_dir = None
 
     def shutdown(self):
         if self.running:
             self._close_listener()
         self._stop_tripwire()
-        if self._tls_httpd is not None:
-            self._tls_httpd.shutdown()
-            self._tls_httpd.server_close()
-            self._tls_httpd = None
-        if self._tls_dir is not None:
-            shutil.rmtree(self._tls_dir, ignore_errors=True)
-            self._tls_dir = None
+        self._close_tls()
 
 
 class _ProxyHandler(http.server.BaseHTTPRequestHandler):
