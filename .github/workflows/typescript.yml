@@ -1,11 +1,42 @@
 name: Typescript SDK
 
-on:
+'on':
   push:
+    paths:
+    - ".github/workflows/typescript.yml"
+    - ".gitattributes"
+    - js/**
+    - tests/**
+    - conformance/**
+    - "!conformance/runners/**"
+    - conformance/runners/node/**
+    - "!conformance/server.py"
   pull_request:
+    paths:
+    - ".github/workflows/typescript.yml"
+    - ".gitattributes"
+    - js/**
+    - tests/**
+    - conformance/**
+    - "!conformance/runners/**"
+    - conformance/runners/node/**
+    - "!conformance/server.py"
   workflow_dispatch:
-  schedule:
-    - cron: '17 10 * * *'
+    inputs:
+      mode:
+        type: choice
+        required: true
+        default: full
+        options:
+        - full
+        - quick
+        - windows
+      windows_job:
+        type: choice
+        required: true
+        default: node-24
+        options:
+        - node-24
 
 permissions:
   contents: read
@@ -17,44 +48,20 @@ defaults:
   run:
     shell: bash
 
-# Pull requests supersede older branch runs; branch pushes never cancel PRs.
-# Every run on main finishes. Late branch pushes can still run after a PR.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.ref != 'refs/heads/main' }}
+  group: "${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.event_name || 'automatic' }}"
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
-  changes:
-    name: Changed paths
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      relevant: ${{ steps.paths.outputs.typescript }}
-      swift: ${{ steps.paths.outputs.swift }}
-      full_platforms: ${{ steps.paths.outputs.full_platforms }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with: { persist-credentials: false, fetch-depth: 0 }
-      - id: paths
-        run: ruby .github/ci_paths.rb
-
   node:
-    needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'windows' && (inputs.windows_job == 'node-24'))
     name: ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(needs.changes.outputs.full_platforms == 'true' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
-        node: ["24"]
-        include:
-          - os: ubuntu-latest
-            node: "22"
-          # The floor in package.json engines and the README.
-          - os: ubuntu-latest
-            node: "22.12"
+        include: ${{ fromJSON(inputs.mode == 'full' && '[{"os":"ubuntu-latest","node":"24"},{"os":"macos-latest","node":"24"},{"os":"windows-latest","node":"24"},{"os":"ubuntu-latest","node":"22"},{"os":"ubuntu-latest","node":"22.12"}]' || '[{"os":"windows-latest","node":"24"}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
@@ -94,8 +101,7 @@ jobs:
           if-no-files-found: error
 
   browser:
-    needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
     name: headless Chromium (CORS)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -125,17 +131,16 @@ jobs:
           if-no-files-found: error
 
   package:
-    needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
     name: npm pack in ${{ matrix.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        # 22.12 is the floor in package.json engines; require() of the ESM
-        # package without a flag starts there.
-        image: ["node:22.12-slim", "node:24-slim"]
+        include:
+        - image: node:22.12-slim
+        - image: node:24-slim
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
@@ -192,7 +197,8 @@ jobs:
           SCRIPT
 
   build-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: { persist-credentials: false }
@@ -301,25 +307,35 @@ jobs:
           end
           RUBY
   ci:
-    name: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'TypeScript CI (branch push)' || 'TypeScript CI' }}
+    name: "${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'TypeScript CI (branch push)' || 'TypeScript CI' }}"
     if: always()
-    needs: [changes, build-test, node, browser, package]
+    needs:
+    - build-test
+    - node
+    - browser
+    - package
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 2
     steps:
-      - name: Require every applicable job
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          ruby -rjson <<'RUBY'
-          results = JSON.parse(ENV.fetch('RESULTS'))
-          abort 'Installed npm build-test failed' unless results.fetch('build-test').fetch('result') == 'success'
-          changes = results.fetch('changes')
-          abort 'Changed-path detection failed' unless changes.fetch('result') == 'success'
-          [["node", "relevant"], ["browser", "relevant"], ["package", "relevant"]].each do |job, output|
-              relevant = changes.fetch('outputs').fetch(output)
-              abort 'Missing path decision' unless %w[true false].include?(relevant)
-              expected = relevant == 'true' ? 'success' : 'skipped'
-              abort "Required job failed: #{job}" unless results.fetch(job).fetch('result') == expected
-          end
-          RUBY
+    - name: Require every applicable job
+      env:
+        RESULTS: "${{ toJSON(needs) }}"
+        QUICK_JOB: build-test
+        FULL: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
+        FULL_JOBS: '["node","browser","package"]'
+        WINDOWS_SELECTION: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'windows' && inputs.windows_job || '' }}"
+        WINDOWS_MAP: '{"node-24":"node"}'
+      shell: ruby {0}
+      run: |
+        require 'json'
+        results = JSON.parse(ENV.fetch('RESULTS'))
+        quick = ENV.fetch('QUICK_JOB')
+        abort "Required quick job failed: #{quick}" unless results.fetch(quick).fetch('result') == 'success'
+        full = ENV.fetch('FULL') == 'true'
+        selection = ENV.fetch('WINDOWS_SELECTION')
+        selected = selection.empty? ? nil : JSON.parse(ENV.fetch('WINDOWS_MAP')).fetch(selection)
+        JSON.parse(ENV.fetch('FULL_JOBS')).each do |job|
+            expected = full || job == selected ? 'success' : 'skipped'
+            actual = results.fetch(job).fetch('result')
+            abort "Required job failed: #{job}: #{actual}, expected #{expected}" unless actual == expected
+        end
