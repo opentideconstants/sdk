@@ -258,10 +258,19 @@ def test_c_self_test_skips_the_mutations_of_a_ported_name():
 
 
 def test_swift_fractional_registration_keeps_other_runner_filters():
-    case = {"id": "predict-heights/fractional-instants@json", "runners": ["python", "ruby", "typescript"]}
-    assert not driver.runner_skips(case, "swift", "swift")
-    assert driver.runner_skips(case, "c", "c")
-    assert driver.runner_skips(dict(case, id="unrelated"), "swift", "swift")
+    cases = json.loads((CONF / "cases" / "predict-heights.json").read_text(encoding="utf-8"))["cases"]
+    case = next(c for c in driver.expand(cases) if c["id"] == "predict-heights/fractional-instants@json")
+    assert set(case["runners"]) == {
+        "python", "python-no-tz", "ruby", "ruby-no-tz", "typescript", "typescript-browser",
+        "swift", "kotlin", "kotlin-android",
+    }
+    for profile in ("swift", "kotlin", "kotlin-android"):
+        assert not driver.runner_skips(case, profile, profile), profile
+    for profile in ("c", "c-fetch", "c-no-localtime", "c-no-predict"):
+        assert driver.runner_skips(case, profile, profile), profile
+    unregistered = {"id": case["id"], "runners": ["python", "ruby", "typescript"]}
+    assert driver.runner_skips(unregistered, "swift", "swift")
+    assert driver.runner_skips(dict(unregistered, id="unrelated"), "swift", "swift")
 
 
 # --- the case-level runners filter (expected behavior: Python-only and not-C cases)
