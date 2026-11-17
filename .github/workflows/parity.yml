@@ -1,16 +1,462 @@
-name: Parity
-
-on:
+# Manual FULL only. Dispatch requires an external cost estimate and approval.
+# Registration on the default branch is separate; --ref selects candidate definitions.
+# PR admission remains HELD: this workflow has no automatic triggers.
+# Linux-only PR requirements are computed but are not activated by this wiring.
+# Budgets: Linux 20 minutes, macOS 30 minutes. No schedule or publishing.
+name: SDK parity
+'on':
   workflow_dispatch:
-
+    inputs:
+      mode:
+        description: Explicit FULL qualification (cost estimate and approval required)
+        type: choice
+        options: [full]
+        required: true
+      current_data_run_id:
+        description: Immutable authenticated private current-data input run (held)
+        type: string
+        required: true
+      current_data_artifact_id:
+        description: 'Existing private bundle: current-data/existing and current-data/noaa-events'
+        type: string
+        required: true
 permissions:
   contents: read
-
+  actions: read
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: "${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name
+    || github.repository }}-${{ github.head_ref || github.ref_name }}"
+  cancel-in-progress: "${{ github.ref != 'refs/heads/main' }}"
+env:
+  OTC_REQUIREMENT: full
+  OTC_EVENT: "${{ github.event_name }}"
 jobs:
-  registration-stub:
-    runs-on: ubuntu-latest
+  linux:
+    name: Linux parity (manual FULL)
+    if: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - name: Require the candidate workflow ref
-        run: |
-          echo '::error::Registration stub only. Select the candidate ref containing the substantive workflow.'
-          exit 1
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: "${{ github.event.pull_request.head.sha || github.sha }}"
+        persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.12'
+    - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+      with:
+        ruby-version: '3.3'
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: js/package-lock.json
+    - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+    - name: Build native runners and Chromium before use
+      run: |
+        sudo apt-get update -qq && sudo apt-get install -y -qq libcurl4-openssl-dev
+        python -m pip install ./python
+        npm ci --prefix js
+        npm run build --prefix js
+        (cd js && npx playwright install --with-deps chromium)
+        gem install tzinfo --no-document
+        cmake -S c -B c/build -DCMAKE_BUILD_TYPE=Debug -DOTC_WITH_FETCH=OFF -DOTC_BUILD_RUNNER=ON
+        cmake --build c/build --parallel 1
+        cmake -S c -B c/build-fetch -DCMAKE_BUILD_TYPE=Debug -DOTC_WITH_FETCH=ON -DOTC_BUILD_RUNNER=ON
+        cmake --build c/build-fetch --parallel 1
+    - name: Build reduced C and isolated no-zone profiles
+      run: |
+        cmake -S c -B c/build-no-localtime -DCMAKE_BUILD_TYPE=Debug -DOTC_WITH_LOCALTIME=OFF -DOTC_BUILD_RUNNER=ON
+        cmake --build c/build-no-localtime --parallel 1
+        cmake -S c -B c/build-no-predict -DCMAKE_BUILD_TYPE=Debug -DOTC_WITH_PREDICT=OFF -DOTC_WITH_LOCALTIME=OFF -DOTC_BUILD_RUNNER=ON
+        cmake --build c/build-no-predict --parallel 1
+        python -m venv python-no-tz
+        python-no-tz/bin/pip install --no-deps ./python
+        mkdir -p gems-no-tz
+    - name: Shared source and API gates
+      run: |
+        ruby conformance/tools/check_language_subsets.rb
+        ruby conformance/tools/gen_native_names.rb --check
+        ruby tools/check_versions.rb
+        python conformance/tools/build_cases.py --check
+        uv run conformance/tools/build_fixtures.py --check
+        python conformance/tools/check_supported_formats.py
+        python conformance/driver.py --check-cases
+        python conformance/runners/python/check_api.py
+        ruby conformance/runners/ruby/check_api.rb
+        npm run check:api --prefix js
+        python c/tools/check_manifest.py
+    - name: Complete runs.json profiles, vectors and same-source recordings
+      run: |
+        require 'json'
+        require 'fileutils'
+        require 'shellwords'
+        require File.expand_path('conformance/tools/check_coverage', Dir.pwd)
+        runs = JSON.parse(File.read('conformance/runs.json')).fetch('runs')
+        job = "parity.yml/#{ENV.fetch('GITHUB_JOB')}"
+        selected = RequirementSelection.select(runs, requirement: ENV.fetch('OTC_REQUIREMENT'), event: ENV.fetch('OTC_EVENT'))
+        rows = selected.select { |row| row.fetch('job') == job }
+        key = RequirementSelection.event_key(requirement: ENV.fetch('OTC_REQUIREMENT'), event: ENV.fetch('OTC_EVENT'))
+        comparison = selected.find { |row| row['kind'] == 'prediction-comparison' }
+        recording_sources = comparison.fetch('members').values.select { |member| !member.key?('events') || member.fetch('events').include?(key) }.map { |member| member.fetch('source_run') }
+        abort 'no prescribed parity rows' if rows.empty?
+        commands = {
+            'python' => 'python conformance/runners/python/runner.py',
+            'python-no-tz' => 'python-no-tz/bin/python conformance/runners/python/runner.py --installed',
+            'ruby' => 'ruby conformance/runners/ruby/runner.rb',
+            'ruby-no-tz' => 'ruby conformance/runners/ruby/runner.rb',
+            'typescript' => 'node conformance/runners/node/runner.mjs',
+            'typescript-browser' => 'node conformance/runners/node/browser-runner.mjs',
+            'c' => 'c/build/otc_runner', 'c-fetch' => 'c/build-fetch/otc_runner',
+            'c-no-localtime' => 'c/build-no-localtime/otc_runner',
+            'c-no-predict' => 'c/build-no-predict/otc_runner',
+            'swift' => ENV['OTC_SWIFT_RUNNER']
+        }
+        FileUtils.mkdir_p(%w[artifacts/recordings artifacts/profiles artifacts/vectors])
+        rows.each do |row|
+            profile = row.fetch('profile')
+            args = ['python', 'conformance/driver.py']
+            if profile == 'cross'
+                row.fetch('members').each_key do |name|
+                    args.concat(['--cross', "#{name}=#{commands.fetch(name)}"])
+                end
+            else
+                command = commands.fetch(profile)
+                abort "runner unavailable: #{profile}" if command.nil? || !File.executable?(Shellwords.split(command).first) && !system('which', Shellwords.split(command).first, out: File::NULL)
+                args.concat(['--runner', command, '--profile', profile])
+            end
+            metadata = ['--run-id', row.fetch('id'), '--event', ENV.fetch('OTC_EVENT'), '--job', job,
+                '--runtime-instance', row.fetch('runtime_instance'), '--build-variant', row.fetch('build_variant')]
+            environment = case profile
+            when 'python-no-tz' then {'PYTHONTZPATH' => ''}
+            when 'ruby-no-tz' then {'GEM_HOME' => File.expand_path('gems-no-tz'), 'GEM_PATH' => File.expand_path('gems-no-tz')}
+            else {}
+            end
+            system(environment, *args, *metadata, '--all-steps', '--no-expected-failures', '--report', "artifacts/profiles/#{row.fetch('id')}.json", exception: true)
+            if recording_sources.include?(row.fetch('id'))
+                system(environment, 'python', 'conformance/driver.py', '--record', profile, '--runner', commands.fetch(profile),
+                    '--calls', 'conformance/cross/predict.json', *metadata, '--out', "artifacts/recordings/#{profile}.json", exception: true)
+            end
+            if %w[python ruby typescript c-fetch swift].include?(profile)
+                system('python', 'conformance/tools/run_vectors.py', '--runner', commands.fetch(profile), '--no-expected-failures', '--report', "artifacts/vectors/#{profile}.json", exception: true)
+            end
+        end
+      shell: ruby {0}
+    - name: Fetch existing authenticated private current-data bundle
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        artifact-ids: "${{ inputs.current_data_artifact_id }}"
+        run-id: "${{ inputs.current_data_run_id }}"
+        github-token: "${{ github.token }}"
+        path: current-data
+        merge-multiple: true
+    - name: Selected current-data native consumers
+      run: |
+        require 'json'
+        require 'fileutils'
+        require 'digest'
+        FileUtils.mkdir_p('artifacts/current-data')
+        sdks = ENV.fetch('GITHUB_JOB') == 'linux' ? %w[python ruby typescript] : %w[swift]
+        %w[existing noaa-events].each do |group|
+            path = "current-data/#{group}/cohort.json"
+            abort "missing authenticated current-data inputs: #{group}" unless File.file?(path)
+            argv = ['ruby', 'conformance/current-data/run.rb', '--cohort', path]
+            sdks.each { |sdk| argv.concat(['--sdk', sdk]) }
+            system(*argv, '--report', "artifacts/current-data/#{group}-#{ENV.fetch('GITHUB_JOB')}.json", exception: true)
+        end
+      shell: ruby {0}
+    - name: Retain actual reports even on failure
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: parity-linux
+        path: artifacts/
+        if-no-files-found: error
+  macos:
+    name: Swift 6.4.0 and all-five ordered cross-cache (manual FULL)
+    if: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: "${{ github.event.pull_request.head.sha || github.sha }}"
+        persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.12'
+    - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+      with:
+        ruby-version: '3.3'
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: js/package-lock.json
+    - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+    - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: |-
+          swift/.build
+          conformance/runners/otc-swift/.build
+        key: "${{ runner.os }}-swift-6.4.0-${{ hashFiles('swift/**', 'conformance/runners/otc-swift/**')
+          }}"
+    - name: Select the exact Swift.org toolchain
+      run: |
+        curl --fail --location https://download.swift.org/swiftly/darwin/swiftly.pkg -o "$RUNNER_TEMP/swiftly.pkg"
+        installer -pkg "$RUNNER_TEMP/swiftly.pkg" -target CurrentUserHomeDirectory
+        "$HOME/.swiftly/bin/swiftly" init --skip-install --no-modify-profile --quiet-shell-followup --assume-yes
+        "$HOME/.swiftly/bin/swiftly" install --use --assume-yes 6.4.0
+        "$HOME/.swiftly/bin/swiftly" use --global-default --assume-yes 6.4.0
+        ruby -e 'File.open(ENV.fetch("GITHUB_PATH"), "a") { |file| file.puts(File.join(ENV.fetch("HOME"), ".swiftly", "bin")) }'
+    - name: Record and require the selected native compiler
+      run: |
+        sw_vers
+        xcodebuild -version
+        command -v swift
+        ruby -ropen3 -e 'output, status = Open3.capture2e("swift", "--version"); puts output; abort "Swift 6.4.0 is required" unless status.success? && output.match?(/Swift version 6\.4(?:\.0)?(?:\s|\()/)'
+        ruby -ropen3 <<'RUBY'
+        output, status = Open3.capture2e("swift", "--version", chdir: ENV.fetch("RUNNER_TEMP"))
+        puts output
+        abort "Swift 6.4.0 is required from RUNNER_TEMP" unless status.success? && output.match?(/Swift version 6\.4(?:\.0)?(?:\s|\()/)
+        RUBY
+        "$HOME/.swiftly/bin/swiftly" use
+    - name: Build non-Swift native peers on the same filesystem
+      run: |
+        python -m pip install ./python
+        gem install tzinfo --no-document
+        npm ci --prefix js
+        npm run build --prefix js
+        cmake -S c -B c/build -DCMAKE_BUILD_TYPE=Debug -DOTC_WITH_FETCH=OFF -DOTC_BUILD_RUNNER=ON
+        cmake --build c/build --parallel 1
+        cmake -S c -B c/build-fetch -DCMAKE_BUILD_TYPE=Debug -DOTC_WITH_FETCH=ON -DOTC_BUILD_RUNNER=ON
+        cmake --build c/build-fetch --parallel 1
+    - name: Build the native Swift SDK and runner
+      run: |
+        swift build --configuration release --package-path swift -Xswiftc -warnings-as-errors
+        swift build --configuration release --package-path conformance/runners/otc-swift -Xswiftc -warnings-as-errors
+        ruby -ropen3 -rshellwords <<'RUBY'
+        bin_path, status = Open3.capture2("swift", "build", "--configuration", "release", "--package-path", "conformance/runners/otc-swift", "--show-bin-path")
+        abort "Swift Runner bin-path lookup failed" unless status.success?
+        runner = File.expand_path(File.join(bin_path.strip, "Runner"))
+        abort "built Swift Runner is not executable: #{runner}" unless File.file?(runner) && File.executable?(runner)
+        File.open(ENV.fetch("GITHUB_ENV"), "a") do |file|
+            file.puts("OTC_SWIFT_RUNNER=#{Shellwords.escape(runner)}")
+        end
+        RUBY
+    - name: Swift native API from the matching toolchain
+      run: |
+        # shellcheck disable=SC2016
+        resource=$(swift -print-target-info | ruby -rjson -e 'print JSON.parse($stdin.read).fetch("paths").fetch("runtimeResourcePath")')
+        export OTC_SWIFT_SYMBOLGRAPH_EXTRACT="$resource/../../bin/swift-symbolgraph-extract"
+        test -x "$OTC_SWIFT_SYMBOLGRAPH_EXTRACT"
+        swift run --configuration release --skip-build --package-path conformance/runners/otc-swift CheckAPI
+    - name: Complete Swift and all 23 ordered cross-cache definitions
+      run: |
+        require 'json'
+        require 'fileutils'
+        require 'shellwords'
+        require File.expand_path('conformance/tools/check_coverage', Dir.pwd)
+        runs = JSON.parse(File.read('conformance/runs.json')).fetch('runs')
+        job = "parity.yml/#{ENV.fetch('GITHUB_JOB')}"
+        selected = RequirementSelection.select(runs, requirement: ENV.fetch('OTC_REQUIREMENT'), event: ENV.fetch('OTC_EVENT'))
+        rows = selected.select { |row| row.fetch('job') == job }
+        key = RequirementSelection.event_key(requirement: ENV.fetch('OTC_REQUIREMENT'), event: ENV.fetch('OTC_EVENT'))
+        comparison = selected.find { |row| row['kind'] == 'prediction-comparison' }
+        recording_sources = comparison.fetch('members').values.select { |member| !member.key?('events') || member.fetch('events').include?(key) }.map { |member| member.fetch('source_run') }
+        abort 'no prescribed parity rows' if rows.empty?
+        commands = {
+            'python' => 'python conformance/runners/python/runner.py',
+            'python-no-tz' => 'python-no-tz/bin/python conformance/runners/python/runner.py --installed',
+            'ruby' => 'ruby conformance/runners/ruby/runner.rb',
+            'ruby-no-tz' => 'ruby conformance/runners/ruby/runner.rb',
+            'typescript' => 'node conformance/runners/node/runner.mjs',
+            'typescript-browser' => 'node conformance/runners/node/browser-runner.mjs',
+            'c' => 'c/build/otc_runner', 'c-fetch' => 'c/build-fetch/otc_runner',
+            'c-no-localtime' => 'c/build-no-localtime/otc_runner',
+            'c-no-predict' => 'c/build-no-predict/otc_runner',
+            'swift' => ENV['OTC_SWIFT_RUNNER']
+        }
+        FileUtils.mkdir_p(%w[artifacts/recordings artifacts/profiles artifacts/vectors])
+        rows.each do |row|
+            profile = row.fetch('profile')
+            args = ['python', 'conformance/driver.py']
+            if profile == 'cross'
+                row.fetch('members').each_key do |name|
+                    args.concat(['--cross', "#{name}=#{commands.fetch(name)}"])
+                end
+            else
+                command = commands.fetch(profile)
+                abort "runner unavailable: #{profile}" if command.nil? || !File.executable?(Shellwords.split(command).first) && !system('which', Shellwords.split(command).first, out: File::NULL)
+                args.concat(['--runner', command, '--profile', profile])
+            end
+            metadata = ['--run-id', row.fetch('id'), '--event', ENV.fetch('OTC_EVENT'), '--job', job,
+                '--runtime-instance', row.fetch('runtime_instance'), '--build-variant', row.fetch('build_variant')]
+            environment = case profile
+            when 'python-no-tz' then {'PYTHONTZPATH' => ''}
+            when 'ruby-no-tz' then {'GEM_HOME' => File.expand_path('gems-no-tz'), 'GEM_PATH' => File.expand_path('gems-no-tz')}
+            else {}
+            end
+            system(environment, *args, *metadata, '--all-steps', '--no-expected-failures', '--report', "artifacts/profiles/#{row.fetch('id')}.json", exception: true)
+            if recording_sources.include?(row.fetch('id'))
+                system(environment, 'python', 'conformance/driver.py', '--record', profile, '--runner', commands.fetch(profile),
+                    '--calls', 'conformance/cross/predict.json', *metadata, '--out', "artifacts/recordings/#{profile}.json", exception: true)
+            end
+            if %w[python ruby typescript c-fetch swift].include?(profile)
+                system('python', 'conformance/tools/run_vectors.py', '--runner', commands.fetch(profile), '--no-expected-failures', '--report', "artifacts/vectors/#{profile}.json", exception: true)
+            end
+        end
+      shell: ruby {0}
+    - name: Managed I/O assertions in complete Swift report
+      run: |
+        ruby -rjson <<'RUBY_IO'
+        report = JSON.parse(File.read('artifacts/profiles/parity-macos-macos-swift-default.json'))
+        required = %w[net/offline-cached update/swap net/proxy-option load/files-file-sha256-complete cache/files-from-verified cache/verified-rows-pinned-eager-rows cache/verified-rows-update-rows update/auto update/last-error-cleared-auto net/500-use-cache net/listed-file-404-sent-once download/then-open download/latest-network-error-use-cache]
+        required.each do |id|
+            rows = report.fetch('cases').select { |row| row.fetch('id').split('@', 2).first == id }
+            abort "managed-I/O case absent or not PASS: #{id}" unless !rows.empty? && rows.all? { |row| row.fetch('status') == 'PASS' }
+        end
+        abort 'filtered Swift report' if report.fetch('metadata').fetch('driver_args').any? { |arg| arg.match?(/\A--(?:only|cases)(?:=|$)/) }
+        puts 'all thirteen managed-I/O cases PASS inside complete Swift profile'
+        RUBY_IO
+    - name: Fetch existing authenticated private current-data bundle
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        artifact-ids: "${{ inputs.current_data_artifact_id }}"
+        run-id: "${{ inputs.current_data_run_id }}"
+        github-token: "${{ github.token }}"
+        path: current-data
+        merge-multiple: true
+    - name: Selected Swift current-data consumer
+      run: |
+        require 'json'
+        require 'fileutils'
+        require 'digest'
+        FileUtils.mkdir_p('artifacts/current-data')
+        sdks = ENV.fetch('GITHUB_JOB') == 'linux' ? %w[python ruby typescript] : %w[swift]
+        %w[existing noaa-events].each do |group|
+            path = "current-data/#{group}/cohort.json"
+            abort "missing authenticated current-data inputs: #{group}" unless File.file?(path)
+            argv = ['ruby', 'conformance/current-data/run.rb', '--cohort', path]
+            sdks.each { |sdk| argv.concat(['--sdk', sdk]) }
+            system(*argv, '--report', "artifacts/current-data/#{group}-#{ENV.fetch('GITHUB_JOB')}.json", exception: true)
+        end
+      shell: ruby {0}
+    - name: Retain actual reports even on failure
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: parity-macos
+        path: artifacts/
+        if-no-files-found: error
+  compare:
+    name: Same-commit comparison and complete parity accounting (manual FULL)
+    if: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
+    needs:
+    - linux
+    - macos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: "${{ github.event.pull_request.head.sha || github.sha }}"
+        persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.12'
+    - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+      with:
+        ruby-version: '3.3'
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        pattern: parity-*
+        path: artifacts
+        merge-multiple: true
+    - name: Require FULL native and Chromium recordings with original identities
+      run: |
+        require 'json'
+        require 'fileutils'
+        require 'open3'
+        require File.expand_path('conformance/tools/check_coverage', Dir.pwd)
+        FileUtils.mkdir_p('artifacts/comparison')
+        source_commit, source_error, source_status = Open3.capture3('git', 'rev-parse', 'HEAD')
+        abort "cannot bind current-data comparison source: #{source_error}" unless source_status.success?
+        source_commit = source_commit.strip
+        system('ruby', 'conformance/tools/compare_predictions.rb', '--runs', 'conformance/runs.json', '--recordings', 'artifacts',
+            '--requirement', ENV.fetch('OTC_REQUIREMENT'), '--event', ENV.fetch('OTC_EVENT'), '--report', 'artifacts/comparison/prediction-report.json', exception: true)
+        # This local aggregate owns parity rows only. Other platform jobs remain separate required consumers.
+        runs = JSON.parse(File.read('conformance/runs.json'))
+        runs['runs'].select! { |row| row.fetch('job').start_with?('parity.yml/') }
+        File.write('artifacts/parity-runs.json', JSON.pretty_generate(runs) + "\n")
+        # Only prescribed evidence enters Coverage; diagnostics remain in artifacts/.
+        selected = RequirementSelection.select(runs.fetch('runs'), requirement: ENV.fetch('OTC_REQUIREMENT'), event: ENV.fetch('OTC_EVENT'))
+        expected_profiles = selected.reject { |row| row['kind'] == 'prediction-comparison' }.map { |row| "artifacts/profiles/#{row.fetch('id')}.json" }
+        abort 'unprescribed parity profile evidence' unless (Dir.glob('artifacts/profiles/**/*.json') - expected_profiles).empty?
+        selected.each do |row|
+            path = row['kind'] == 'prediction-comparison' ? 'artifacts/comparison/prediction-report.json' : "artifacts/profiles/#{row.fetch('id')}.json"
+            abort "missing authoritative parity report: #{path}" unless File.file?(path)
+            FileUtils.mkdir_p('parity-evidence/reports')
+            FileUtils.cp(path, "parity-evidence/reports/#{row.fetch('id')}.json")
+        end
+        comparison = selected.find { |row| row['kind'] == 'prediction-comparison' }
+        key = RequirementSelection.event_key(requirement: ENV.fetch('OTC_REQUIREMENT'), event: ENV.fetch('OTC_EVENT'))
+        comparison.fetch('members').each do |name, member|
+            next if member.key?('events') && !member.fetch('events').include?(key)
+            path = "artifacts/recordings/#{name}.json"
+            abort "missing authoritative recording: #{path}" unless File.file?(path)
+            FileUtils.mkdir_p('parity-evidence/recordings')
+            FileUtils.cp(path, "parity-evidence/recordings/#{name}.json")
+        end
+        system('ruby', 'conformance/tools/check_coverage.rb', '--runs', 'artifacts/parity-runs.json', '--reports', 'parity-evidence',
+            '--requirement', ENV.fetch('OTC_REQUIREMENT'), '--event', ENV.fetch('OTC_EVENT'), exception: true)
+        groups = %w[existing noaa-events]
+        # Required work in the established fixed cohorts, per SDK (not just equal leg counts).
+        fixed_requests = {'existing' => 25, 'noaa-events' => 33}
+        expected = {'linux' => %w[python ruby typescript], 'macos' => %w[swift]}
+        groups.each do |group|
+            reports = expected.map do |leg, sdks|
+                report = JSON.parse(File.read("artifacts/current-data/#{group}-#{leg}.json"))
+                abort "incomplete current-data leg: #{group}/#{leg}" unless report.fetch('status') == 'PASS' && report.fetch('sdks') == sdks && report.fetch('sdk_count') == sdks.length && report.fetch('skips').zero? && report.fetch('source_commit') == source_commit
+                abort "incomplete fixed current-data workload: #{group}/#{leg}" unless report.fetch('requests_per_sdk') == fixed_requests.fetch(group)
+                report
+            end
+            %w[cohort_sha256 input_sha256 requests_per_sdk].each do |field|
+                abort "current-data inputs differ: #{group}/#{field}" unless reports.map { |report| report.fetch(field) }.uniq.length == 1
+            end
+        end
+        puts 'parity profiles, pair comparison and four current-data SDKs: PASS'
+      shell: ruby {0}
+    - name: Retain actual reports even on failure
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: parity-comparison
+        path: artifacts/comparison/
+        if-no-files-found: error
+  ci:
+    name: Parity CI
+    if: always()
+    needs:
+    - linux
+    - macos
+    - compare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+    - name: Require success from every parity leg; held/skipped is not success
+      env:
+        RESULTS: "${{ toJSON(needs) }}"
+      shell: ruby {0}
+      run: |
+        require 'json'
+        results = JSON.parse(ENV.fetch('RESULTS'))
+        %w[linux macos compare].each do |job|
+            result = results.fetch(job).fetch('result')
+            abort "Parity admission HELD or required leg failed: #{job}=#{result}" unless result == 'success'
+        end
+        puts 'all parity legs succeeded'
