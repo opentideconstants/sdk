@@ -4581,11 +4581,62 @@ def units_browser_cases(units):
     return out
 
 
+def platform_default_cases():
+    """Shared B02 vectors consumed by the native-name gate; no runtime credit."""
+    api = json.loads((ROOT / "api.json").read_text(encoding="utf-8"))
+    shape = json.loads((ROOT / "canonical" / "native-shape.json").read_text(encoding="utf-8"))
+    opened = api["objects"]["Client"]["members"][0]
+    cache = opened["args"][2]
+    rule = cache["platform_defaults"]
+    api_ref = "api.json#/objects/Client/members/0/args/2"
+    row_id = "cache-dir-platform-defaults-v1"
+    if (opened["name"] != "open" or cache["name"] != "cache_dir"
+            or rule["id"] != row_id
+            or rule["android"]["predicate"] != {"property": "java.vm.name", "equals": "Dalvik"}
+            or rule["android"]["default"] != "${java.io.tmpdir}/opentideconstants/v1"
+            or rule["precedence"] != ["explicit cache_dir", "OPENTIDECONSTANTS_CACHE_DIR", "platform cache directory"]
+            or rule["desktop_jvm"]["default"] != "common desktop platform cache directory"):
+        raise SystemExit("platform-defaults: approved shared cache_dir rule changed")
+    concept = shape["concepts"][0]
+    link = concept["platform_default_contract"]
+    if (concept["name"] != "platform_defaults"
+            or concept["shape"] != {"type_ref": "EffectiveOptions", "nullable": False}
+            or link["api_ref"] != api_ref or link["row_id"] != row_id):
+        raise SystemExit("platform-defaults: B02 does not cite the shared cache_dir row")
+    specifications = [
+        ("hotspot", ["kotlin"], "OpenJDK 64-Bit Server VM", "/contract/temporary", None, {}),
+        ("art", ["kotlin-android"], "Dalvik", "/contract/app-cache", None, {}),
+        ("explicit-precedence", ["kotlin", "kotlin-android"], "Dalvik", "/contract/app-cache",
+         "/contract/explicit-cache", {"OPENTIDECONSTANTS_CACHE_DIR": "/contract/environment-cache"}),
+        ("environment-precedence", ["kotlin", "kotlin-android"], "Dalvik", "/contract/app-cache",
+         None, {"OPENTIDECONSTANTS_CACHE_DIR": "/contract/environment-cache"}),
+    ]
+    cases = []
+    for suffix, runtimes, vm, temporary, explicit, environment in specifications:
+        properties = {"java.vm.name": vm, "java.io.tmpdir": temporary}
+        android = properties[rule["android"]["predicate"]["property"]] == rule["android"]["predicate"]["equals"]
+        platform = rule["android"]["default"].replace("${java.io.tmpdir}", temporary) if android else "/contract/desktop-cache"
+        selected = explicit if explicit is not None else environment.get("OPENTIDECONSTANTS_CACHE_DIR", platform)
+        cases.append({"id": f"platform-defaults/{suffix}", "intended_runtimes": runtimes,
+                      "input": {"properties": properties, "desktop_cache_dir": "/contract/desktop-cache",
+                                "explicit_cache_dir": explicit, "environment": environment},
+                      "expected": {"android": android, "cache_dir": selected}})
+    return {"suite_version": api["suite_version"], "group": "platform-defaults",
+            "description": "Generated shared B02 contract vectors; no JVM/ART runtime execution credit.",
+            "api_ref": api_ref, "native_shape_ref": "native-shape.json#/concepts/0/platform_default_contract",
+            "row_id": row_id, "cases": cases}
+
+
 def build(outdir: Path, crossdir: Path):
     predictions = prediction_cases()
     units = units_cases(predictions)
     R2, R1 = Rel("good", "20991231.2"), Rel("good", "20991231")
+    sys.path.insert(0, str(ROOT))
+    import driver
+    controls = [case for name, fn in GROUPS.items() if name.startswith(("predict-", "units-")) for case in fn(R2, R1)]
+    corpus = driver.prediction_calls(predictions + units + units_browser_cases(units) + controls)
     crossdir.mkdir(parents=True, exist_ok=True)
+    (crossdir / "predict.json").write_bytes((json.dumps(corpus, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     cross = group_cross(R2)
     seen = set()
     for c in cross:   # cross ids are unique too, and never the id of a plain case
@@ -4623,6 +4674,10 @@ def build(outdir: Path, crossdir: Path):
                "description": "Generated from authored prediction calls and independent reference expectations; do not edit.",
                "cases": cases}
         (outdir / f"{name}.json").write_bytes((json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+    canonicaldir = outdir.parent / "canonical"
+    canonicaldir.mkdir(parents=True, exist_ok=True)
+    (canonicaldir / "platform-default-cases.json").write_bytes(
+        (json.dumps(platform_default_cases(), indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     return len(seen) - len(cross)
 
 
@@ -4638,8 +4693,12 @@ def main():
         n = build(Path(tmp) / "cases", Path(tmp) / "cross")
         fresh = {f"cases/{p.name}": p.read_bytes() for p in (Path(tmp) / "cases").glob("*.json")}
         fresh.update({f"cross/{p.name}": p.read_bytes() for p in (Path(tmp) / "cross").glob("*.json")})
+        fresh["canonical/platform-default-cases.json"] = (Path(tmp) / "canonical" / "platform-default-cases.json").read_bytes()
         committed = {f"cases/{p.name}": p.read_bytes() for p in CASES.glob("*.json")}
         committed.update({f"cross/{p.name}": p.read_bytes() for p in CROSS.glob("*.json")})
+        platform_cases = ROOT / "canonical" / "platform-default-cases.json"
+        if platform_cases.is_file():
+            committed["canonical/platform-default-cases.json"] = platform_cases.read_bytes()
         bad = sorted(set(fresh) ^ set(committed)) + sorted(k for k in fresh if k in committed and fresh[k] != committed[k])
         if bad:
             print("FAIL: committed cases differ from a fresh build: " + ", ".join(bad))
