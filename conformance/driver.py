@@ -555,6 +555,8 @@ def load_cases(cases_dir: Path):
     cases = []
     for f in sorted(cases_dir.glob("*.json")):
         doc = json.loads(f.read_text(encoding="utf-8"))
+        if f.name == "predict.json" and "calls" in doc:
+            continue  # The call-only recording corpus is validated separately.
         for c in doc["cases"]:
             c = dict(c)
             c["_file"] = f.name
@@ -1320,7 +1322,7 @@ def act_assert_index(a):
 
 # --------------------------------------------------------------------------- run one case
 
-def run_case(case, runners, srv, proxy, keep_tmp, all_steps, stats):
+def run_case(case, runners, srv, proxy, keep_tmp, all_steps, stats, recording=None):
     """Run one case. runners: {role: (command, features)}; a case without roles has the one role "main"."""
     tmp = Path(tempfile.mkdtemp(prefix="otc-conf-"))
     ctx = {"fixtures": str(FIXTURES), "server": srv.url, "server_alias": f"http://{SERVER_ALIAS}:{srv.port}", "proxy": proxy.url, "tmp": str(tmp), "cache": str(tmp / "cache")}
@@ -1352,6 +1354,12 @@ def run_case(case, runners, srv, proxy, keep_tmp, all_steps, stats):
         return r
 
     def check(i, st, role, msg, reply, expect):
+        if recording is not None and i in recording[0]:
+            recording[1].append({"id": recording[0][i], "reply": reply})
+            problems = reply_problems(reply)
+            if problems:
+                failures.append({"step": i, "op": st["op"], "problems": problems})
+            return bool(problems)
         if expect is None:
             # an uncompared step still must not fail: a malformed or ok:false reply fails the case
             problems = reply_problems(reply) or (
@@ -1503,13 +1511,283 @@ def expand_cross(cases, hellos):
             raise ValueError(f"{c.get('id')}: a cross case needs roles")
         need = set(c.get("requires", []))  # the case's own requires applies to every role
         for names in itertools.permutations(hellos, len(roles)):
-            if any((set(c["roles"][r]) | need) - hellos[n][1] for r, n in zip(roles, names)):
-                continue
             v = copy.deepcopy(c)
             v["id"] = f"{c['id']}[{'>'.join(names)}]"
             v["_runners"] = {r: hellos[n] for r, n in zip(roles, names)}
+            missing = {r: sorted((set(c["roles"][r]) | need) - hellos[n][1]) for r, n in zip(roles, names)}
+            v["_missing_roles"] = {r: features for r, features in missing.items() if features}
+            v["_role_names"] = dict(zip(roles, names))
             out.append(v)
     return out
+
+
+def coverage_fingerprint():
+    """Bind reports to the actual expansion, case definitions and frozen skip policy."""
+    digest = hashlib.sha256()
+    paths = [HERE / "driver.py", HERE / "api.json", HERE / "subsets-allowlist.json"]
+    paths += sorted(CASES_DIR.glob("*.json")) + sorted(CROSS_DIR.glob("*.json"))
+    for path in paths:
+        digest.update(str(path.relative_to(HERE)).encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def coverage_features(spec):
+    profile = spec["profile"]
+    if profile not in PROFILES or profile in {"none", "kotlin", "kotlin-android"}:
+        raise ValueError(f"coverage profile is not an implemented five-library profile: {profile}")
+    extra = spec.get("extra_features", [])
+    if extra and not (profile == "c-no-localtime" and sorted(extra) == ["fetch", "https_proxy"]):
+        raise ValueError("only the Windows fetch build adds features to c-no-localtime")
+    return set(PROFILES[profile]) | set(extra)
+
+
+def profile_runner(profile, features):
+    """Physical SDK identity; reduced builds retain their SDK's hello name."""
+    if profile == "ruby-no-tz":
+        return "ruby"
+    if profile.startswith("c-no-"):
+        return "c-fetch" if "fetch" in features else "c"
+    return profile
+
+
+def coverage_universe(spec):
+    """Read-only machine interface. Use the execution driver's expansion and Windows rule."""
+    if spec.get("kind") == "prediction-comparison":
+        return comparison_universe(spec)
+    family = spec["os_family"]
+    if family not in {"linux", "macos", "windows"}:
+        raise ValueError(f"unknown OS family: {family}")
+    entries = json.loads((HERE / "subsets-allowlist.json").read_text())["entries"]
+    allowances = {surface: entry for entry in entries for surface in entry["surfaces"]}
+
+    def classify(surface, value, categories):
+        entry = allowances.get(surface)
+        if not entry or entry["value"] != value or entry["category"] not in categories:
+            raise ValueError(f"unallowlisted coverage exclusion: {surface}")
+        return {"surface": surface, "category": entry["category"], "reason": entry["reason"]}
+
+    cross = spec["profile"] == "cross"
+    members = spec.get("members", {})
+    runner = spec.get("runner", profile_runner(spec["profile"], [] if cross else coverage_features(spec)))
+    if cross:
+        if len(members) < 2:
+            raise ValueError("a coverage cross run needs at least two members")
+        features = {name: coverage_features(member) for name, member in members.items()}
+        cases = expand_cross(load_cases(CROSS_DIR), {name: (None, feats) for name, feats in features.items()})
+    else:
+        features = coverage_features(spec)
+        cases = expand(load_cases(CASES_DIR))
+    rows = []
+    for case in cases:
+        row = {"id": case["id"], "skip": None, "allowance": []}
+        reason = windows_skip(case, "nt" if family == "windows" else "posix")
+        if reason:
+            # The frozen inventory owns the classification; windows_skip owns the actual cases/reason.
+            entry = allowances.get("driver/windows_skip")
+            if not entry or entry["category"] != "platform-windows":
+                raise ValueError("Windows skip rule is not classified platform-windows")
+            row["skip"] = {"windows": reason}
+            row["allowance"] = [{"surface": "driver/windows_skip", "category": entry["category"], "reason": entry["reason"]}]
+        elif cross and case["_missing_roles"]:
+            row["skip"] = {"missing_roles": case["_missing_roles"]}
+            for role, missing in case["_missing_roles"].items():
+                member = members[case["_role_names"][role]]
+                for feature in missing:
+                    row["allowance"].append(classify(f"driver/profile/{member['profile']}/missing/{feature}", feature,
+                                                      {"platform", "c-scope", "build-variant"}))
+        elif not cross:
+            missing = [feature for feature in case.get("requires", []) if feature not in features]
+            if missing:
+                row["skip"] = {"missing_features": missing}
+                row["allowance"] = [classify(f"driver/profile/{spec['profile']}/missing/{feature}", feature,
+                                              {"platform", "c-scope", "build-variant"}) for feature in missing]
+            else:
+                if runner_skips(case, runner, spec["profile"]):
+                    row["skip"] = {"runners": case["runners"]}
+                    surface = f"conformance/cases/{case['_file']}#{case['id'].split('@', 1)[0]}/runners"
+                    row["allowance"] = [classify(surface, sorted(case["runners"]), {"platform", "c-scope", "build-variant"})]
+        rows.append(row)
+    return {"schema_version": 1, "source_fingerprint": coverage_fingerprint(),
+            "features": None if cross else sorted(features), "runner": runner, "cases": rows}
+
+
+def coverage_metadata(args, profile, hellos):
+    source_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip()
+    return {"schema_version": 1, "source_commit": source_commit, "source_fingerprint": coverage_fingerprint(),
+            "event": args.event, "os_family": "windows" if os.name == "nt" else ("macos" if sys.platform == "darwin" else "linux"),
+            "run_id": args.run_id, "job": args.job, "profile": profile, "build_variant": args.build_variant or profile,
+            "runtime_instance": args.runtime_instance, "driver_args": sys.argv[1:],
+            "member_profiles": {name: hello[3] for name, hello in hellos.items()} if profile == "cross" else {}}
+
+
+def prediction_calls(cases):
+    """Call-only corpus; IDs name the existing expanded case and its exact step."""
+    calls = []
+    for case in expand(cases):
+        setup = []
+        for index, step in enumerate(case["steps"]):
+            raw = {key: copy.deepcopy(value) for key, value in step.items()
+                   if key not in {"expect", "expect_if_missing"}}
+            if "op" in step and step["op"] not in {"open", "close"}:
+                calls.append({"id": f"{case['id']}#{index}", "case_id": case["id"], "step": index,
+                              "requires": case.get("requires", []), "setup": copy.deepcopy(setup),
+                              "call": raw, "env": case.get("env", {}),
+                              **({"runners": case["runners"]} if "runners" in case else {})})
+            setup.append(raw)
+    # Vector inputs are immutable. Their reference expectations never enter the corpus.
+    vectors = json.loads((HERE / "vectors/1.0/vectors.json").read_text())["vectors"]
+    for vector in vectors:
+        calls.append({"id": f"vectors/{vector['id']}", "case_id": f"vectors/{vector['id']}", "step": 1,
+                      "requires": ["predict"], "env": {}, "setup": [
+                          {"op": "open", "args": {"file": "${vectors}", "mode": "eager"}}],
+                      "call": {"op": vector["op"], "args": vector["args"]}})
+    return {"schema_version": 1, "calls": calls}
+
+
+def prediction_universe(spec):
+    """Combine the canonical call IDs with the authoritative skip classifier."""
+    cases = [case for case in load_cases(CASES_DIR) if case["_file"].startswith(("predict-", "units-"))]
+    document = prediction_calls(cases)
+    classifications = {row["id"]: row for row in coverage_universe(spec)["cases"]}
+    for row in document["calls"]:
+        row["classification"] = classifications.get(row["case_id"], {"skip": None, "allowance": []})
+    return {**document, "source_fingerprint": coverage_fingerprint()}
+
+
+def comparison_universe(spec):
+    """Calls times unordered members, selected solely by the required row's event policy."""
+    configuration = json.loads(Path(spec.get("runs_path", HERE / "runs.json")).read_text())
+    runs = configuration["runs"]
+    by_id = {row["id"]: row for row in runs}
+    if len(by_id) != len(runs):
+        raise ValueError("duplicate run identity")
+    run = by_id[spec["id"]]
+    if run.get("kind") != "prediction-comparison" or run["profile"] != "comparison":
+        raise ValueError("not a prediction-comparison row")
+    if spec["event"] not in run["events"]:
+        raise ValueError("comparison is not required for this event")
+    members = {}
+    calls = None
+    for name, member in sorted(run["members"].items()):
+        if spec["event"] not in member.get("events", run["events"]):
+            continue
+        producer = by_id[member["source_run"]]
+        if producer["profile"] != name or producer.get("kind") == "prediction-comparison":
+            raise ValueError(f"{name}: conflicting producer profile")
+        universe = prediction_universe(producer)
+        actual_calls = [{key: value for key, value in row.items() if key != "classification"}
+                        for row in universe["calls"]]
+        if calls is not None and actual_calls != calls:
+            raise ValueError("producer call universes differ")
+        calls = actual_calls
+        members[name] = {"source_run": producer["id"], "producer": producer,
+                         "classifications": {row["id"]: row["classification"] for row in universe["calls"]}}
+    if len(members) < 2 or calls is None:
+        raise ValueError("comparison requires at least two members")
+    import itertools
+    pairs = []
+    for left, right in itertools.combinations(members, 2):
+        for call in calls:
+            skipped = {name: members[name]["classifications"][call["id"]]
+                       for name in (left, right) if members[name]["classifications"][call["id"]]["skip"]}
+            pairs.append({"id": f"{call['id']}[{left}~{right}]", "skip": {"skipped_members": skipped} if skipped else None})
+    return {"schema_version": 1, "source_fingerprint": coverage_fingerprint(),
+            "members": members, "calls": calls, "cases": pairs}
+
+
+def load_prediction_calls(path):
+    document = json.loads(Path(path).read_text())
+    if document.get("schema_version") != 1 or not isinstance(document.get("calls"), list) or not document["calls"]:
+        raise ValueError("expected nonempty schema_version 1 call corpus")
+    ids = []
+    for row in document["calls"]:
+        if (not isinstance(row.get("id"), str) or not row["id"] or not isinstance(row.get("case_id"), str)
+                or type(row.get("step")) is not int or not isinstance(row.get("setup"), list)
+                or row["step"] != len(row["setup"]) or row.get("call", {}).get("op") not in OPS
+                or "expect" in row["call"] or "expect_if_missing" in row["call"]):
+            raise ValueError("malformed prediction call")
+        ids.append(row["id"])
+    if len(set(ids)) != len(ids):
+        raise ValueError("duplicate prediction call IDs")
+    return document
+
+
+def record_predictions(args):
+    document = load_prediction_calls(args.calls)
+    profile = args.record
+    cmd = shlex.split(args.runner)
+    hello, error = probe_runner(cmd)
+    if error:
+        raise ValueError(error)
+    features = set(hello["features"])
+    problem = profile_problem(profile, features)
+    if problem or hello["runner"] != profile_runner(profile, features):
+        raise ValueError(problem or "record profile differs from runner hello")
+    family = "windows" if os.name == "nt" else ("macos" if sys.platform == "darwin" else "linux")
+    universe = coverage_universe({"profile": profile, "os_family": family})
+    by_case = {row["id"]: row for row in universe["cases"]}
+    canonical = {row["id"]: {key: value for key, value in row.items() if key != "classification"}
+                 for row in prediction_universe({"profile": profile, "os_family": family})["calls"]}
+    groups = {}
+    for row in document["calls"]:
+        if canonical.get(row["id"]) != row:
+            raise ValueError(f"{row['id']}: call differs from existing source")
+        groups.setdefault(row["case_id"], []).append(row)
+    results = []
+    stats = {"steps_compared": 0, "steps_failed": 0, "harness_errors": 0}
+    srv = FixtureServer().start().start_tls()
+    proxy = RecordingProxy().start()
+    proxy.aliases[SERVER_ALIAS] = srv.host
+    vector_server = None
+    try:
+        with tempfile.TemporaryDirectory(prefix="otc-record-vectors-") as directory:
+            from tools.run_vectors import load_bundle, materialize_release
+            bundle = HERE / "vectors/1.0"
+            vector_document, release, _ = load_bundle(bundle)
+            vector_file, vector_mode = materialize_release(bundle, vector_document, release, Path(directory), set(hello["features"]))
+            vector_args = {"file": str(vector_file), "mode": vector_mode}
+            if profile == "typescript-browser":
+                # Use the same authenticated materialization over HTTP for browser readers.
+                # A separate fixture listener keeps its rules intact across run_case resets.
+                vector_server = FixtureServer()
+                vector_server.set_rules([
+                    {"match": "^/" + re.escape(path.name) + "$", "action": "status", "status": 200,
+                     "body": path.read_bytes().decode("utf-8"), "headers": {"Content-Type": "application/octet-stream"}}
+                    for path in Path(directory).iterdir()])
+                vector_server.start()
+                vector_args = {"base_url": vector_server.url + "/", "release": release["release"]["datestamp"],
+                               "mode": vector_mode}
+            for case_id, rows in groups.items():
+                classification = by_case.get(case_id)
+                if classification is None and not case_id.startswith("vectors/"):
+                    raise ValueError(f"call outside authoritative case universe: {case_id}")
+                if classification and classification["skip"]:
+                    results.extend({"id": row["id"], "status": "SKIP", "skip": classification["skip"],
+                                    "allowance": classification["allowance"]} for row in rows)
+                    continue
+                last = max(rows, key=lambda row: row["step"])
+                case = {"id": case_id, "steps": copy.deepcopy(last["setup"] + [last["call"]]), "env": last["env"]}
+                if case_id.startswith("vectors/"):
+                    case["steps"][0]["args"] = vector_args
+                targets = {row["step"]: row["id"] for row in rows}
+                captured = []
+                failures, stderr = run_case(case, {"main": (cmd, set(hello["features"]))}, srv, proxy,
+                                            args.keep_tmp, True, stats, recording=(targets, captured))
+                if failures or len(captured) != len(rows):
+                    raise ValueError(f"{case_id}: raw recording failed: {failures}; {stderr}")
+                results.extend({**row, "status": "PASS"} for row in captured)
+                print(f"RECORDED {case_id} ({len(rows)} calls)", flush=True)
+    finally:
+        if vector_server is not None:
+            vector_server.shutdown()
+        proxy.shutdown()
+        srv.shutdown()
+    metadata = coverage_metadata(args, profile, {})
+    metadata.update({"calls_sha256": sha256_file(Path(args.calls)), "recording_schema_version": 1})
+    payload = {"metadata": metadata, "runner": hello, "calls": results}
+    Path(args.out).write_text(json.dumps(payload, indent=1, allow_nan=False) + "\n")
+    print(f"recording: {len(results)} calls, {sum(row['status'] == 'SKIP' for row in results)} allowed skips")
+    return 0
 
 
 # --------------------------------------------------------------------------- self-test of the server
@@ -1632,6 +1910,9 @@ def selftest():
 def main():
     ap = argparse.ArgumentParser(description="OpenTideConstants SDK conformance driver")
     ap.add_argument("--runner", help="the runner command (split with shlex)")
+    ap.add_argument("--record", choices=sorted(PROFILES), help="record raw prediction replies for this profile")
+    ap.add_argument("--calls", help="call-only prediction corpus")
+    ap.add_argument("--out", help="raw recording destination")
     ap.add_argument("--cross", action="append", metavar="NAME=COMMAND",
                     help="cross-SDK mode: a named runner (give two or more); runs the cases in conformance/cross/ "
                          "once per ordered pair of distinct runners")
@@ -1641,6 +1922,13 @@ def main():
                     help="the features the runner must claim (default: the hello's runner name if it is a profile, else none)")
     ap.add_argument("--all-steps", action="store_true", help="keep running a case's steps after a failure, to check every step")
     ap.add_argument("--report", help="write a JSON report here")
+    ap.add_argument("--coverage-universe", action="store_true", help="read a coverage run specification from stdin; emit JSON without running SDKs")
+    ap.add_argument("--prediction-universe", action="store_true", help="emit canonical recording calls and skip classifications for stdin profile/OS")
+    ap.add_argument("--run-id", help="runs.json row identity for this report")
+    ap.add_argument("--event", default="local", help="coverage event identity (does not schedule a run)")
+    ap.add_argument("--job", default="local", help="coverage workflow/job identity")
+    ap.add_argument("--build-variant", help="coverage build identity (default selected profile)")
+    ap.add_argument("--runtime-instance", default="local", help="distinct runtime/compiler instance from runs.json")
     ap.add_argument("--keep-tmp", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--list", action="store_true")
@@ -1654,6 +1942,41 @@ def main():
                                                      "(default conformance/api.json)")
     a = ap.parse_args()
 
+    if a.record:
+        if not a.runner or not a.calls or not a.out or a.cross or a.only or a.cases:
+            ap.error("--record requires --runner, --calls and --out, without case filters or --cross")
+        try:
+            return record_predictions(a)
+        except (OSError, ValueError, KeyError, TypeError, RunnerError, EOFError, TimeoutError) as error:
+            print(f"recording: {error}", file=sys.stderr)
+            return 2
+    if a.calls or a.out:
+        ap.error("--calls and --out require --record")
+
+    if a.prediction_universe:
+        if a.runner or a.cross or a.only or a.cases or a.report:
+            ap.error("--prediction-universe cannot run or filter cases")
+        try:
+            print(json.dumps(prediction_universe(json.load(sys.stdin)), sort_keys=True))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"prediction universe: {error}", file=sys.stderr)
+            return 2
+        return 0
+
+    if a.coverage_universe:
+        if a.runner or a.cross or a.only or a.cases or a.report:
+            ap.error("--coverage-universe cannot run or filter cases")
+        try:
+            spec = json.load(sys.stdin)
+            recorded = ap.parse_args(spec.pop("driver_args")) if "driver_args" in spec else None
+            universe = coverage_universe(spec)
+            if recorded is not None:
+                universe["canonical_source"] = recorded.cases is None and recorded.only is None
+            print(json.dumps(universe, sort_keys=True))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"coverage universe: {error}", file=sys.stderr)
+            return 2
+        return 0
     if a.selftest:
         return selftest()
     if a.cross and a.runner:
@@ -1687,6 +2010,12 @@ def main():
         if not a.cross:
             cases = [c for c in cases if only.search(c["id"])]
     if a.check_cases:
+        if not a.cases:
+            try:
+                load_prediction_calls(CROSS_DIR / "predict.json")
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                print(f"prediction corpus: {error}", file=sys.stderr)
+                return 2
         # non-matrix cases are the same before and after expansion: lint them once
         problems = check_cases(raw) + check_cases([c for c in expanded if "@" in c["id"]])
         try:
@@ -1801,6 +2130,11 @@ def main():
                 report.append({"id": c["id"], "status": "SKIP", "windows": windows_reason})
                 print(f"SKIP  {c['id']}  (Windows: {windows_reason})")
                 continue
+            if a.cross and c["_missing_roles"]:
+                counts["SKIP"] += 1
+                report.append({"id": c["id"], "status": "SKIP", "missing_roles": c["_missing_roles"]})
+                print(f"SKIP  {c['id']}  (roles lack {c['_missing_roles']})")
+                continue
             missing = [] if a.cross else [f for f in c.get("requires", []) if f not in features]
             if not a.cross and not missing and runner_skips(c, hello.get("runner"), profile):
                 counts["SKIP"] += 1
@@ -1850,7 +2184,8 @@ def main():
     print(f"\n{len(cases)} cases: {counts['PASS']} passed, {counts['FAIL']} failed, {counts['SKIP']} skipped{xf_text} "
           f"({ran} ran; {stats['steps_compared']} runner steps compared, {stats['steps_failed']} failed) in {time.monotonic() - t0:.1f} s")
     if a.report:
-        Path(a.report).write_text(json.dumps({"runner": hello, "counts": counts, "steps": stats, "cases": report}, indent=1) + "\n")
+        metadata = coverage_metadata(a, "cross" if a.cross else hellos["main"][3], hellos)
+        Path(a.report).write_text(json.dumps({"metadata": metadata, "runner": hello, "counts": counts, "steps": stats, "cases": report}, indent=1) + "\n")
     if stats["harness_errors"]:
         print(f"{stats['harness_errors']} harness error(s): a case file or the driver is wrong (exit 2)")
         return 2
