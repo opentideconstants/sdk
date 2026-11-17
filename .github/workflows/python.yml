@@ -51,7 +51,7 @@ defaults:
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.event_name || 'automatic' }}"
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 
 jobs:
   build-test:
@@ -106,7 +106,7 @@ jobs:
       - name: API manifest check
         run: python conformance/runners/python/check_api.py
       - name: Conformance suite (every case, every step)
-        run: python conformance/driver.py --runner "python conformance/runners/python/runner.py" --all-steps --report conformance-report.json
+        run: python conformance/driver.py --runner "python conformance/runners/python/runner.py" --all-steps --profile python --no-expected-failures --event "${{ github.event_name }}" --job python.yml/conformance --run-id "${{ runner.os == 'Linux' && 'python-conformance-linux-python-python-' || runner.os == 'macOS' && 'python-conformance-macos-python-python-' || 'python-conformance-windows-python-python-' }}${{ matrix.python }}" --runtime-instance "python-${{ matrix.python }}" --build-variant python --report conformance-report.json
       - name: Pinned real-data prediction vectors
         run: python conformance/tools/run_vectors.py --runner "python conformance/runners/python/runner.py" --no-expected-failures --report vectors-report.json
       - name: Upload the report
@@ -211,7 +211,7 @@ jobs:
           /tmp/otc-no-tz/bin/python conformance/tools/run_vectors.py --runner "/tmp/otc-no-tz/bin/python conformance/runners/python/runner.py --installed" --no-expected-failures
 
   ci:
-    name: "${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'Python CI (branch push)' || 'Python CI' }}"
+    name: Python CI
     if: always()
     needs:
     - build-test
