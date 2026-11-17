@@ -1,0 +1,16 @@
+name: Parity
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  registration-stub:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the candidate workflow ref
+        run: |
+          echo '::error::Registration stub only. Select the candidate ref containing the substantive workflow.'
+          exit 1
