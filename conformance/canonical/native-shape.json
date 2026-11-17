@@ -1,0 +1,40 @@
+{
+ "protocol_version": 1,
+ "scope": "Construction descriptors and actual native invocation observations only; never behavior acceptance. Concrete declarations remain the responsibility of each SDK.",
+ "source_baseline": {
+  "sha256": "68bda4b2c324d2318daa73ca9e31add18ab48b8cd517e5ea35c0eaab47f5ca4c",
+  "projection": [
+   "concepts[name=platform_defaults]",
+   "type_definitions.EffectiveOptions"
+  ],
+  "observations_imported": false,
+  "behavior_accepted": false
+ },
+ "concepts": [
+  {
+   "name": "platform_defaults",
+   "meaning": "platform defaults",
+   "shape": {
+    "type_ref": "EffectiveOptions",
+    "nullable": false
+   },
+   "nullability": "as explicitly declared by shape or its exact selected contract",
+   "representation": "Same logical value in all languages; retain copied native model/argument mapping. Internal records introduce no serialized format.",
+   "platform_default_contract": {
+    "api_ref": "api.json#/objects/Client/members/0/args/2",
+    "row_id": "cache-dir-platform-defaults-v1",
+    "meaning": "Use the shared cache_dir platform_defaults row after existing explicit/environment precedence. Android iff java.vm.name == Dalvik; Android default java.io.tmpdir/opentideconstants/v1; other JVMs retain the common desktop platform cache directory."
+   }
+  }
+ ],
+ "type_definitions": {
+  "EffectiveOptions": {
+   "kind": "selected_argument_record",
+   "members": [
+    "Client.open"
+   ],
+   "arguments": "all canonical_contract.args",
+   "nullability": "exact copied args after B02 defaults; offline override mandatory"
+  }
+ }
+}

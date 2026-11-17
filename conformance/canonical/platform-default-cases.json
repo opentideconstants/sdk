@@ -1,0 +1,92 @@
+{
+ "suite_version": "1.0",
+ "group": "platform-defaults",
+ "description": "Generated shared B02 contract vectors; no JVM/ART runtime execution credit.",
+ "api_ref": "api.json#/objects/Client/members/0/args/2",
+ "native_shape_ref": "native-shape.json#/concepts/0/platform_default_contract",
+ "row_id": "cache-dir-platform-defaults-v1",
+ "cases": [
+  {
+   "id": "platform-defaults/hotspot",
+   "intended_runtimes": [
+    "kotlin"
+   ],
+   "input": {
+    "properties": {
+     "java.vm.name": "OpenJDK 64-Bit Server VM",
+     "java.io.tmpdir": "/contract/temporary"
+    },
+    "desktop_cache_dir": "/contract/desktop-cache",
+    "explicit_cache_dir": null,
+    "environment": {}
+   },
+   "expected": {
+    "android": false,
+    "cache_dir": "/contract/desktop-cache"
+   }
+  },
+  {
+   "id": "platform-defaults/art",
+   "intended_runtimes": [
+    "kotlin-android"
+   ],
+   "input": {
+    "properties": {
+     "java.vm.name": "Dalvik",
+     "java.io.tmpdir": "/contract/app-cache"
+    },
+    "desktop_cache_dir": "/contract/desktop-cache",
+    "explicit_cache_dir": null,
+    "environment": {}
+   },
+   "expected": {
+    "android": true,
+    "cache_dir": "/contract/app-cache/opentideconstants/v1"
+   }
+  },
+  {
+   "id": "platform-defaults/explicit-precedence",
+   "intended_runtimes": [
+    "kotlin",
+    "kotlin-android"
+   ],
+   "input": {
+    "properties": {
+     "java.vm.name": "Dalvik",
+     "java.io.tmpdir": "/contract/app-cache"
+    },
+    "desktop_cache_dir": "/contract/desktop-cache",
+    "explicit_cache_dir": "/contract/explicit-cache",
+    "environment": {
+     "OPENTIDECONSTANTS_CACHE_DIR": "/contract/environment-cache"
+    }
+   },
+   "expected": {
+    "android": true,
+    "cache_dir": "/contract/explicit-cache"
+   }
+  },
+  {
+   "id": "platform-defaults/environment-precedence",
+   "intended_runtimes": [
+    "kotlin",
+    "kotlin-android"
+   ],
+   "input": {
+    "properties": {
+     "java.vm.name": "Dalvik",
+     "java.io.tmpdir": "/contract/app-cache"
+    },
+    "desktop_cache_dir": "/contract/desktop-cache",
+    "explicit_cache_dir": null,
+    "environment": {
+     "OPENTIDECONSTANTS_CACHE_DIR": "/contract/environment-cache"
+    }
+   },
+   "expected": {
+    "android": true,
+    "cache_dir": "/contract/environment-cache"
+   }
+  }
+ ]
+}
