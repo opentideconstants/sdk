@@ -47,7 +47,7 @@ defaults:
     shell: bash
 concurrency:
   group: "${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.event_name || 'automatic' }}"
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 jobs:
   quick:
     name: Linux quick checks
@@ -166,7 +166,7 @@ jobs:
             --cross python="python conformance/runners/python/runner.py" \
             --cross ruby="ruby conformance/runners/ruby/runner.rb" \
             --cross typescript="node conformance/runners/node/runner.mjs" \
-            --all-steps --no-expected-failures --report cross-report.json
+            --all-steps --no-expected-failures --run-id "${{ runner.os == 'Windows' && 'cross-cross-windows-cross-python-ruby-typescript' || 'cross-cross-linux-cross-python-ruby-typescript' }}" --event "${{ github.event_name }}" --job cross.yml/cross --build-variant full --runtime-instance python-ruby-typescript --report cross-report.json
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -272,8 +272,16 @@ jobs:
           python conformance/driver.py --runner "$OTC_SWIFT_RUNNER" --profile swift --all-steps --no-expected-failures --report swift-profile.json
       - name: Require all thirteen managed I/O cases
         run: |
-          python conformance/driver.py --runner "$OTC_SWIFT_RUNNER" --profile swift --only '^(net/offline-cached|update/swap|net/proxy-option|load/files-file-sha256-complete|cache/files-from-verified|cache/verified-rows-pinned-eager-rows|cache/verified-rows-update-rows|update/auto|update/last-error-cleared-auto|net/500-use-cache|net/listed-file-404-sent-once|download/then-open|download/latest-network-error-use-cache)$' --all-steps --no-expected-failures --report swift-io.json
-          ruby -rjson -e 'report = JSON.parse(File.read("swift-io.json")); abort "all thirteen I/O cases must pass without skips" unless report.fetch("counts") == {"PASS" => 13, "FAIL" => 0, "SKIP" => 0, "XFAIL" => 0, "XPASS" => 0}'
+          ruby -rjson <<'RUBY_IO'
+          report = JSON.parse(File.read('swift-profile.json'))
+          required = %w[net/offline-cached update/swap net/proxy-option load/files-file-sha256-complete cache/files-from-verified cache/verified-rows-pinned-eager-rows cache/verified-rows-update-rows update/auto update/last-error-cleared-auto net/500-use-cache net/listed-file-404-sent-once download/then-open download/latest-network-error-use-cache]
+          required.each do |id|
+              rows = report.fetch('cases').select { |row| row.fetch('id').split('@', 2).first == id }
+              abort "managed-I/O case absent or not PASS: #{id}" unless !rows.empty? && rows.all? { |row| row.fetch('status') == 'PASS' }
+          end
+          abort 'filtered Swift report' if report.fetch('metadata').fetch('driver_args').any? { |arg| arg.match?(/\A--(?:only|cases)(?:=|$)/) }
+          puts 'all thirteen managed-I/O cases PASS inside complete Swift profile'
+          RUBY_IO
       - name: Cross-SDK cases with native Swift writer and reader roles
         run: |
           python conformance/driver.py \
@@ -290,12 +298,11 @@ jobs:
           path: |
             swift-vectors.json
             swift-profile.json
-            swift-io.json
             swift-cross.json
           if-no-files-found: error
 
   ci:
-    name: "${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'Cross-SDK CI (branch push)' || 'Cross-SDK CI' }}"
+    name: Cross-SDK CI
     if: always()
     needs:
     - quick

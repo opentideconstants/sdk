@@ -345,3 +345,57 @@ These are written into the cases. Change them here and in `tools/build_cases.py`
 - Latest from a root whose only release has an unsupported format major (`bad/format-major`) is `unsupported_format`.
 - The shape of a 200 body (`rules/r2-pk06/`): a pointer is a JSON object with a `datestamp` and a `files` array, the index a JSON object with a `releases` array, and a `.sha256` file has at least one `<sha256>  <name>` row. A body of another shape is a `network` error, checked before the body is cached or compared with the pointer, so it never replaces the cached copy. A wrong value inside a body of the right shape (a bad datestamp, a file entry with no string `sha256` or no integer `size` of 0 or more) is `invalid_release`.
 - The proxy cases (`net/proxy-option`, `net/proxy-env`, `net/proxy-env-no-proxy-other-host`) use `${server_alias}`. Ruby's `Net::HTTP` never sends a loopback address through an environment proxy; a name that does not resolve tests the proxy handling of every SDK the same way, because the request can only succeed through the proxy. `net/no-proxy-env` still uses `127.0.0.1`, so for Ruby it cannot tell `NO_PROXY` from the loopback bypass.
+
+### Coverage accounting
+
+`runs.json` is the five-library coverage contract. It records each required
+profile, OS family, job, build variant, event and runtime/compiler instance.
+The OS label is descriptive: matching uses `linux`, `macos` or `windows`.
+The Windows C jobs keep their actual `c-no-localtime` profile. The fetch job
+also requires `fetch` and `https_proxy`; its report cannot replace the other
+MSVC job. Kotlin and ART rows are added by their later implementation owners.
+This file does not schedule jobs or change manual/local-first CI admission.
+
+A gate invocation writes its identity with the real driver report:
+
+```sh
+python conformance/driver.py --runner "$RUNNER" --profile python \
+  --all-steps --no-expected-failures --report artifacts/python-report.json \
+  --run-id parity-linux-linux-python-default --event pull_request \
+  --job parity.yml/linux --build-variant python --runtime-instance default
+ruby conformance/tools/check_coverage.rb --runs conformance/runs.json \
+  --reports artifacts --event pull_request
+```
+
+Use `--event release` for all release rows. `--source-commit` can specify the
+exact source commit for an archived source copy; otherwise the checker uses
+that checkout's `HEAD`. Reports also include a fingerprint of the actual
+driver, case definitions, API manifest and skip allowlist. A report from a
+different source, event, job, variant or runtime instance fails. Legacy
+reports without this metadata remain historical evidence and cannot satisfy
+the new gate.
+
+The checker asks `driver.py --coverage-universe` for JSON. This read-only mode
+accepts a run row on standard input, expands the same matrix and ordered cross
+permutations as execution, and uses `windows_skip` and the frozen allowlist.
+It does not start servers or runners. Ruby does not carry another case list.
+Every cross permutation appears in real reports, including a `SKIP` with
+`missing_roles` when a role lacks a required feature such as C's eager mode.
+`expect_if_missing` changes the actual expected reply; it does not remove the
+case from the universe.
+
+Missing reports, missing or repeated IDs, unknown run identities, bad counts,
+non-PASS results, unclassified skips and stale source fingerprints fail.
+A skip caused only by build-variant omissions needs a PASS for the same ID
+in its declared `full_build` report. A permanent C or platform omission
+still applies in that full build. Both reports must satisfy their own run identities.
+`--only` and `--cases` are rejected in reports and in driver commands in the
+listed gate workflows. Existing focused reports and incomplete platform
+artifacts do not prove full coverage; the checker reports those gaps.
+
+Run the machine-interface controls with
+`ruby conformance/tests/test_coverage.rb`. Add `--actual-report PATH` to run
+negative controls against a real, unfiltered report, including removal of a
+report, PASS or permutation, invalid identity/status/skip metadata, and
+filtered copies of an actual gate workflow. These controls do not fabricate
+SDK replies or claim that a local run covers the full platform matrix.

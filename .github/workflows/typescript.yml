@@ -50,7 +50,7 @@ defaults:
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.event_name || 'automatic' }}"
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 
 jobs:
   node:
@@ -91,7 +91,7 @@ jobs:
       # feature, fails the run instead of skipping those cases
       - name: Conformance suite (Node)
         shell: bash
-        run: uv run conformance/driver.py --runner "node conformance/runners/node/runner.mjs" --profile typescript --report ts-node-report.json
+        run: uv run conformance/driver.py --runner "node conformance/runners/node/runner.mjs" --profile typescript --no-expected-failures --event "${{ github.event_name }}" --job typescript.yml/node --run-id "${{ runner.os == 'Linux' && 'typescript-node-linux-typescript-node-' || runner.os == 'macOS' && 'typescript-node-macos-typescript-node-' || 'typescript-node-windows-typescript-node-' }}${{ matrix.node }}" --runtime-instance "node-${{ matrix.node }}" --build-variant typescript --all-steps --report ts-node-report.json
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -307,7 +307,7 @@ jobs:
           end
           RUBY
   ci:
-    name: "${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'TypeScript CI (branch push)' || 'TypeScript CI' }}"
+    name: TypeScript CI
     if: always()
     needs:
     - build-test

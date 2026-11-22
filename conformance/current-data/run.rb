@@ -376,6 +376,8 @@ Dir.mktmpdir('otc-current-logs-') do |temporary|
         end
     end
 end
-report = {'status' => 'PASS', 'sdk_count' => commands.length, 'sdks' => commands.keys, 'requests_per_sdk' => cohort.fetch('requests').length, 'skips' => 0, 'input' => options[:native] ? 'full_frozen_native' : 'test_subset', 'scientific_accuracy_claim' => false}
+source_commit, source_error, source_status = Open3.capture3('git', 'rev-parse', 'HEAD', chdir: ROOT)
+raise "cannot bind current-data source: #{source_error}" unless source_status.success?
+report = {'source_commit' => source_commit.strip, 'cohort_sha256' => Digest::SHA256.file(cohort_path).hexdigest, 'input_sha256' => Digest::SHA256.file(input).hexdigest, 'status' => 'PASS', 'sdk_count' => commands.length, 'sdks' => commands.keys, 'requests_per_sdk' => cohort.fetch('requests').length, 'skips' => 0, 'input' => options[:native] ? 'full_frozen_native' : 'test_subset', 'scientific_accuracy_claim' => false}
 File.write(options[:report], JSON.pretty_generate(report) + "\n") if options[:report]
 puts "GREEN: #{commands.length} SDKs (#{commands.keys.join(', ')}) agree with retained reference replies; fixed current-data binding PASS"

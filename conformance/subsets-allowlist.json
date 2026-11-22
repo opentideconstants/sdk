@@ -10,77 +10,35 @@
   },
   "empty_pending_port": {
     "ruby": {
-      "objects": [
-
-      ],
-      "members": [
-
-      ],
-      "enums": [
-
-      ],
-      "errors": [
-
-      ]
+      "objects": [],
+      "members": [],
+      "enums": [],
+      "errors": []
     },
     "python": {
-      "objects": [
-
-      ],
-      "members": [
-
-      ],
-      "enums": [
-
-      ],
-      "errors": [
-
-      ]
+      "objects": [],
+      "members": [],
+      "enums": [],
+      "errors": []
     },
     "typescript": {
-      "objects": [
-
-      ],
-      "members": [
-
-      ],
-      "enums": [
-
-      ],
-      "errors": [
-
-      ]
+      "objects": [],
+      "members": [],
+      "enums": [],
+      "errors": []
     },
     "c": {
-      "objects": [
-
-      ],
-      "members": [
-
-      ],
-      "enums": [
-
-      ],
-      "errors": [
-
-      ],
-      "c_structs": [
-
-      ]
+      "objects": [],
+      "members": [],
+      "enums": [],
+      "errors": [],
+      "c_structs": []
     },
     "swift": {
-      "objects": [
-
-      ],
-      "members": [
-
-      ],
-      "enums": [
-
-      ],
-      "errors": [
-
-      ]
+      "objects": [],
+      "members": [],
+      "enums": [],
+      "errors": []
     }
   },
   "frozen_c_omissions": {
@@ -150,12 +108,8 @@
       "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
       "value": "ubuntu-latest",
       "surfaces": [
-        ".github/workflows/c.yml/jobs/build-test/runs-on",
-        ".github/workflows/python.yml/jobs/build-test/runs-on",
         ".github/workflows/python.yml/jobs/no-tz/runs-on",
         ".github/workflows/python.yml/jobs/wheel/runs-on",
-        ".github/workflows/ruby.yml/jobs/build-test/runs-on",
-        ".github/workflows/typescript.yml/jobs/build-test/runs-on",
         ".github/workflows/typescript.yml/jobs/package/runs-on"
       ]
     },
@@ -178,16 +132,16 @@
       "surfaces": [
         ".github/workflows/c.yml/jobs/ci/runs-on",
         ".github/workflows/c.yml/jobs/prediction-options/runs-on",
-        ".github/workflows/cross.yml/jobs/changes/runs-on",
         ".github/workflows/cross.yml/jobs/ci/runs-on",
         ".github/workflows/cross.yml/jobs/suite/runs-on",
-        ".github/workflows/python.yml/jobs/changes/runs-on",
         ".github/workflows/python.yml/jobs/ci/runs-on",
-        ".github/workflows/ruby.yml/jobs/changes/runs-on",
         ".github/workflows/ruby.yml/jobs/ci/runs-on",
         ".github/workflows/typescript.yml/jobs/browser/runs-on",
-        ".github/workflows/typescript.yml/jobs/changes/runs-on",
-        ".github/workflows/typescript.yml/jobs/ci/runs-on"
+        ".github/workflows/typescript.yml/jobs/ci/runs-on",
+        ".github/workflows/python.yml/jobs/build-test/runs-on",
+        ".github/workflows/ruby.yml/jobs/build-test/runs-on",
+        ".github/workflows/typescript.yml/jobs/build-test/runs-on",
+        ".github/workflows/c.yml/jobs/build-test/runs-on"
       ]
     },
     {
@@ -208,52 +162,7 @@
       "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
       "value": "python conformance/driver.py --runner ${{ matrix.runner }} --profile ${{ runner.os == 'Windows' && 'c-no-localtime' || 'c-fetch' }} --all-steps --no-expected-failures",
       "surfaces": [
-        ".github/workflows/c.yml/jobs/conformance-fetch/steps/10/run",
         ".github/workflows/c.yml/jobs/conformance-fetch/steps/13/run"
-      ]
-    },
-    {
-      "category": "platform",
-      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
-      "value": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "os": "ubuntu-24.04",
-              "cc": "gcc",
-              "runner": "c/build/otc_runner"
-            },
-            {
-              "os": "ubuntu-24.04",
-              "cc": "clang",
-              "runner": "c/build/otc_runner"
-            },
-            {
-              "os": "macos-14",
-              "cc": "clang",
-              "runner": "c/build/otc_runner"
-            },
-            {
-              "os": "windows-2022",
-              "cc": "msvc",
-              "runner": "c/build/Debug/otc_runner.exe"
-            }
-          ]
-        }
-      },
-      "surfaces": [
-        ".github/workflows/c.yml/jobs/conformance-fetch/strategy",
-        ".github/workflows/c.yml/jobs/conformance/strategy"
-      ]
-    },
-    {
-      "category": "harness",
-      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
-      "value": "python conformance/driver.py --runner ${{ matrix.runner }} --profile ${{ runner.os == 'Windows' && 'c-no-localtime' || 'c' }} --all-steps --no-expected-failures",
-      "surfaces": [
-        ".github/workflows/c.yml/jobs/conformance/steps/8/run",
-        ".github/workflows/c.yml/jobs/conformance/steps/9/run"
       ]
     },
     {
@@ -265,71 +174,11 @@
       ]
     },
     {
-      "category": "platform",
-      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
-      "value": {
-        "matrix": {
-          "predict": [
-            "ON",
-            "OFF"
-          ]
-        }
-      },
-      "surfaces": [
-        ".github/workflows/c.yml/jobs/prediction-options/strategy"
-      ]
-    },
-    {
-      "category": "harness",
-      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
-      "value": "needs.changes.outputs.relevant == 'true'",
-      "surfaces": [
-        ".github/workflows/cross.yml/jobs/cross/if",
-        ".github/workflows/cross.yml/jobs/suite/if",
-        ".github/workflows/python.yml/jobs/conformance/if",
-        ".github/workflows/python.yml/jobs/no-tz/if",
-        ".github/workflows/python.yml/jobs/wheel/if",
-        ".github/workflows/ruby.yml/jobs/conformance/if",
-        ".github/workflows/typescript.yml/jobs/browser/if",
-        ".github/workflows/typescript.yml/jobs/node/if",
-        ".github/workflows/typescript.yml/jobs/package/if"
-      ]
-    },
-    {
       "category": "harness",
       "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
       "value": "python conformance/tools/build_cases.py --check\npython conformance/driver.py --check-cases\n",
       "surfaces": [
         ".github/workflows/cross.yml/jobs/cross/steps/10/run"
-      ]
-    },
-    {
-      "category": "harness",
-      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
-      "value": "python conformance/driver.py \\\n  --cross python=\"python conformance/runners/python/runner.py\" \\\n  --cross ruby=\"ruby conformance/runners/ruby/runner.rb\" \\\n  --cross typescript=\"node conformance/runners/node/runner.mjs\" \\\n  --all-steps --no-expected-failures --report cross-report.json\n",
-      "surfaces": [
-        ".github/workflows/cross.yml/jobs/cross/steps/13/run"
-      ]
-    },
-    {
-      "category": "platform",
-      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
-      "value": {
-        "fail-fast": false,
-        "matrix": {
-          "os": "${{ fromJSON(needs.changes.outputs.full_platforms == 'true' && '[\"ubuntu-24.04\",\"windows-2022\"]' || '[\"ubuntu-24.04\"]') }}"
-        }
-      },
-      "surfaces": [
-        ".github/workflows/cross.yml/jobs/cross/strategy"
-      ]
-    },
-    {
-      "category": "harness",
-      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
-      "value": "needs.changes.outputs.swift_native == 'true'",
-      "surfaces": [
-        ".github/workflows/cross.yml/jobs/swift-cross/if"
       ]
     },
     {
@@ -359,42 +208,9 @@
     {
       "category": "harness",
       "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
-      "value": "python conformance/driver.py --runner \"$OTC_SWIFT_RUNNER\" --profile swift --only '^(net/offline-cached|update/swap|net/proxy-option|load/files-file-sha256-complete|cache/files-from-verified|cache/verified-rows-pinned-eager-rows|cache/verified-rows-update-rows|update/auto|update/last-error-cleared-auto|net/500-use-cache|net/listed-file-404-sent-once|download/then-open|download/latest-network-error-use-cache)$' --all-steps --no-expected-failures --report swift-io.json\nruby -rjson -e 'report = JSON.parse(File.read(\"swift-io.json\")); abort \"all thirteen I/O cases must pass without skips\" unless report.fetch(\"counts\") == {\"PASS\" => 13, \"FAIL\" => 0, \"SKIP\" => 0, \"XFAIL\" => 0, \"XPASS\" => 0}'\n",
-      "surfaces": [
-        ".github/workflows/cross.yml/jobs/swift-cross/steps/15/run"
-      ]
-    },
-    {
-      "category": "harness",
-      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
       "value": "python conformance/driver.py \\\n  --cross python=\"python conformance/runners/python/runner.py\" \\\n  --cross ruby=\"ruby conformance/runners/ruby/runner.rb\" \\\n  --cross typescript=\"node conformance/runners/node/runner.mjs\" \\\n  --cross swift=\"$OTC_SWIFT_RUNNER\" \\\n  --no-expected-failures --report swift-cross.json\n",
       "surfaces": [
         ".github/workflows/cross.yml/jobs/swift-cross/steps/16/run"
-      ]
-    },
-    {
-      "category": "harness",
-      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
-      "value": "python conformance/driver.py --runner \"python conformance/runners/python/runner.py\" --all-steps --report conformance-report.json",
-      "surfaces": [
-        ".github/workflows/python.yml/jobs/conformance/steps/5/run"
-      ]
-    },
-    {
-      "category": "platform",
-      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
-      "value": {
-        "fail-fast": false,
-        "matrix": {
-          "os": "${{ fromJSON(needs.changes.outputs.full_platforms == 'true' && '[\"ubuntu-latest\",\"macos-latest\",\"windows-latest\"]' || '[\"ubuntu-latest\"]') }}",
-          "python": [
-            "3.10",
-            "3.13"
-          ]
-        }
-      },
-      "surfaces": [
-        ".github/workflows/python.yml/jobs/conformance/strategy"
       ]
     },
     {
@@ -416,34 +232,9 @@
     {
       "category": "harness",
       "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
-      "value": "uv run conformance/driver.py --runner \"ruby conformance/runners/ruby/runner.rb\" --all-steps --report ruby-report.json",
-      "surfaces": [
-        ".github/workflows/ruby.yml/jobs/conformance/steps/11/run"
-      ]
-    },
-    {
-      "category": "harness",
-      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
       "value": "gems=\"$RUNNER_TEMP/gems-no-tz\"\ngem install --local --no-document --install-dir \"$gems\" ruby/opentideconstants-*.gem\nGEM_HOME=\"$gems\" GEM_PATH=\"$gems\" uv run conformance/driver.py --runner \"ruby conformance/runners/ruby/runner.rb\" --profile ruby-no-tz --all-steps --no-expected-failures --report ruby-no-tz-report.json\n",
       "surfaces": [
         ".github/workflows/ruby.yml/jobs/conformance/steps/13/run"
-      ]
-    },
-    {
-      "category": "platform",
-      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
-      "value": {
-        "fail-fast": false,
-        "matrix": {
-          "os": "${{ fromJSON(needs.changes.outputs.full_platforms == 'true' && '[\"ubuntu-latest\",\"macos-latest\",\"windows-latest\"]' || '[\"ubuntu-latest\"]') }}",
-          "ruby": [
-            "3.3"
-          ],
-          "include": "${{ fromJSON(needs.changes.outputs.full_platforms == 'true' && '[{\"os\":\"ubuntu-latest\",\"ruby\":\"3.4\"},{\"os\":\"macos-latest\",\"ruby\":\"3.4\"},{\"os\":\"ubuntu-latest\",\"ruby\":\"4.0\"},{\"os\":\"macos-latest\",\"ruby\":\"4.0\"}]' || '[{\"os\":\"ubuntu-latest\",\"ruby\":\"3.4\"},{\"os\":\"ubuntu-latest\",\"ruby\":\"4.0\"}]') }}"
-        }
-      },
-      "surfaces": [
-        ".github/workflows/ruby.yml/jobs/conformance/strategy"
       ]
     },
     {
@@ -452,56 +243,6 @@
       "value": "uv run conformance/driver.py --runner \"node conformance/runners/node/browser-runner.mjs\" --profile typescript-browser --report ts-browser-report.json",
       "surfaces": [
         ".github/workflows/typescript.yml/jobs/browser/steps/4/run"
-      ]
-    },
-    {
-      "category": "harness",
-      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
-      "value": "uv run conformance/driver.py --runner \"node conformance/runners/node/runner.mjs\" --profile typescript --report ts-node-report.json",
-      "surfaces": [
-        ".github/workflows/typescript.yml/jobs/node/steps/9/run"
-      ]
-    },
-    {
-      "category": "platform",
-      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
-      "value": {
-        "fail-fast": false,
-        "matrix": {
-          "os": "${{ fromJSON(needs.changes.outputs.full_platforms == 'true' && '[\"ubuntu-latest\",\"macos-latest\",\"windows-latest\"]' || '[\"ubuntu-latest\"]') }}",
-          "node": [
-            "24"
-          ],
-          "include": [
-            {
-              "os": "ubuntu-latest",
-              "node": "22"
-            },
-            {
-              "os": "ubuntu-latest",
-              "node": "22.12"
-            }
-          ]
-        }
-      },
-      "surfaces": [
-        ".github/workflows/typescript.yml/jobs/node/strategy"
-      ]
-    },
-    {
-      "category": "platform",
-      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
-      "value": {
-        "fail-fast": false,
-        "matrix": {
-          "image": [
-            "node:22.12-slim",
-            "node:24-slim"
-          ]
-        }
-      },
-      "surfaces": [
-        ".github/workflows/typescript.yml/jobs/package/strategy"
       ]
     },
     {
@@ -2466,9 +2207,7 @@
     {
       "category": "harness",
       "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
-      "value": [
-
-      ],
+      "value": [],
       "surfaces": [
         "conformance/cases/download.json#download/conflict-changes-nothing/requires",
         "conformance/cases/download.json#download/formats/requires",
@@ -3157,7 +2896,7 @@
     {
       "category": "c-scope",
       "reason": "Frozen existing C API or feature omission; no C implementation or numerical equality claim.",
-      "value": "def expand_cross(cases, hellos):\n    \"\"\"One case per ordered assignment of distinct runners to the case's roles. hellos: {name: (cmd, features)}.\"\"\"\n    import itertools\n    out = []\n    for c in cases:\n        roles = list(c.get(\"roles\") or {})\n        if not roles:\n            raise ValueError(f\"{c.get('id')}: a cross case needs roles\")\n        need = set(c.get(\"requires\", []))  # the case's own requires applies to every role\n        for names in itertools.permutations(hellos, len(roles)):\n            if any((set(c[\"roles\"][r]) | need) - hellos[n][1] for r, n in zip(roles, names)):\n                continue\n            v = copy.deepcopy(c)\n            v[\"id\"] = f\"{c['id']}[{'>'.join(names)}]\"\n            v[\"_runners\"] = {r: hellos[n] for r, n in zip(roles, names)}\n            out.append(v)\n    return out\n\n\n",
+      "value": "def expand_cross(cases, hellos):\n    \"\"\"One case per ordered assignment of distinct runners to the case's roles. hellos: {name: (cmd, features)}.\"\"\"\n    import itertools\n    out = []\n    for c in cases:\n        roles = list(c.get(\"roles\") or {})\n        if not roles:\n            raise ValueError(f\"{c.get('id')}: a cross case needs roles\")\n        need = set(c.get(\"requires\", []))  # the case's own requires applies to every role\n        for names in itertools.permutations(hellos, len(roles)):\n            v = copy.deepcopy(c)\n            v[\"id\"] = f\"{c['id']}[{'>'.join(names)}]\"\n            v[\"_runners\"] = {r: hellos[n] for r, n in zip(roles, names)}\n            missing = {r: sorted((set(c[\"roles\"][r]) | need) - hellos[n][1]) for r, n in zip(roles, names)}\n            v[\"_missing_roles\"] = {r: features for r, features in missing.items() if features}\n            v[\"_role_names\"] = dict(zip(roles, names))\n            out.append(v)\n    return out\n\n\n",
       "surfaces": [
         "driver/expand_cross"
       ]
@@ -3470,6 +3209,308 @@
         "api/objects/DatumDeclaration/members/to_h/languages",
         "api/objects/DatumPredictionBinding/members/to_h/languages",
         "api/objects/DatumSources/members/to_h/languages"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "ubuntu-24.04",
+      "surfaces": [
+        ".github/workflows/cross.yml/jobs/quick/runs-on"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "uv run conformance/driver.py --check-cases",
+      "surfaces": [
+        ".github/workflows/cross.yml/jobs/quick/steps/3/run"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "uv run conformance/driver.py --selftest",
+      "surfaces": [
+        ".github/workflows/cross.yml/jobs/quick/steps/4/run"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
+      "value": "github.event_name == 'workflow_dispatch' && inputs.mode == 'full'",
+      "surfaces": [
+        ".github/workflows/cross.yml/jobs/suite/if",
+        ".github/workflows/cross.yml/jobs/swift-cross/if",
+        ".github/workflows/python.yml/jobs/wheel/if",
+        ".github/workflows/python.yml/jobs/no-tz/if",
+        ".github/workflows/typescript.yml/jobs/browser/if",
+        ".github/workflows/typescript.yml/jobs/package/if"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
+      "value": {
+        "fail-fast": false,
+        "matrix": {
+          "include": "${{ fromJSON(inputs.mode == 'full' && '[{\"os\":\"ubuntu-24.04\"},{\"os\":\"windows-2022\"}]' || '[{\"os\":\"windows-2022\"}]') }}"
+        }
+      },
+      "surfaces": [
+        ".github/workflows/cross.yml/jobs/cross/strategy"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
+      "value": "github.event_name == 'workflow_dispatch' && inputs.mode == 'full' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'windows' && (inputs.windows_job == 'cross'))",
+      "surfaces": [
+        ".github/workflows/cross.yml/jobs/cross/if"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
+      "value": {
+        "fail-fast": false,
+        "matrix": {
+          "include": "${{ fromJSON(inputs.mode == 'full' && '[{\"os\":\"ubuntu-latest\",\"python\":\"3.10\"},{\"os\":\"ubuntu-latest\",\"python\":\"3.13\"},{\"os\":\"macos-latest\",\"python\":\"3.10\"},{\"os\":\"macos-latest\",\"python\":\"3.13\"},{\"os\":\"windows-latest\",\"python\":\"3.10\"},{\"os\":\"windows-latest\",\"python\":\"3.13\"}]' || (inputs.windows_job == 'python-3.10' && '[{\"os\":\"windows-latest\",\"python\":\"3.10\"}]' || '[{\"os\":\"windows-latest\",\"python\":\"3.13\"}]')) }}"
+        }
+      },
+      "surfaces": [
+        ".github/workflows/python.yml/jobs/conformance/strategy"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
+      "value": "github.event_name == 'workflow_dispatch' && inputs.mode == 'full' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'windows' && (inputs.windows_job == 'python-3.10' || inputs.windows_job == 'python-3.13'))",
+      "surfaces": [
+        ".github/workflows/python.yml/jobs/conformance/if"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
+      "value": "python conformance/driver.py --runner \"python conformance/runners/python/runner.py\" --all-steps --profile python --no-expected-failures --event \"${{ github.event_name }}\" --job python.yml/conformance --run-id \"${{ runner.os == 'Linux' && 'python-conformance-linux-python-python-' || runner.os == 'macOS' && 'python-conformance-macos-python-python-' || 'python-conformance-windows-python-python-' }}${{ matrix.python }}\" --runtime-instance \"python-${{ matrix.python }}\" --build-variant python --report conformance-report.json",
+      "surfaces": [
+        ".github/workflows/python.yml/jobs/conformance/steps/5/run"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
+      "value": {
+        "fail-fast": false,
+        "matrix": {
+          "include": "${{ fromJSON(inputs.mode == 'full' && '[{\"os\":\"ubuntu-latest\",\"ruby\":\"3.3\"},{\"os\":\"macos-latest\",\"ruby\":\"3.3\"},{\"os\":\"windows-latest\",\"ruby\":\"3.3\"},{\"os\":\"ubuntu-latest\",\"ruby\":\"3.4\"},{\"os\":\"macos-latest\",\"ruby\":\"3.4\"},{\"os\":\"ubuntu-latest\",\"ruby\":\"4.0\"},{\"os\":\"macos-latest\",\"ruby\":\"4.0\"}]' || '[{\"os\":\"windows-latest\",\"ruby\":\"3.3\"}]') }}"
+        }
+      },
+      "surfaces": [
+        ".github/workflows/ruby.yml/jobs/conformance/strategy"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
+      "value": "github.event_name == 'workflow_dispatch' && inputs.mode == 'full' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'windows' && (inputs.windows_job == 'conformance'))",
+      "surfaces": [
+        ".github/workflows/ruby.yml/jobs/conformance/if"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
+      "value": "uv run conformance/driver.py --runner \"ruby conformance/runners/ruby/runner.rb\" --all-steps --profile ruby --no-expected-failures --event \"${{ github.event_name }}\" --job ruby.yml/conformance --run-id \"${{ runner.os == 'Linux' && 'ruby-conformance-linux-ruby-ruby-' || runner.os == 'macOS' && 'ruby-conformance-macos-ruby-ruby-' || 'ruby-conformance-windows-ruby-ruby-' }}${{ matrix.ruby }}\" --runtime-instance \"ruby-${{ matrix.ruby }}\" --build-variant ruby --report ruby-report.json",
+      "surfaces": [
+        ".github/workflows/ruby.yml/jobs/conformance/steps/11/run"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "runner.os != 'Windows'",
+      "surfaces": [
+        ".github/workflows/ruby.yml/jobs/conformance/steps/13/if"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "windows-latest",
+      "surfaces": [
+        ".github/workflows/ruby.yml/jobs/conformance-no-tz-windows/runs-on"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "github.event_name == 'workflow_dispatch' && inputs.mode == 'full' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'windows' && (inputs.windows_job == 'conformance-no-tz-windows'))",
+      "surfaces": [
+        ".github/workflows/ruby.yml/jobs/conformance-no-tz-windows/if"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
+      "value": {
+        "fail-fast": false,
+        "matrix": {
+          "include": "${{ fromJSON(inputs.mode == 'full' && '[{\"os\":\"ubuntu-latest\",\"node\":\"24\"},{\"os\":\"macos-latest\",\"node\":\"24\"},{\"os\":\"windows-latest\",\"node\":\"24\"},{\"os\":\"ubuntu-latest\",\"node\":\"22\"},{\"os\":\"ubuntu-latest\",\"node\":\"22.12\"}]' || '[{\"os\":\"windows-latest\",\"node\":\"24\"}]') }}"
+        }
+      },
+      "surfaces": [
+        ".github/workflows/typescript.yml/jobs/node/strategy"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
+      "value": "github.event_name == 'workflow_dispatch' && inputs.mode == 'full' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'windows' && (inputs.windows_job == 'node-24'))",
+      "surfaces": [
+        ".github/workflows/typescript.yml/jobs/node/if"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
+      "value": "uv run conformance/driver.py --runner \"node conformance/runners/node/runner.mjs\" --profile typescript --no-expected-failures --event \"${{ github.event_name }}\" --job typescript.yml/node --run-id \"${{ runner.os == 'Linux' && 'typescript-node-linux-typescript-node-' || runner.os == 'macOS' && 'typescript-node-macos-typescript-node-' || 'typescript-node-windows-typescript-node-' }}${{ matrix.node }}\" --runtime-instance \"node-${{ matrix.node }}\" --build-variant typescript --all-steps --report ts-node-report.json",
+      "surfaces": [
+        ".github/workflows/typescript.yml/jobs/node/steps/9/run"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
+      "value": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
+            {
+              "image": "node:22.12-slim"
+            },
+            {
+              "image": "node:24-slim"
+            }
+          ]
+        }
+      },
+      "surfaces": [
+        ".github/workflows/typescript.yml/jobs/package/strategy"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "github.event_name == 'workflow_dispatch' && inputs.mode == 'full' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'windows' && (inputs.windows_job == 'conformance'))",
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/conformance/if"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
+      "value": "python conformance/driver.py --runner ${{ matrix.runner }} --profile ${{ runner.os == 'Windows' && 'c-no-localtime' || 'c' }} --all-steps --no-expected-failures --event \"${{ github.event_name }}\" --job c.yml/conformance --run-id \"${{ runner.os == 'Linux' && 'c-conformance-linux-c-' || runner.os == 'macOS' && 'c-conformance-macos-c-' || 'c-conformance-windows-c-no-localtime-' }}${{ matrix.cc }}\" --runtime-instance \"${{ matrix.cc }}\" --build-variant c --report conformance-report.json",
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/conformance/steps/9/run"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "python conformance/driver.py --runner ${{ matrix.runner }} --profile ${{ runner.os == 'Windows' && 'c-no-localtime' || 'c' }} --all-steps --no-expected-failures",
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/conformance/steps/10/run"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "github.event_name == 'workflow_dispatch' && inputs.mode == 'full' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'windows' && (inputs.windows_job == 'conformance-fetch'))",
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/conformance-fetch/if"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "python conformance/driver.py --runner ${{ matrix.runner }} --profile ${{ runner.os == 'Windows' && 'c-no-localtime' || 'c-fetch' }} --all-steps --no-expected-failures --event \"${{ github.event_name }}\" --job c.yml/conformance-fetch --run-id \"${{ runner.os == 'Linux' && 'c-conformance-fetch-linux-c-fetch-' || runner.os == 'macOS' && 'c-conformance-fetch-macos-c-fetch-' || 'c-conformance-fetch-windows-c-no-localtime-' }}${{ matrix.cc }}\" --runtime-instance \"${{ matrix.cc }}\" --build-variant c-fetch --report conformance-fetch-report.json",
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/conformance-fetch/steps/12/run"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
+      "value": {
+        "matrix": {
+          "include": [
+            {
+              "predict": "ON"
+            },
+            {
+              "predict": "OFF"
+            }
+          ]
+        }
+      },
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/prediction-options/strategy"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "github.event_name == 'workflow_dispatch' && inputs.mode == 'full'",
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/prediction-options/if"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
+      "value": {
+        "fail-fast": false,
+        "matrix": {
+          "include": "${{ fromJSON(inputs.mode == 'full' && '[{\"os\":\"ubuntu-24.04\",\"cc\":\"gcc\",\"runner\":\"c/build/otc_runner\"},{\"os\":\"ubuntu-24.04\",\"cc\":\"clang\",\"runner\":\"c/build/otc_runner\"},{\"os\":\"macos-14\",\"cc\":\"clang\",\"runner\":\"c/build/otc_runner\"},{\"os\":\"windows-2022\",\"cc\":\"msvc\",\"runner\":\"c/build/Debug/otc_runner.exe\"}]' || '[{\"os\":\"windows-2022\",\"cc\":\"msvc\",\"runner\":\"c/build/Debug/otc_runner.exe\"}]') }}"
+        }
+      },
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/conformance/strategy",
+        ".github/workflows/c.yml/jobs/conformance-fetch/strategy"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
+      "value": "python conformance/driver.py \\\n  --cross python=\"python conformance/runners/python/runner.py\" \\\n  --cross ruby=\"ruby conformance/runners/ruby/runner.rb\" \\\n  --cross typescript=\"node conformance/runners/node/runner.mjs\" \\\n  --all-steps --no-expected-failures --run-id \"${{ runner.os == 'Windows' && 'cross-cross-windows-cross-python-ruby-typescript' || 'cross-cross-linux-cross-python-ruby-typescript' }}\" --event \"${{ github.event_name }}\" --job cross.yml/cross --build-variant full --runtime-instance python-ruby-typescript --report cross-report.json\n",
+      "surfaces": [
+        ".github/workflows/cross.yml/jobs/cross/steps/13/run"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "Explicit existing manual/local-first job placement or complete authoritative profile reporting; no optional SDK execution credit.",
+      "value": "gems=\"$RUNNER_TEMP/gems-no-tz\"\nGEM_HOME=\"$gems\" GEM_PATH=\"$gems\" uv run conformance/driver.py --runner \"ruby conformance/runners/ruby/runner.rb\" --profile ruby-no-tz --all-steps --no-expected-failures --run-id ruby-conformance-no-tz-windows-windows-ruby-no-tz-ruby-3.3 --event \"${{ github.event_name }}\" --job ruby.yml/conformance-no-tz-windows --runtime-instance ruby-3.3 --build-variant ruby-no-tz --report ruby-no-tz-report.json\n",
+      "surfaces": [
+        ".github/workflows/ruby.yml/jobs/conformance-no-tz-windows/steps/8/run"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "Generated Kotlin enum spelling for canonical source_disposition metadata_only; native naming metadata, not language coverage selection or a port exit.",
+      "value": "METADATA_ONLY",
+      "surfaces": [
+        "api/naming/kotlin_enums/source_disposition/values/metadata_only"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "Generated Swift enum spelling for canonical source_disposition metadata_only; native naming metadata, not language coverage selection or a port exit.",
+      "value": "metadataOnly",
+      "surfaces": [
+        "api/naming/swift_enums/source_disposition/values/metadata_only"
       ]
     }
   ]

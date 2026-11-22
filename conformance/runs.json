@@ -1,0 +1,670 @@
+{
+  "schema_version": 1,
+  "scope": "Five-library required coverage contract. This list does not launch jobs or change current manual/local-first admission; Kotlin/ART rows join under their later owners.",
+  "gate_workflows": [
+    ".github/workflows/parity.yml",
+    ".github/workflows/python.yml",
+    ".github/workflows/ruby.yml",
+    ".github/workflows/typescript.yml",
+    ".github/workflows/c.yml",
+    ".github/workflows/cross.yml",
+    ".github/workflows/release.yml"
+  ],
+  "runs": [
+    {
+      "id": "parity-linux-linux-python-default",
+      "profile": "python",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/linux",
+      "runtime_instance": "default",
+      "build_variant": "python",
+      "events": [
+        "pull_request",
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "parity-linux-linux-python-no-tz-default",
+      "profile": "python-no-tz",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/linux",
+      "runtime_instance": "default",
+      "build_variant": "python-no-tz",
+      "events": [
+        "pull_request",
+        "push",
+        "release"
+      ],
+      "full_build": "parity-linux-linux-python-default"
+    },
+    {
+      "id": "parity-linux-linux-ruby-default",
+      "profile": "ruby",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/linux",
+      "runtime_instance": "default",
+      "build_variant": "ruby",
+      "events": [
+        "pull_request",
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "parity-linux-linux-ruby-no-tz-default",
+      "profile": "ruby-no-tz",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/linux",
+      "runtime_instance": "default",
+      "build_variant": "ruby-no-tz",
+      "events": [
+        "pull_request",
+        "push",
+        "release"
+      ],
+      "full_build": "parity-linux-linux-ruby-default"
+    },
+    {
+      "id": "parity-linux-linux-typescript-default",
+      "profile": "typescript",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/linux",
+      "runtime_instance": "default",
+      "build_variant": "typescript",
+      "events": [
+        "pull_request",
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "parity-linux-linux-typescript-browser-default",
+      "profile": "typescript-browser",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/linux",
+      "runtime_instance": "default",
+      "build_variant": "typescript-browser",
+      "events": [
+        "pull_request",
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "parity-linux-linux-c-default",
+      "profile": "c",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/linux",
+      "runtime_instance": "default",
+      "build_variant": "c",
+      "events": [
+        "pull_request",
+        "push",
+        "release"
+      ],
+      "full_build": "parity-linux-linux-c-fetch-default"
+    },
+    {
+      "id": "parity-linux-linux-c-fetch-default",
+      "profile": "c-fetch",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/linux",
+      "runtime_instance": "default",
+      "build_variant": "c-fetch",
+      "events": [
+        "pull_request",
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "parity-linux-linux-c-no-localtime-default",
+      "profile": "c-no-localtime",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/linux",
+      "runtime_instance": "default",
+      "build_variant": "c-no-localtime",
+      "events": [
+        "pull_request",
+        "push",
+        "release"
+      ],
+      "full_build": "parity-linux-linux-c-fetch-default"
+    },
+    {
+      "id": "parity-linux-linux-c-no-predict-default",
+      "profile": "c-no-predict",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/linux",
+      "runtime_instance": "default",
+      "build_variant": "c-no-predict",
+      "events": [
+        "pull_request",
+        "push",
+        "release"
+      ],
+      "full_build": "parity-linux-linux-c-fetch-default"
+    },
+    {
+      "id": "parity-macos-macos-swift-default",
+      "profile": "swift",
+      "os_family": "macos",
+      "os": "macos-26",
+      "job": "parity.yml/macos",
+      "runtime_instance": "default",
+      "build_variant": "swift",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "parity-macos-macos-cross-all-five",
+      "profile": "cross",
+      "os_family": "macos",
+      "os": "macos-26",
+      "job": "parity.yml/macos",
+      "runtime_instance": "all-five",
+      "build_variant": "full",
+      "events": [
+        "push",
+        "release"
+      ],
+      "members": {
+        "python": {
+          "profile": "python"
+        },
+        "ruby": {
+          "profile": "ruby"
+        },
+        "typescript": {
+          "profile": "typescript"
+        },
+        "c-fetch": {
+          "profile": "c-fetch"
+        },
+        "swift": {
+          "profile": "swift"
+        }
+      }
+    },
+    {
+      "id": "python-conformance-linux-python-python-3.10",
+      "profile": "python",
+      "os_family": "linux",
+      "os": "ubuntu-latest",
+      "job": "python.yml/conformance",
+      "runtime_instance": "python-3.10",
+      "build_variant": "python",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ]
+    },
+    {
+      "id": "python-conformance-linux-python-python-3.13",
+      "profile": "python",
+      "os_family": "linux",
+      "os": "ubuntu-latest",
+      "job": "python.yml/conformance",
+      "runtime_instance": "python-3.13",
+      "build_variant": "python",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ]
+    },
+    {
+      "id": "ruby-conformance-linux-ruby-ruby-3.3",
+      "profile": "ruby",
+      "os_family": "linux",
+      "os": "ubuntu-latest",
+      "job": "ruby.yml/conformance",
+      "runtime_instance": "ruby-3.3",
+      "build_variant": "ruby",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ]
+    },
+    {
+      "id": "ruby-conformance-linux-ruby-ruby-3.4",
+      "profile": "ruby",
+      "os_family": "linux",
+      "os": "ubuntu-latest",
+      "job": "ruby.yml/conformance",
+      "runtime_instance": "ruby-3.4",
+      "build_variant": "ruby",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ]
+    },
+    {
+      "id": "ruby-conformance-linux-ruby-ruby-4.0",
+      "profile": "ruby",
+      "os_family": "linux",
+      "os": "ubuntu-latest",
+      "job": "ruby.yml/conformance",
+      "runtime_instance": "ruby-4.0",
+      "build_variant": "ruby",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ]
+    },
+    {
+      "id": "typescript-node-linux-typescript-node-24",
+      "profile": "typescript",
+      "os_family": "linux",
+      "os": "ubuntu-latest",
+      "job": "typescript.yml/node",
+      "runtime_instance": "node-24",
+      "build_variant": "typescript",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ]
+    },
+    {
+      "id": "python-conformance-macos-python-python-3.10",
+      "profile": "python",
+      "os_family": "macos",
+      "os": "macos-latest",
+      "job": "python.yml/conformance",
+      "runtime_instance": "python-3.10",
+      "build_variant": "python",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "python-conformance-macos-python-python-3.13",
+      "profile": "python",
+      "os_family": "macos",
+      "os": "macos-latest",
+      "job": "python.yml/conformance",
+      "runtime_instance": "python-3.13",
+      "build_variant": "python",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "ruby-conformance-macos-ruby-ruby-3.3",
+      "profile": "ruby",
+      "os_family": "macos",
+      "os": "macos-latest",
+      "job": "ruby.yml/conformance",
+      "runtime_instance": "ruby-3.3",
+      "build_variant": "ruby",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "ruby-conformance-macos-ruby-ruby-3.4",
+      "profile": "ruby",
+      "os_family": "macos",
+      "os": "macos-latest",
+      "job": "ruby.yml/conformance",
+      "runtime_instance": "ruby-3.4",
+      "build_variant": "ruby",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "ruby-conformance-macos-ruby-ruby-4.0",
+      "profile": "ruby",
+      "os_family": "macos",
+      "os": "macos-latest",
+      "job": "ruby.yml/conformance",
+      "runtime_instance": "ruby-4.0",
+      "build_variant": "ruby",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "typescript-node-macos-typescript-node-24",
+      "profile": "typescript",
+      "os_family": "macos",
+      "os": "macos-latest",
+      "job": "typescript.yml/node",
+      "runtime_instance": "node-24",
+      "build_variant": "typescript",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "python-conformance-windows-python-python-3.10",
+      "profile": "python",
+      "os_family": "windows",
+      "os": "windows-latest",
+      "job": "python.yml/conformance",
+      "runtime_instance": "python-3.10",
+      "build_variant": "python",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "python-conformance-windows-python-python-3.13",
+      "profile": "python",
+      "os_family": "windows",
+      "os": "windows-latest",
+      "job": "python.yml/conformance",
+      "runtime_instance": "python-3.13",
+      "build_variant": "python",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "ruby-conformance-windows-ruby-ruby-3.3",
+      "profile": "ruby",
+      "os_family": "windows",
+      "os": "windows-latest",
+      "job": "ruby.yml/conformance",
+      "runtime_instance": "ruby-3.3",
+      "build_variant": "ruby",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "typescript-node-windows-typescript-node-24",
+      "profile": "typescript",
+      "os_family": "windows",
+      "os": "windows-latest",
+      "job": "typescript.yml/node",
+      "runtime_instance": "node-24",
+      "build_variant": "typescript",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "typescript-node-linux-typescript-node-22",
+      "profile": "typescript",
+      "os_family": "linux",
+      "os": "ubuntu-latest",
+      "job": "typescript.yml/node",
+      "runtime_instance": "node-22",
+      "build_variant": "typescript",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ]
+    },
+    {
+      "id": "typescript-node-linux-typescript-node-22.12",
+      "profile": "typescript",
+      "os_family": "linux",
+      "os": "ubuntu-latest",
+      "job": "typescript.yml/node",
+      "runtime_instance": "node-22.12",
+      "build_variant": "typescript",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ]
+    },
+    {
+      "id": "ruby-conformance-no-tz-windows-windows-ruby-no-tz-ruby-3.3",
+      "profile": "ruby-no-tz",
+      "os_family": "windows",
+      "os": "windows-latest",
+      "job": "ruby.yml/conformance-no-tz-windows",
+      "runtime_instance": "ruby-3.3",
+      "build_variant": "ruby-no-tz",
+      "events": [
+        "push",
+        "release"
+      ],
+      "full_build": "ruby-conformance-windows-ruby-ruby-3.3"
+    },
+    {
+      "id": "c-conformance-linux-c-gcc",
+      "profile": "c",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "c.yml/conformance",
+      "runtime_instance": "gcc",
+      "build_variant": "c",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ],
+      "full_build": "c-conformance-fetch-linux-c-fetch-gcc"
+    },
+    {
+      "id": "c-conformance-fetch-linux-c-fetch-gcc",
+      "profile": "c-fetch",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "c.yml/conformance-fetch",
+      "runtime_instance": "gcc",
+      "build_variant": "c-fetch",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ]
+    },
+    {
+      "id": "c-conformance-linux-c-clang",
+      "profile": "c",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "c.yml/conformance",
+      "runtime_instance": "clang",
+      "build_variant": "c",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ],
+      "full_build": "c-conformance-fetch-linux-c-fetch-clang"
+    },
+    {
+      "id": "c-conformance-fetch-linux-c-fetch-clang",
+      "profile": "c-fetch",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "c.yml/conformance-fetch",
+      "runtime_instance": "clang",
+      "build_variant": "c-fetch",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ]
+    },
+    {
+      "id": "c-conformance-macos-c-clang",
+      "profile": "c",
+      "os_family": "macos",
+      "os": "macos-14",
+      "job": "c.yml/conformance",
+      "runtime_instance": "clang",
+      "build_variant": "c",
+      "events": [
+        "push",
+        "release"
+      ],
+      "full_build": "c-conformance-fetch-macos-c-fetch-clang"
+    },
+    {
+      "id": "c-conformance-fetch-macos-c-fetch-clang",
+      "profile": "c-fetch",
+      "os_family": "macos",
+      "os": "macos-14",
+      "job": "c.yml/conformance-fetch",
+      "runtime_instance": "clang",
+      "build_variant": "c-fetch",
+      "events": [
+        "push",
+        "release"
+      ]
+    },
+    {
+      "id": "c-conformance-windows-c-no-localtime-msvc",
+      "profile": "c-no-localtime",
+      "os_family": "windows",
+      "os": "windows-2022",
+      "job": "c.yml/conformance",
+      "runtime_instance": "msvc",
+      "build_variant": "c",
+      "events": [
+        "push",
+        "release"
+      ],
+      "full_build": "c-conformance-fetch-macos-c-fetch-clang"
+    },
+    {
+      "id": "c-conformance-fetch-windows-c-no-localtime-msvc",
+      "profile": "c-no-localtime",
+      "os_family": "windows",
+      "os": "windows-2022",
+      "job": "c.yml/conformance-fetch",
+      "runtime_instance": "msvc",
+      "build_variant": "c-fetch",
+      "events": [
+        "push",
+        "release"
+      ],
+      "extra_features": [
+        "fetch",
+        "https_proxy"
+      ],
+      "runner": "c-fetch",
+      "full_build": "c-conformance-fetch-macos-c-fetch-clang"
+    },
+    {
+      "id": "cross-cross-windows-cross-python-ruby-typescript",
+      "profile": "cross",
+      "os_family": "windows",
+      "os": "windows-2022",
+      "job": "cross.yml/cross",
+      "runtime_instance": "python-ruby-typescript",
+      "build_variant": "full",
+      "events": [
+        "push",
+        "release"
+      ],
+      "members": {
+        "python": {
+          "profile": "python"
+        },
+        "ruby": {
+          "profile": "ruby"
+        },
+        "typescript": {
+          "profile": "typescript"
+        }
+      }
+    },
+    {
+      "id": "cross-cross-linux-cross-python-ruby-typescript",
+      "profile": "cross",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "cross.yml/cross",
+      "build_variant": "full",
+      "runtime_instance": "python-ruby-typescript",
+      "events": [
+        "workflow_dispatch",
+        "release"
+      ],
+      "members": {
+        "python": {
+          "profile": "python"
+        },
+        "ruby": {
+          "profile": "ruby"
+        },
+        "typescript": {
+          "profile": "typescript"
+        }
+      }
+    },
+    {
+      "id": "prediction-comparison",
+      "kind": "prediction-comparison",
+      "profile": "comparison",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/compare",
+      "build_variant": "prediction-comparison",
+      "runtime_instance": "default",
+      "events": [
+        "pull_request",
+        "release"
+      ],
+      "calls": "conformance/cross/predict.json",
+      "members": {
+        "python": {
+          "source_run": "parity-linux-linux-python-default",
+          "events": [
+            "pull_request",
+            "release"
+          ]
+        },
+        "ruby": {
+          "source_run": "parity-linux-linux-ruby-default",
+          "events": [
+            "pull_request",
+            "release"
+          ]
+        },
+        "typescript": {
+          "source_run": "parity-linux-linux-typescript-default",
+          "events": [
+            "pull_request",
+            "release"
+          ]
+        },
+        "c-fetch": {
+          "source_run": "parity-linux-linux-c-fetch-default",
+          "events": [
+            "pull_request",
+            "release"
+          ]
+        },
+        "swift": {
+          "source_run": "parity-macos-macos-swift-default",
+          "events": [
+            "release"
+          ]
+        },
+        "typescript-browser": {
+          "source_run": "parity-linux-linux-typescript-browser-default",
+          "events": [
+            "release"
+          ]
+        }
+      }
+    }
+  ]
+}

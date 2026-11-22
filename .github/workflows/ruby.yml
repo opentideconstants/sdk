@@ -51,7 +51,7 @@ defaults:
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.event_name || 'automatic' }}"
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 
 jobs:
   build-test:
@@ -200,7 +200,7 @@ jobs:
         shell: bash
         env:
           OTC_RUBY_USE_INSTALLED: "1"
-        run: uv run conformance/driver.py --runner "ruby conformance/runners/ruby/runner.rb" --all-steps --report ruby-report.json
+        run: uv run conformance/driver.py --runner "ruby conformance/runners/ruby/runner.rb" --all-steps --profile ruby --no-expected-failures --event "${{ github.event_name }}" --job ruby.yml/conformance --run-id "${{ runner.os == 'Linux' && 'ruby-conformance-linux-ruby-ruby-' || runner.os == 'macOS' && 'ruby-conformance-macos-ruby-ruby-' || 'ruby-conformance-windows-ruby-ruby-' }}${{ matrix.ruby }}" --runtime-instance "ruby-${{ matrix.ruby }}" --build-variant ruby --report ruby-report.json
       - name: Native prediction vectors (installed gem)
         env:
           OTC_RUBY_USE_INSTALLED: "1"
@@ -270,7 +270,7 @@ jobs:
       - name: Complete profile without optional zone data
         run: |
           gems="$RUNNER_TEMP/gems-no-tz"
-          GEM_HOME="$gems" GEM_PATH="$gems" uv run conformance/driver.py --runner "ruby conformance/runners/ruby/runner.rb" --profile ruby-no-tz --all-steps --no-expected-failures --report ruby-no-tz-report.json
+          GEM_HOME="$gems" GEM_PATH="$gems" uv run conformance/driver.py --runner "ruby conformance/runners/ruby/runner.rb" --profile ruby-no-tz --all-steps --no-expected-failures --run-id ruby-conformance-no-tz-windows-windows-ruby-no-tz-ruby-3.3 --event "${{ github.event_name }}" --job ruby.yml/conformance-no-tz-windows --runtime-instance ruby-3.3 --build-variant ruby-no-tz --report ruby-no-tz-report.json
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -280,7 +280,7 @@ jobs:
           if-no-files-found: error
 
   ci:
-    name: "${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'Ruby CI (branch push)' || 'Ruby CI' }}"
+    name: Ruby CI
     if: always()
     needs:
     - build-test
