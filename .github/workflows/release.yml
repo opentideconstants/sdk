@@ -1,16 +1,229 @@
-name: Release
+name: Five-library release gate
 
-on:
+'on':
+  # PR admission remains held; manual post-merge collection only.
   workflow_dispatch:
+    inputs:
+      intended_tag:
+        description: Intended vVERSION (validation only; no tag is created)
+        type: string
+        required: true
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  registration-stub:
-    runs-on: ubuntu-latest
+  release-gate:
+    # This resulting-default-branch check does not qualify a pre-merge candidate.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
-      - name: Require the candidate workflow ref
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+        with: { ruby-version: '3.4' }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with: { python-version: '3.12' }
+      - name: Shared gate interface
+        run: ruby -c tools/check_versions.rb
+      - name: Collect immutable same-subject producer artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SUBJECT: ${{ github.event.pull_request.head.sha || github.sha }}
+          GATE_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          echo '::error::Registration stub only. Select the candidate ref containing the substantive workflow.'
-          exit 1
+          ruby <<'RUBY'
+          require 'json'
+          require 'open3'
+          require 'fileutils'
+          require 'digest'
+          require_relative './conformance/tools/check_coverage'
+          mode = ENV.fetch('GATE_MODE')
+          subject = ENV.fetch('SUBJECT')
+          abort 'invalid subject' unless subject.match?(/\A[0-9a-f]{40}\z/)
+          if mode == 'full'
+              abort 'full dry-run requires resulting default branch' unless ENV.fetch('GITHUB_REF') == "refs/heads/#{ENV.fetch('DEFAULT_BRANCH')}"
+          end
+          producer_event = ENV.fetch('GITHUB_EVENT_NAME')
+          rows = RequirementSelection.select(JSON.parse(File.read('conformance/runs.json')).fetch('runs'),
+              requirement: mode, event: producer_event)
+          paths = rows.map { |row| ".github/workflows/#{row.fetch('job').split('/').first}" }.uniq.sort
+          abort 'empty required producer set' if paths.empty?
+          deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 1200
+          selected = nil
+          loop do
+              output, _, status = Open3.capture3('gh', 'api', '--paginate', '--slurp',
+                  "repos/{owner}/{repo}/actions/runs?head_sha=#{subject}&event=#{producer_event}&per_page=100")
+              abort 'cannot read same-subject workflow status' unless status.success?
+              runs = JSON.parse(output).flat_map { |page| page.fetch('workflow_runs') }
+              selected = paths.map do |path|
+                  runs.select { |run| run.fetch('path') == path && run.fetch('head_sha') == subject && run.fetch('event') == producer_event }
+                      .max_by { |run| [run.fetch('id'), run.fetch('run_attempt')] }
+              end
+              selected.compact.each do |run|
+                  if run.fetch('status') == 'completed' && run.fetch('conclusion') != 'success'
+                      abort "required producer failed/skipped/cancelled: #{run.fetch('path')}"
+                  end
+              end
+              break if selected.all? { |run| run && run.fetch('status') == 'completed' && run.fetch('conclusion') == 'success' }
+              abort 'required same-subject producers absent or incomplete; admission remains held' if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+              sleep 15
+          end
+          FileUtils.mkdir_p(%w[gate-evidence/reports gate-evidence/raw])
+          manifest = selected.map { |run| run.slice('id', 'run_attempt', 'path', 'head_sha', 'event', 'status', 'conclusion') }
+          File.write('gate-evidence/producer-runs.json', JSON.pretty_generate(manifest) + "\n")
+          selected.each do |run|
+              destination = "gate-evidence/raw/#{run.fetch('id')}"
+              _, _, status = Open3.capture3('gh', 'run', 'download', run.fetch('id').to_s, '--dir', destination)
+              abort "producer artifacts unavailable: #{run.fetch('path')}" unless status.success?
+          end
+          raw_hashes = Dir.glob('gate-evidence/raw/**/*').select { |path| File.file?(path) }
+              .sort.to_h { |path| [path, Digest::SHA256.file(path).hexdigest] }
+          File.write('gate-evidence/raw-artifact-sha256.json', JSON.pretty_generate(raw_hashes) + "\n")
+          # BEGIN authoritative artifact contract (also replayed locally without network).
+          require 'yaml'
+          all_rows = JSON.parse(File.read('conformance/runs.json')).fetch('runs')
+          contract = lambda do |row|
+              workflow, job = row.fetch('job').split('/')
+              filename = case workflow
+              when 'parity.yml'
+                  job == 'compare' ? 'prediction-report.json' : "profiles/#{row.fetch('id')}.json"
+              when 'python.yml', 'c.yml'
+                  job == 'conformance-fetch' ? 'conformance-fetch-report.json' : 'conformance-report.json'
+              when 'ruby.yml'
+                  job == 'conformance-no-tz-windows' ? 'ruby-no-tz-report.json' : 'ruby-report.json'
+              when 'typescript.yml' then 'ts-node-report.json'
+              when 'cross.yml' then 'cross-report.json'
+              else abort "no authoritative artifact contract: #{row.fetch('job')}"
+              end
+              steps = YAML.safe_load(File.read(".github/workflows/#{workflow}")).fetch('jobs').fetch(job).fetch('steps')
+              upload = steps.find do |step|
+                  step.fetch('uses', '').start_with?('actions/upload-artifact@') &&
+                      (workflow == 'parity.yml' || step.fetch('with').fetch('path').lines.map(&:strip).include?(filename))
+              end
+              abort "missing producer upload contract: #{row.fetch('job')}" unless upload
+              values = { 'os' => row.fetch('os'), 'python' => row.fetch('runtime_instance').delete_prefix('python-'),
+                  'ruby' => row.fetch('runtime_instance').delete_prefix('ruby-'),
+                  'node' => row.fetch('runtime_instance').delete_prefix('node-'), 'cc' => row.fetch('runtime_instance') }
+              name = upload.fetch('with').fetch('name').gsub(/\$\{\{\s*matrix\.(\w+)\s*\}\}/) { values.fetch(Regexp.last_match(1)) }
+              abort "unresolved producer artifact name: #{name}" if name.include?('$' + '{{')
+              diagnostics = upload.fetch('with').fetch('path').lines.map(&:strip).select { |path| path.end_with?('.json') && path != filename }
+              [name, filename, diagnostics]
+          end
+          stage_reports = lambda do |required_rows, raw_root, report_root, source, event|
+              diagnostic_paths = required_rows.flat_map do |row|
+                  artifact, _, paths = contract.call(row)
+                  paths.map { |path| File.join(artifact, path) }
+              end
+              # Noncanonical browser/Swift jobs upload diagnostic reports only.
+              required_rows.map { |row| row.fetch('job').split('/').first }.uniq.each do |workflow|
+                  YAML.safe_load(File.read(".github/workflows/#{workflow}")).fetch('jobs').each do |job, body|
+                      next if all_rows.any? { |row| row.fetch('job') == "#{workflow}/#{job}" }
+                      body.fetch('steps', []).each do |step|
+                          next unless step.fetch('uses', '').start_with?('actions/upload-artifact@')
+                          name = step.fetch('with').fetch('name')
+                          next if name.include?('$' + '{{')
+                          step.fetch('with').fetch('path').lines.map(&:strip).each do |path|
+                              diagnostic_paths << File.join(name, path) if path.end_with?('.json')
+                          end
+                      end
+                  end
+              end
+              expected = required_rows.to_h do |row|
+                  artifact, filename = contract.call(row)
+                  [File.join(artifact, filename), [row.fetch('id'), false]]
+              end
+              key = RequirementSelection.event_key(requirement: mode, event: event)
+              required_rows.select { |row| row['kind'] == 'prediction-comparison' }.each do |comparison|
+                  comparison.fetch('members').each do |name, member|
+                      next if member.key?('events') && !member.fetch('events').include?(key)
+                      producer = required_rows.find { |row| row.fetch('id') == member.fetch('source_run') }
+                      abort "comparison producer is not selected: #{name}" unless producer
+                      artifact, = contract.call(producer)
+                      expected[File.join(artifact, 'recordings', "#{name}.json")] = [producer.fetch('id'), true]
+                  end
+              end
+              # Unknown evidence is never silently dropped. Known diagnostics stay raw.
+              Dir.glob(File.join(raw_root, '**/*.json')).sort.each do |path|
+                  document = JSON.parse(File.read(path))
+                  next unless document.is_a?(Hash)
+                  id = document.dig('metadata', 'run_id')
+                  abort "unknown producer evidence: #{path}" if id && !all_rows.any? { |row| row.fetch('id') == id }
+                  relative = path.delete_prefix("#{raw_root}/")
+                  report_like = document.key?('runner') || document.key?('cases') && document.key?('counts')
+                  vector = document.key?('vectors') && document.key?('pins') && !document.key?('cases') && !document.key?('metadata')
+                  if report_like && !vector && !expected.key?(relative) && !diagnostic_paths.include?(relative)
+                      abort "undeclared report evidence: #{path}"
+                  end
+                  if relative.match?(%r{\Aparity-(?:linux|macos)/(?:profiles|recordings)/|\Aparity-comparison/}) && !expected.key?(relative)
+                      abort "unprescribed authoritative evidence: #{path}"
+                  end
+              end
+              expected.each do |relative, (id, recording)|
+                  path = File.join(raw_root, relative)
+                  abort "missing authoritative artifact: #{relative}" unless File.file?(path) && !File.symlink?(path)
+                  document = JSON.parse(File.read(path))
+                  metadata = document.fetch('metadata')
+                  abort "wrong authoritative identity: #{relative}" unless metadata.fetch('run_id') == id
+                  abort "wrong authoritative source: #{relative}" unless metadata.fetch('source_commit') == source
+                  abort "wrong authoritative event: #{relative}" unless metadata.fetch('event') == event
+                  abort "invalid authoritative recording: #{relative}" if recording && !PredictionComparison.raw_recording?(document)
+                  destination = File.join(report_root, relative)
+                  FileUtils.mkdir_p(File.dirname(destination))
+                  FileUtils.cp(path, destination)
+                  abort "artifact bytes changed: #{relative}" unless Digest::SHA256.file(path).hexdigest == Digest::SHA256.file(destination).hexdigest
+              end
+          end
+          # END authoritative artifact contract.
+          selected.each do |run|
+              required_rows = rows.select { |row| ".github/workflows/#{row.fetch('job').split('/').first}" == run.fetch('path') }
+              stage_reports.call(required_rows, "gate-evidence/raw/#{run.fetch('id')}", "gate-evidence/reports/#{run.fetch('id')}", subject, producer_event)
+          end
+          hashes = Dir.glob('gate-evidence/reports/**/*').select { |path| File.file?(path) }
+              .sort.to_h { |path| [path, Digest::SHA256.file(path).hexdigest] }
+          tree, _, status = Open3.capture3('git', 'rev-parse', 'HEAD^{tree}')
+          abort 'cannot bind source tree' unless status.success?
+          receipt = { 'subject' => subject, 'tree' => tree.strip, 'version' => File.read('VERSION').strip,
+              'mode' => mode, 'event' => producer_event, 'required_rows' => rows.map { |row| row.fetch('id') },
+              'artifact_sha256' => hashes, 'raw_artifact_sha256' => raw_hashes }
+          File.write('gate-evidence/input-receipt.json', JSON.pretty_generate(receipt) + "\n")
+          RUBY
+      - name: Same nonpublishing PR/full gate
+        env:
+          GATE_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
+          SUBJECT: ${{ github.event.pull_request.head.sha || github.sha }}
+          INTENDED_TAG: ${{ inputs.intended_tag }}
+        run: |
+          ruby <<'RUBY'
+          require 'open3'
+          mode = ENV.fetch('GATE_MODE')
+          version = File.read('VERSION').strip
+          tag = mode == 'pr' ? "v#{version}" : ENV.fetch('INTENDED_TAG')
+          stdout, stderr, status = Open3.capture3('ruby', 'tools/check_versions.rb', '--mode', mode, '--event', ENV.fetch('GITHUB_EVENT_NAME'), '--subject', ENV.fetch('SUBJECT'),
+              '--intended-tag', tag, '--reports', 'gate-evidence/reports')
+          File.write('gate-evidence/gate.stdout', stdout)
+          File.write('gate-evidence/gate.stderr', stderr)
+          File.write('gate-evidence/gate.exit', "#{status.exitstatus}\n")
+          print stdout
+          warn stderr unless stderr.empty?
+          exit status.exitstatus
+          RUBY
+      - name: Preserve exact gate inputs for inspection and retry
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gate-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: gate-evidence
+          if-no-files-found: warn
+          retention-days: 30
+
+# Publication capability is held. There is no release environment, write token,
+# registry action, tag trigger or publisher in PR or manual dry-run.
+# Publication setup must add a protected, approved full-gate consumer and retain
+# exact built package bytes for retry; it must never resurrect per-library paths.
