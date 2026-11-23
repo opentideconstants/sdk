@@ -340,6 +340,11 @@ jobs:
           rescue StandardError, Interrupt => error
               state[:status] = 'FAIL'
               state[:error_class] = error.class.name
+              diagnostic = error.message.encode('UTF-8', invalid: :replace, undef: :replace)
+              diagnostic.gsub!(%r{https?://[^/\s@]+@}, '[REDACTED-URL]')
+              diagnostic.gsub!(/(?:gh[pousr]_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]+/, '[REDACTED]')
+              state[:error_message] = diagnostic.byteslice(0, 4096).scrub('')
+              state[:error_message_truncated] = diagnostic.bytesize > 4096
               warn "Android transport failed at #{state[:failure_stage]}; inspect bounded evidence"
               exit 1
           ensure
