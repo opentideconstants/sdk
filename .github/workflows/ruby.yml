@@ -12,15 +12,6 @@ name: Ruby SDK
     - conformance/runners/ruby/**
     - "!conformance/server.py"
   pull_request:
-    paths:
-    - ".github/workflows/ruby.yml"
-    - ".gitattributes"
-    - ruby/**
-    - tests/**
-    - conformance/**
-    - "!conformance/runners/**"
-    - conformance/runners/ruby/**
-    - "!conformance/server.py"
   workflow_dispatch:
     inputs:
       mode:
