@@ -13,16 +13,6 @@ name: Cross-SDK cases
     - js/**
     - swift/**
   pull_request:
-    paths:
-    - ".github/workflows/cross.yml"
-    - ".gitattributes"
-    - tests/**
-    - conformance/**
-    - c/**
-    - python/**
-    - ruby/**
-    - js/**
-    - swift/**
   workflow_dispatch:
     inputs:
       mode:
