@@ -52,6 +52,7 @@ jobs:
               output = +''
               truncated = false
               status = nil
+              completed = false
               Open3.popen2e(*argv, pgroup: true) do |stdin, stream, child|
                   reader = Thread.new do
                       loop do
@@ -69,15 +70,17 @@ jobs:
                           stdin.close
                           status = child.value
                           reader.value
+                          completed = true
                       end
                   ensure
-                      unless status
+                      unless completed
                           begin
                               Process.kill('KILL', -child.pid)
                           rescue Errno::ESRCH
                               # The owned process group has already exited.
                           end
                           child.value
+                          reader.kill
                       end
                       reader.value
                       safe = output.encode('UTF-8', invalid: :replace, undef: :replace)
