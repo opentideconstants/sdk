@@ -83,10 +83,14 @@ jobs:
                                     reader.kill
                                 end
                                 reader.value
-                                safe = output.encode('UTF-8', invalid: :replace, undef: :replace)
+                                safe = output.dup.force_encoding('UTF-8').scrub
                                 safe.gsub!(%r{https?://[^/\s@]+@}, '[REDACTED-URL]')
                                 safe.gsub!(/(?:gh[pousr]_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]+/, '[REDACTED]')
-                                safe << "\nTRUNCATED: command output exceeded 512 KiB\n" if truncated
+                                truncated ||= safe.bytesize > 512 * 1024
+                                if truncated
+                                    marker = "\nTRUNCATED: command output exceeded 512 KiB\n"
+                                    safe = safe.byteslice(0, 512 * 1024 - marker.bytesize).scrub('') << marker
+                                end
                                 File.write(File.join(@evidence, "#{name}.log"), safe)
                             end
                         end
