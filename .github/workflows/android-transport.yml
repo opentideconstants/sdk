@@ -19,6 +19,15 @@ jobs:
             -   uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
                 with:
                     persist-credentials: false
+            -   name: Install emulator runtime libraries
+                shell: ruby {0}
+                run: |
+                    system('sudo', 'apt-get', 'update') or abort 'apt metadata update failed'
+                    system('sudo', 'apt-get', 'install', '-y', '--no-install-recommends',
+                        'libbsd0', 'libdbus-1-3', 'libdrm2', 'libexpat1', 'libgbm1',
+                        'libice6', 'libnspr4', 'libnss3', 'libpng16-16t64', 'libpulse0',
+                        'libsm6', 'libx11-6', 'libxcb1', 'libxext6', 'libxi6',
+                        'libxkbfile1') or abort 'emulator runtime library installation failed'
             -   name: Build unchanged probe and run two owned KVM emulators
                 timeout-minutes: 39
                 env:
