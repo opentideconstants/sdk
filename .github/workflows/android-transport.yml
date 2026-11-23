@@ -143,7 +143,7 @@ jobs:
                             'conformance/runners/kotlin/transport_probe.rb' => '3676f9783685753a36359795eb049c9d697499cbd35778fcd81ce966bd401d6c',
                             'kotlin/build.gradle.kts' => '075fec1015d4cb6d05ce1c2773f3aee8243e6a44ffcf5fe088625c334aedd359',
                             'kotlin/gradle.properties' => '0ef1d3b781f66ed1d8b1abb844eccb7030c2f3fcf54c9fe83a65e6c0b7a23eab',
-                            'kotlin/gradle/verification-metadata.xml' => 'e381995a4a8aa242bb36bc7b3bad7b7bbfb2f2cce5f876ea771efeda50c0cdd2',
+                            'kotlin/gradle/verification-metadata.xml' => 'b101acb2aceb94bb2a26f941e8c80b19b934ad315c33df1e98cb636d9438bb0a',
                             'kotlin/gradle/wrapper/gradle-wrapper.jar' => '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8',
                             'kotlin/gradle/wrapper/gradle-wrapper.properties' => 'adf232c9285776c3f1c647fb178f0ad0ded13e3b2485341982de110708c36e70',
                             'kotlin/gradlew' => 'a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59',
