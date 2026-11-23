@@ -12,15 +12,6 @@ name: C SDK
     - conformance/runners/c/**
     - "!conformance/server.py"
   pull_request:
-    paths:
-    - ".github/workflows/c.yml"
-    - ".gitattributes"
-    - c/**
-    - tests/**
-    - conformance/**
-    - "!conformance/runners/**"
-    - conformance/runners/c/**
-    - "!conformance/server.py"
   workflow_dispatch:
     inputs:
       mode:
