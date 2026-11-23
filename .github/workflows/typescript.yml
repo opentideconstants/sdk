@@ -12,15 +12,6 @@ name: Typescript SDK
     - conformance/runners/node/**
     - "!conformance/server.py"
   pull_request:
-    paths:
-    - ".github/workflows/typescript.yml"
-    - ".gitattributes"
-    - js/**
-    - tests/**
-    - conformance/**
-    - "!conformance/runners/**"
-    - conformance/runners/node/**
-    - "!conformance/server.py"
   workflow_dispatch:
     inputs:
       mode:
