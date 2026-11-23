@@ -131,7 +131,9 @@ jobs:
                         disk = run("#{label}-disk", 'df', '-Pk', ENV.fetch('RUNNER_TEMP')).lines.last.split[3].to_i * 1024
                         memory = File.read('/proc/meminfo')[/^MemAvailable:\s+(\d+)/, 1].to_i * 1024
                         File.write(File.join(@evidence, "#{label}-resources.json"), JSON.pretty_generate({free_disk_bytes: disk, available_memory_bytes: memory}))
-                        raise 'insufficient free disk or memory; no broad cleanup permitted' unless disk >= disk_gib * 1024**3 && memory >= 3 * 1024**3
+                        # Native API26 requires 7372.80 MB (MiB); round up and retain 1 GiB headroom.
+                        required_disk = [disk_gib * 1024**3, (7373 + 1024) * 1024**2].max
+                        raise "insufficient free disk or memory; require #{required_disk} disk bytes including emulator headroom" unless disk >= required_disk && memory >= 3 * 1024**3
                     end
 
                     begin
@@ -168,6 +170,18 @@ jobs:
                         cpu = run('cpu', 'getconf', '_NPROCESSORS_ONLN').to_i
                         raise 'at least two CPUs required' unless cpu >= 2
                         File.write(File.join(evidence, 'host.json'), JSON.pretty_generate({os: 'Linux', arch: 'x86_64', cpu_count: cpu, image: ENV['ImageOS'], image_version: ENV['ImageVersion'], memory: File.read('/proc/meminfo').lines.grep(/^MemTotal:/).join.strip, kvm: 'character/readable/writable'}))
+                        # These four unused toolchains may be removed only on the ephemeral hosted runner.
+                        raise 'toolchain cleanup requires GitHub-hosted Actions runner' unless ENV['GITHUB_ACTIONS'] == 'true' && ENV['RUNNER_ENVIRONMENT'] == 'github-hosted'
+                        cleanup_disk = {}
+                        ['before', 'after'].each do |phase|
+                            run("runner-cleanup-#{phase}-df-readable", 'df', '-h', ENV.fetch('RUNNER_TEMP'))
+                            bytes = run("runner-cleanup-#{phase}-df", 'df', '-Pk', ENV.fetch('RUNNER_TEMP')).lines.last.split[3].to_i * 1024
+                            cleanup_disk[phase] = {available_bytes: bytes, available_gib: bytes.fdiv(1024**3)}
+                            File.write(File.join(evidence, 'runner-cleanup-disk.json'), JSON.pretty_generate(cleanup_disk))
+                            if phase == 'before'
+                                run('runner-toolchain-cleanup', 'sudo', 'rm', '-rf', '--', '/usr/share/dotnet', '/opt/ghc', '/usr/local/.ghcup', '/opt/hostedtoolcache/CodeQL')
+                            end
+                        end
                         resources('setup', 10)
 
                         command_tools = File.join(ENV.fetch('ANDROID_HOME'), 'cmdline-tools/latest')
@@ -254,6 +268,7 @@ jobs:
                             startup = +''
                             truncated = false
                             installed_image = false
+                            device_ready = false
                             state[:failure_stage] = "api#{api}-install"
                             state[:rows][api] = 'RUNNING'
                             write_state.call
@@ -267,6 +282,11 @@ jobs:
                                 raise 'installed image revision drift' unless local.attributes['path'] == image && revision(local) == expected_revision
                                 File.write(File.join(row, 'image-package.xml'), image_xml.to_s)
                                 run("api#{api}-avd", avdmanager, 'create', 'avd', '--name', avd, '--package', image, '--path', File.join(ENV.fetch('ANDROID_AVD_HOME'), avd), input: "no\n")
+                                if api == '37.2'
+                                    config = File.join(ENV.fetch('ANDROID_AVD_HOME'), avd, 'config.ini')
+                                    settings = File.readlines(config).reject { |line| line.match?(/\Adisk\.dataPartition\.size\s*=/) }
+                                    File.write(config, settings.join + "disk.dataPartition.size=2048M\n")
+                                end
                                 resources("api#{api}-boot", 2)
                                 state[:failure_stage] = "api#{api}-boot"
                                 write_state.call
@@ -287,6 +307,7 @@ jobs:
                                 end
                                 Timeout.timeout([300, @deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)].min) do
                                     run("api#{api}-wait-device", adb, '-s', 'emulator-5554', 'wait-for-device', seconds: 300)
+                                    device_ready = true
                                     until run("api#{api}-boot-complete", adb, '-s', 'emulator-5554', 'shell', 'getprop', 'sys.boot_completed', seconds: 15) == '1'
                                         sleep 2
                                     end
@@ -303,16 +324,20 @@ jobs:
                                 ids = %w[stdio-env cleartext tls-ca proxy-alias restart isolated-case]
                                 raise 'incomplete transport result' unless result.fetch('result') == 'PASS' && result.fetch('abi') == 'x86_64' && result.fetch('replies').map { |reply| reply.fetch('id') } == ids
                             rescue StandardError, Interrupt
-                                state[:rows][api] = 'FAIL'
+                                state[:rows][api] = state[:failure_stage] == "api#{api}-boot" ? 'BOOT_FAILED' : 'FAIL'
                                 raise
                             ensure
+                                row_error = $!
                                 @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
-                                cleanup = {emulator_reaped: pid.nil?, reverse_empty: pid.nil?, image_removed: !installed_image}
+                                cleanup = {emulator_reaped: pid.nil?, reverse_empty: nil, image_removed: !installed_image}
+                                cleanup[:reverse_status] = 'NOT_RUN_DEVICE_NEVER_UP' unless device_ready
                                 cleanup_errors = []
                                 if pid
                                     begin
-                                        cleanup[:reverse_empty] = run("api#{api}-reverse-after", adb, '-s', 'emulator-5554', 'reverse', '--list', seconds: 10).empty?
-                                        raise 'probe left reverse mappings' unless cleanup[:reverse_empty]
+                                        if device_ready
+                                            cleanup[:reverse_empty] = run("api#{api}-reverse-after", adb, '-s', 'emulator-5554', 'reverse', '--list', seconds: 10).empty?
+                                            raise 'probe left reverse mappings' unless cleanup[:reverse_empty]
+                                        end
                                     rescue StandardError => error
                                         cleanup_errors << error.class.name
                                     ensure
@@ -340,9 +365,9 @@ jobs:
                                 end
                                 cleanup[:errors] = cleanup_errors
                                 File.write(File.join(row, 'teardown.json'), JSON.pretty_generate(cleanup))
-                                unless cleanup_errors.empty? && cleanup.values_at(:emulator_reaped, :reverse_empty, :image_removed).all?
-                                    state[:rows][api] = 'FAIL'
-                                    raise 'owned teardown failed; no next row'
+                                unless cleanup_errors.empty? && cleanup.values_at(:emulator_reaped, :image_removed).all? && (!device_ready || cleanup[:reverse_empty])
+                                    state[:rows][api] = 'FAIL' unless row_error
+                                    raise 'owned teardown failed; no next row' unless row_error
                                 end
                             end
                             state[:rows][api] = 'PASS'
