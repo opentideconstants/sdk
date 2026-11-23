@@ -1,0 +1,389 @@
+name: Android transport
+
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-transport
+  cancel-in-progress: false
+
+jobs:
+  transport:
+    name: Linux x86_64 KVM / API26 then API37.2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build unchanged probe and run two owned KVM emulators
+        timeout-minutes: 39
+        env:
+          ANDROID_TRANSPORT_WORKFLOW_SHA: ${{ github.workflow_sha }}
+        shell: ruby {0}
+        run: |
+          require 'json'
+          require 'digest'
+          require 'fileutils'
+          require 'open3'
+          require 'timeout'
+          require 'rexml/document'
+          require 'rexml/xpath'
+
+          root = Dir.pwd
+          owned = File.join(ENV.fetch('RUNNER_TEMP'), 'android-transport')
+          evidence = File.join(owned, 'evidence')
+          sdk = File.join(owned, 'sdk')
+          FileUtils.mkdir_p([evidence, sdk])
+          @evidence = evidence
+          @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 1200
+          state = {status: 'RUNNING', failure_stage: 'host', rows: {'26' => 'NOT_RUN', '37.2' => 'NOT_RUN'}}
+          write_state = -> { File.write(File.join(evidence, 'RUN.json'), JSON.pretty_generate(state)) }
+          write_state.call
+          trap('TERM') { raise Interrupt, 'job terminated' }
+
+          # Commands have owned process groups, bounded output, and a shared phase deadline.
+          def run(name, *argv, seconds: 120, input: '')
+              remaining = @deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+              raise "phase deadline before #{name}" unless remaining.positive?
+              output = +''
+              truncated = false
+              status = nil
+              Open3.popen2e(*argv, pgroup: true) do |stdin, stream, child|
+                  reader = Thread.new do
+                      loop do
+                          chunk = stream.readpartial(16_384)
+                          room = 512 * 1024 - output.bytesize
+                          output << chunk.byteslice(0, [room, 0].max)
+                          truncated = true if chunk.bytesize > room
+                      end
+                  rescue EOFError
+                      nil
+                  end
+                  begin
+                      Timeout.timeout([seconds, remaining].min) do
+                          stdin.write(input)
+                          stdin.close
+                          status = child.value
+                          reader.value
+                      end
+                  ensure
+                      unless status
+                          begin
+                              Process.kill('KILL', -child.pid)
+                          rescue Errno::ESRCH
+                              # The owned process group has already exited.
+                          end
+                          child.value
+                      end
+                      reader.value
+                      safe = output.encode('UTF-8', invalid: :replace, undef: :replace)
+                      safe.gsub!(%r{https?://[^/\s@]+@}, '[REDACTED-URL]')
+                      safe.gsub!(/(?:gh[pousr]_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]+/, '[REDACTED]')
+                      safe << "\nTRUNCATED: command output exceeded 512 KiB\n" if truncated
+                      File.write(File.join(@evidence, "#{name}.log"), safe)
+                  end
+              end
+              raise "command failed: #{name}" unless status.success?
+              output.strip
+          end
+
+          def package(document, path)
+              REXML::XPath.match(document, '//remotePackage').find { |node| node.attributes['path'] == path && stable?(node) } or raise "package absent: #{path}"
+          end
+
+          def revision(node)
+              %w[major minor micro].filter_map { |key| node.elements["revision/#{key}"]&.text }.join('.')
+          end
+
+          def stable?(node)
+              node.attributes['obsolete'] != 'true' && node.elements['channelRef']&.attributes&.[]('ref') == 'channel-0' && node.elements['type-details/codename']&.text.to_s.empty?
+          end
+
+          def verify_package(document, path, expected_revision, checksum)
+              node = package(document, path)
+              raise "package drift: #{path}" unless stable?(node) && revision(node) == expected_revision
+              archives = REXML::XPath.match(node, 'archives/archive').select { |entry| entry.elements['host-os'].nil? || entry.elements['host-os'].text == 'linux' }
+              raise "archive drift: #{path}" unless archives.size == 1 && archives.first.elements['complete/checksum'].text == checksum
+              {path: path, revision: revision(node), sha1: checksum, bytes: archives.first.elements['complete/size'].text.to_i}
+          end
+
+          def resources(label, disk_gib)
+              disk = run("#{label}-disk", 'df', '-Pk', ENV.fetch('RUNNER_TEMP')).lines.last.split[3].to_i * 1024
+              memory = File.read('/proc/meminfo')[/^MemAvailable:\s+(\d+)/, 1].to_i * 1024
+              File.write(File.join(@evidence, "#{label}-resources.json"), JSON.pretty_generate({free_disk_bytes: disk, available_memory_bytes: memory}))
+              raise 'insufficient free disk or memory; no broad cleanup permitted' unless disk >= disk_gib * 1024**3 && memory >= 3 * 1024**3
+          end
+
+          begin
+              state[:failure_stage] = 'source-bindings'
+              write_state.call
+              bindings = {
+                  'conformance/runners/kotlin/build.gradle.kts' => '759d31d8538b8abc41a098b48c8a9164c5560208ecc63c5ce81152821936cc90',
+                  'conformance/runners/kotlin/src/main/kotlin/org/opentideconstants/conformance/Transport.kt' => '1396aad331a3759b3b8c9ecbb95de63fb7eec5ec42e02760824f7077107c8aa5',
+                  'conformance/runners/kotlin/transport_probe.rb' => '3676f9783685753a36359795eb049c9d697499cbd35778fcd81ce966bd401d6c',
+                  'kotlin/build.gradle.kts' => '075fec1015d4cb6d05ce1c2773f3aee8243e6a44ffcf5fe088625c334aedd359',
+                  'kotlin/gradle.properties' => '0ef1d3b781f66ed1d8b1abb844eccb7030c2f3fcf54c9fe83a65e6c0b7a23eab',
+                  'kotlin/gradle/verification-metadata.xml' => 'e381995a4a8aa242bb36bc7b3bad7b7bbfb2f2cce5f876ea771efeda50c0cdd2',
+                  'kotlin/gradle/wrapper/gradle-wrapper.jar' => '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8',
+                  'kotlin/gradle/wrapper/gradle-wrapper.properties' => 'adf232c9285776c3f1c647fb178f0ad0ded13e3b2485341982de110708c36e70',
+                  'kotlin/gradlew' => 'a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59',
+                  'kotlin/gradlew.bat' => '31ec098bd961c460b62875950c3eff5c8213bcb0bbde38d769b88512877fd21f',
+                  'kotlin/samples/android/build.gradle.kts' => '2b24406fa31d2461cb2276f2ec52ecef0133ba8bc26bf7d4c0360b36bea7b6b3',
+                  'kotlin/samples/android/src/main/AndroidManifest.xml' => 'af49aeda4f2f10bfa9e8c712a13ced0984f2592a05df0dbc16484b069f9c2eeb',
+                  'kotlin/settings.gradle.kts' => '0aef684e608a2f422c7c9f3128dcd509d9f14d9389148ad00c7145951f048fdf'
+              }
+              bindings.each do |path, expected|
+                  raise "source drift: #{path}" unless Digest::SHA256.file(path).hexdigest == expected
+              end
+              head = run('commit', 'git', 'rev-parse', 'HEAD')
+              raise 'checkout/run head mismatch' unless head == ENV.fetch('GITHUB_SHA')
+              File.write(File.join(evidence, 'source.json'), JSON.pretty_generate({commit: head, tree: run('tree', 'git', 'rev-parse', 'HEAD^{tree}'), workflow_commit: ENV.fetch('ANDROID_TRANSPORT_WORKFLOW_SHA'), workflow_sha256: Digest::SHA256.file('.github/workflows/android-transport.yml').hexdigest, sources: bindings}))
+              state[:failure_stage] = 'host'
+              write_state.call
+              raise 'Linux x86_64 required' unless run('os', 'uname', '-s') == 'Linux' && run('arch', 'uname', '-m') == 'x86_64'
+              raise 'KVM character device required' unless File.chardev?('/dev/kvm')
+              # Only the ephemeral runner KVM device permissions may be adjusted.
+              run('kvm-permission', 'sudo', 'chmod', 'a+rw', '/dev/kvm') unless File.readable?('/dev/kvm') && File.writable?('/dev/kvm')
+              raise 'readable/writable KVM required' unless File.readable?('/dev/kvm') && File.writable?('/dev/kvm')
+              cpu = run('cpu', 'getconf', '_NPROCESSORS_ONLN').to_i
+              raise 'at least two CPUs required' unless cpu >= 2
+              File.write(File.join(evidence, 'host.json'), JSON.pretty_generate({os: 'Linux', arch: 'x86_64', cpu_count: cpu, image: ENV['ImageOS'], image_version: ENV['ImageVersion'], memory: File.read('/proc/meminfo').lines.grep(/^MemTotal:/).join.strip, kvm: 'character/readable/writable'}))
+              resources('setup', 10)
+
+              command_tools = File.join(ENV.fetch('ANDROID_HOME'), 'cmdline-tools/latest')
+              raise 'runner Android command-line tools absent' unless File.executable?(File.join(command_tools, 'bin/sdkmanager')) && File.executable?(File.join(command_tools, 'bin/avdmanager'))
+              FileUtils.mkdir_p(File.join(sdk, 'cmdline-tools'))
+              FileUtils.cp_r(File.realpath(command_tools), File.join(sdk, 'cmdline-tools/latest'))
+              manager = File.join(sdk, 'cmdline-tools/latest/bin/sdkmanager')
+              avdmanager = File.join(sdk, 'cmdline-tools/latest/bin/avdmanager')
+              ENV['JAVA_HOME'] = ENV.fetch('JAVA_HOME_17_X64')
+              ENV['PATH'] = "#{ENV.fetch('JAVA_HOME')}/bin:#{ENV.fetch('PATH')}"
+              ENV['ANDROID_HOME'] = sdk
+              ENV['ANDROID_SDK_ROOT'] = sdk
+              ENV['ANDROID_USER_HOME'] = File.join(owned, 'android-user')
+              ENV['ANDROID_AVD_HOME'] = File.join(owned, 'avd')
+              ENV['GRADLE_USER_HOME'] = File.join(owned, 'gradle')
+              FileUtils.mkdir_p([ENV['ANDROID_USER_HOME'], ENV['ANDROID_AVD_HOME']])
+              java = run('java', 'java', '-version')
+              raise 'JDK17 required' unless java.match?(/version "17\./)
+              run('sdkmanager-version', manager, '--version')
+
+              state[:failure_stage] = 'metadata'
+              write_state.call
+              repositories = {
+                  'android' => 'https://dl.google.com/android/repository/repository2-3.xml',
+                  'images' => 'https://dl.google.com/android/repository/sys-img/google_apis/sys-img2-3.xml'
+              }
+              documents = repositories.transform_values.with_index do |url, index|
+                  path = File.join(owned, "metadata-#{index}.xml")
+                  run("metadata-#{index}", 'curl', '--fail', '--silent', '--show-error', '--location', '--max-time', '60', '--max-filesize', '8388608', '--output', path, url)
+                  REXML::Document.new(File.read(path))
+              end
+              platforms = REXML::XPath.match(documents.fetch('android'), '//remotePackage').select { |node| stable?(node) && node.attributes['path'].match?(/\Aplatforms;android-\d+(?:\.\d+)?\z/) }
+              newest = platforms.max_by { |node| node.attributes['path'].split('android-').last.split('.').map(&:to_i) }
+              raise 'newest stable platform drift; refresh approved packet' unless newest && newest.attributes['path'] == 'platforms;android-37.2'
+              packages = [
+                  verify_package(documents.fetch('android'), 'emulator', '37.3.10', '5f7314368fc6c05c937f6991bb4106214dc389e7'),
+                  verify_package(documents.fetch('android'), 'build-tools;36.0.0', '36.0.0', 'b0b6376977657e8ad9b969bacf4093601da2c6fb'),
+                  verify_package(documents.fetch('android'), 'platforms;android-26', '2', 'e4ae5d7aa557a3c827135838ee400da8443ac4ef'),
+                  verify_package(documents.fetch('android'), 'platforms;android-37.2', '2', 'd52b3062af96f7c4dfdca5a479cd1db33ae83762'),
+                  verify_package(documents.fetch('images'), 'system-images;android-26;google_apis;x86_64', '16', '0eb13cc91cf164b617eaf85e4030289cb18189de'),
+                  verify_package(documents.fetch('images'), 'system-images;android-37.2;google_apis_ps16k;x86_64', '7', '19653fc402b2bafb02d1619006970318820e3431')
+              ]
+              raise 'platform extension drift' unless package(documents.fetch('android'), 'platforms;android-37.2').elements['type-details/extension-level']&.text == '24'
+              File.write(File.join(evidence, 'packages.json'), JSON.pretty_generate(packages))
+              File.write(File.join(evidence, 'metadata-hashes.json'), JSON.pretty_generate(Dir[File.join(owned, 'metadata-*.xml')].to_h { |path| [File.basename(path), Digest::SHA256.file(path).hexdigest] }))
+              state[:failure_stage] = 'tool-install'
+              write_state.call
+              run('licenses', manager, "--sdk_root=#{sdk}", '--licenses', input: "y\n" * 100)
+              run('tool-install', manager, "--sdk_root=#{sdk}", '--channel=0', 'platform-tools', 'emulator', 'build-tools;36.0.0', 'platforms;android-26', 'platforms;android-37.0', 'platforms;android-37.2', seconds: 600)
+              packages.first(4).each do |entry|
+                  xml = REXML::Document.new(File.read(File.join(sdk, entry.fetch(:path).tr(';', '/'), 'package.xml')))
+                  installed = REXML::XPath.first(xml, '//localPackage')
+                  raise 'installed tool revision drift' unless installed.attributes['path'] == entry.fetch(:path) && revision(installed) == entry.fetch(:revision)
+              end
+              adb = File.join(sdk, 'platform-tools/adb')
+              emulator = File.join(sdk, 'emulator/emulator')
+              run('adb-version', adb, 'version')
+              run('emulator-version', emulator, '-version')
+              acceleration = run('acceleration', emulator, '-accel-check')
+              raise 'usable KVM acceleration required' unless acceleration.match?(/KVM.*(?:installed and usable|is usable)/i)
+              state[:failure_stage] = 'strict-build'
+              write_state.call
+              run('strict-build', './kotlin/gradlew', '-p', 'kotlin', ':transport:transportJar', '--dependency-verification', 'strict', '--no-daemon', '--max-workers=2', '--console=plain', '--project-cache-dir', File.join(owned, 'project-cache'), seconds: 600)
+              compiler = Dir[File.join(ENV.fetch('GRADLE_USER_HOME'), 'caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-compiler-embeddable/2.4.21/*/*.jar')]
+              raise 'pinned compiler not present' unless compiler.size == 1 && Digest::SHA256.file(compiler.first).hexdigest == 'ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02'
+              d8 = File.join(sdk, 'build-tools/36.0.0/d8')
+              run('d8-version', d8, '--version')
+              dex = File.join(owned, 'transport.jar')
+              jar = 'conformance/runners/kotlin/build/libs/otc-art-transport.jar'
+              run('d8', d8, '--min-api', '26', '--lib', File.join(sdk, 'platforms/android-26/android.jar'), '--output', dex, jar)
+              compiled = [compiler.first, jar, dex, 'conformance/runners/kotlin/build/classes/kotlin/main/org/opentideconstants/conformance/Transport.class']
+              File.write(File.join(evidence, 'compiled.json'), JSON.pretty_generate(compiled.to_h { |path| [File.basename(path), {bytes: File.size(path), sha256: Digest::SHA256.file(path).hexdigest}] }))
+
+              # Each row gets seven minutes plus one minute of mandatory owned teardown.
+              [['26', 'google_apis', '16'], ['37.2', 'google_apis_ps16k', '7']].each do |api, tag, expected_revision|
+                  row_seconds = 480
+                  @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + row_seconds - 60
+                  row = File.join(evidence, "api#{api}")
+                  FileUtils.mkdir_p(row)
+                  image = "system-images;android-#{api};#{tag};x86_64"
+                  avd = "android-transport-api#{api.tr('.', '-')}"
+                  pid = nil
+                  reader = nil
+                  startup = +''
+                  truncated = false
+                  installed_image = false
+                  state[:failure_stage] = "api#{api}-install"
+                  state[:rows][api] = 'RUNNING'
+                  write_state.call
+                  begin
+                      resources("api#{api}-install", api == '26' ? 5 : 9)
+                      # This owns only the image beneath our isolated SDK directory.
+                      installed_image = true
+                      run("api#{api}-install", manager, "--sdk_root=#{sdk}", '--channel=0', image, seconds: 240)
+                      image_xml = REXML::Document.new(File.read(File.join(sdk, image.tr(';', '/'), 'package.xml')))
+                      local = REXML::XPath.first(image_xml, '//localPackage')
+                      raise 'installed image revision drift' unless local.attributes['path'] == image && revision(local) == expected_revision
+                      File.write(File.join(row, 'image-package.xml'), image_xml.to_s)
+                      run("api#{api}-avd", avdmanager, 'create', 'avd', '--name', avd, '--package', image, '--path', File.join(ENV.fetch('ANDROID_AVD_HOME'), avd), input: "no\n")
+                      resources("api#{api}-boot", 2)
+                      state[:failure_stage] = "api#{api}-boot"
+                      write_state.call
+                      devices = run("api#{api}-devices-before", adb, 'devices')
+                      raise 'owned emulator serial already occupied' if devices.include?('emulator-5554')
+                      output, input = IO.pipe
+                      pid = Process.spawn(emulator, '-avd', avd, '-port', '5554', '-accel', 'on', '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-no-metrics', '-gpu', 'swiftshader_indirect', '-memory', '2048', '-cores', '2', out: input, err: input, pgroup: true)
+                      input.close
+                      reader = Thread.new do
+                          loop do
+                              chunk = output.readpartial(16_384)
+                              room = 1024 * 1024 - startup.bytesize
+                              startup << chunk.byteslice(0, [room, 0].max)
+                              truncated = true if chunk.bytesize > room
+                          end
+                      rescue EOFError
+                          output.close
+                      end
+                      Timeout.timeout([300, @deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)].min) do
+                          run("api#{api}-wait-device", adb, '-s', 'emulator-5554', 'wait-for-device', seconds: 300)
+                          until run("api#{api}-boot-complete", adb, '-s', 'emulator-5554', 'shell', 'getprop', 'sys.boot_completed', seconds: 15) == '1'
+                              sleep 2
+                          end
+                      end
+                      runtime = %w[ro.build.version.sdk ro.product.cpu.abi ro.build.fingerprint].to_h do |property|
+                          [property, run("api#{api}-#{property}", adb, '-s', 'emulator-5554', 'shell', 'getprop', property)]
+                      end
+                      raise 'wrong emulator ABI/API' unless runtime.fetch('ro.product.cpu.abi') == 'x86_64' && runtime.fetch('ro.build.version.sdk') == (api == '26' ? '26' : '37')
+                      File.write(File.join(row, 'runtime.json'), JSON.pretty_generate(runtime))
+                      state[:failure_stage] = "api#{api}-transport"
+                      write_state.call
+                      run("api#{api}-probe", 'ruby', 'conformance/runners/kotlin/transport_probe.rb', adb, 'emulator-5554', dex, row, seconds: 150)
+                      result = JSON.parse(File.read(File.join(row, 'RESULT.json')))
+                      ids = %w[stdio-env cleartext tls-ca proxy-alias restart isolated-case]
+                      raise 'incomplete transport result' unless result.fetch('result') == 'PASS' && result.fetch('abi') == 'x86_64' && result.fetch('replies').map { |reply| reply.fetch('id') } == ids
+                  rescue StandardError, Interrupt
+                      state[:rows][api] = 'FAIL'
+                      raise
+                  ensure
+                      @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
+                      cleanup = {emulator_reaped: pid.nil?, reverse_empty: pid.nil?, image_removed: !installed_image}
+                      cleanup_errors = []
+                      if pid
+                          begin
+                              cleanup[:reverse_empty] = run("api#{api}-reverse-after", adb, '-s', 'emulator-5554', 'reverse', '--list', seconds: 10).empty?
+                              raise 'probe left reverse mappings' unless cleanup[:reverse_empty]
+                          rescue StandardError => error
+                              cleanup_errors << error.class.name
+                          ensure
+                              begin
+                                  Process.kill('KILL', -pid)
+                              rescue Errno::ESRCH
+                                  # The owned emulator has already exited.
+                              end
+                              Process.waitpid(pid)
+                              cleanup[:emulator_reaped] = true
+                              reader.join(5)
+                              File.write(File.join(row, 'emulator.log'), startup + (truncated ? "\nTRUNCATED\n" : ''))
+                          end
+                      end
+                      if installed_image
+                          begin
+                              run("api#{api}-uninstall", manager, "--sdk_root=#{sdk}", '--uninstall', image, seconds: 40)
+                              cleanup[:image_removed] = !File.exist?(File.join(sdk, image.tr(';', '/')))
+                              raise 'owned image remains' unless cleanup[:image_removed]
+                              FileUtils.rm_rf(File.join(ENV.fetch('ANDROID_AVD_HOME'), avd))
+                              FileUtils.rm_f(File.join(ENV.fetch('ANDROID_AVD_HOME'), "#{avd}.ini"))
+                          rescue StandardError => error
+                              cleanup_errors << error.class.name
+                          end
+                      end
+                      cleanup[:errors] = cleanup_errors
+                      File.write(File.join(row, 'teardown.json'), JSON.pretty_generate(cleanup))
+                      unless cleanup_errors.empty? && cleanup.values_at(:emulator_reaped, :reverse_empty, :image_removed).all?
+                          state[:rows][api] = 'FAIL'
+                          raise 'owned teardown failed; no next row'
+                      end
+                  end
+                  state[:rows][api] = 'PASS'
+                  write_state.call
+              end
+              state[:status] = 'PASS'
+              state[:failure_stage] = nil
+          rescue StandardError, Interrupt => error
+              state[:status] = 'FAIL'
+              state[:error_class] = error.class.name
+              warn "Android transport failed at #{state[:failure_stage]}; inspect bounded evidence"
+              exit 1
+          ensure
+              write_state.call
+          end
+      - name: Bound evidence for success or failure
+        if: always()
+        timeout-minutes: 4
+        shell: ruby {0}
+        run: |
+          require 'json'
+          require 'fileutils'
+          source = File.join(ENV.fetch('RUNNER_TEMP'), 'android-transport/evidence')
+          destination = File.join(ENV.fetch('RUNNER_TEMP'), 'android-transport-upload')
+          FileUtils.mkdir_p(destination)
+          limit = 25 * 1024 * 1024
+          used = 0
+          manifest = {limit_bytes: limit, files: [], omitted: []}
+          files = Dir.glob(File.join(source, '**/*')).select { |path| File.file?(path) && !File.symlink?(path) }
+          # Full structured results precede capped logs. Never invent an absent row PASS.
+          files.sort_by { |path| [File.extname(path) == '.json' ? 0 : 1, path] }.each do |path|
+              relative = path.delete_prefix("#{source}/")
+              next unless %w[.json .log .xml].include?(File.extname(path))
+              size = File.size(path)
+              if used + size > limit - 65_536
+                  manifest[:omitted] << relative
+                  next
+              end
+              target = File.join(destination, relative)
+              FileUtils.mkdir_p(File.dirname(target))
+              FileUtils.cp(path, target)
+              used += size
+              manifest[:files] << {path: relative, bytes: size}
+          end
+          unless File.file?(File.join(destination, 'RUN.json'))
+              File.write(File.join(destination, 'RUN.json'), JSON.pretty_generate({status: 'FAIL', failure_stage: 'setup-before-receipt', rows: {'26' => 'NOT_RUN', '37.2' => 'NOT_RUN'}}))
+          end
+          manifest[:status] = manifest[:omitted].empty? ? 'COMPLETE_AVAILABLE_EVIDENCE' : 'TRUNCATED'
+          File.write(File.join(destination, 'MANIFEST.json'), JSON.pretty_generate(manifest))
+          total = Dir[File.join(destination, '**/*')].select { |path| File.file?(path) }.sum { |path| File.size(path) }
+          abort 'evidence exceeds 25 MiB' unless total <= limit
+          abort 'evidence omitted; inspect manifest' unless manifest[:omitted].empty?
+      - name: Retain bounded evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-transport-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/android-transport-upload/
+          retention-days: 1
+          if-no-files-found: error
