@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
@@ -14,6 +15,12 @@ if (releaseVersion.isFile) {
 
 base {
     archivesName.set("opentideconstants")
+}
+
+tasks.jar {
+    manifest {
+        attributes("Implementation-Version" to project.version.toString())
+    }
 }
 
 kotlin {
@@ -45,5 +52,41 @@ tasks.register("verifyApi26Signature") {
     inputs.files(api26Signature)
     doLast {
         check(api26Signature.singleFile.length() > 0) { "API-26 signature is empty" }
+    }
+}
+
+// Resolve the checker through this project's dependency graph so parallel tasks
+// never resolve another project's configuration under the wrong project lock.
+val checkApiClasspath = configurations.create("checkApiClasspath") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+    }
+}
+dependencies {
+    add(checkApiClasspath.name, project(":kotlin-conformance"))
+}
+
+tasks.register<JavaExec>("checkApi") {
+    dependsOn(tasks.jar)
+    classpath = checkApiClasspath
+    mainClass.set("org.opentideconstants.conformance.CheckApiKt")
+    maxHeapSize = "256m"
+    args("--api", rootProject.file("../conformance/api.json").absolutePath,
+        "--jar", tasks.jar.get().archiveFile.get().asFile.absolutePath)
+}
+
+project(":transport") {
+    pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+        extensions.configure<KotlinJvmProjectExtension> {
+            sourceSets.named("main") {
+                kotlin.exclude(
+                    "org/opentideconstants/conformance/ToolJson.kt",
+                    "org/opentideconstants/conformance/CheckApi.kt",
+                    "org/opentideconstants/conformance/Runner.kt"
+                )
+            }
+        }
     }
 }

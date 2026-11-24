@@ -80,6 +80,21 @@ class NativeNamesTest < Minitest::Test
         assert_includes table, "| enums.qc_flag.fallback:time_base_disputed | FALLBACK_TIME_BASE_DISPUTED |"
     end
 
+    %w[buffer_too_small out_of_memory not_built].each do |code|
+        define_method("test_readme_marks_c_only_#{code}_as_not_applicable") do
+            row = @source.fetch("errors").find { |error| error.fetch("code") == code }
+            assert_equal ["c"], row.fetch("languages")
+            assert_nil row.fetch("kotlin")
+            line = @generator.readme_table.lines.find { |entry| entry.start_with?("| errors.#{code} |") }
+            assert_equal "| errors.#{code} | (not applicable) |\n", line
+        end
+    end
+
+    def test_readme_keeps_not_found_as_a_null_return
+        line = @generator.readme_table.lines.find { |entry| entry.start_with?("| errors.not_found |") }
+        assert_equal "| errors.not_found | (returns null) |\n", line
+    end
+
     def test_decided_android_cache_metadata_preserves_shared_precedence
         cache = @source.fetch("objects").fetch("Client").fetch("members").find { |row| row["name"] == "open" }.fetch("args").find { |row| row["name"] == "cache_dir" }
         defaults = cache["platform_defaults"]

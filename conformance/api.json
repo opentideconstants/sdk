@@ -12071,19 +12071,39 @@
    "value": [
     1
    ],
-   "c": "OTC_FORMAT_MAJOR"
+   "c": "OTC_FORMAT_MAJOR",
+   "kotlin": "SUPPORTED_FORMAT_MAJORS",
+   "kotlin_type": "List<Int>",
+   "kotlin_owner": "org.opentideconstants",
+   "kotlin_file": "Constants.kt",
+   "kotlin_const": false
   },
   "SUPPORTED_FORMAT_VERSION": {
    "value": "1.0",
    "c": "OTC_FORMAT_VERSION",
-   "note": "the newest format version this SDK reads; equals supported_format_version in the package's supported-formats.json"
+   "note": "the newest format version this SDK reads; equals supported_format_version in the package's supported-formats.json",
+   "kotlin": "SUPPORTED_FORMAT_VERSION",
+   "kotlin_type": "String",
+   "kotlin_owner": "org.opentideconstants",
+   "kotlin_file": "Constants.kt",
+   "kotlin_const": true
   },
   "DEFAULT_BASE_URL": {
-   "value": "https://data.opentideconstants.org/"
+   "value": "https://data.opentideconstants.org/",
+   "kotlin": "DEFAULT_BASE_URL",
+   "kotlin_type": "String",
+   "kotlin_owner": "org.opentideconstants",
+   "kotlin_file": "Constants.kt",
+   "kotlin_const": true
   },
   "CACHE_LAYOUT_VERSION": {
    "value": "v1",
-   "note": "cache root subdirectory "
+   "note": "cache root subdirectory ",
+   "kotlin": "CACHE_LAYOUT_VERSION",
+   "kotlin_type": "String",
+   "kotlin_owner": "org.opentideconstants",
+   "kotlin_file": "Constants.kt",
+   "kotlin_const": true
   },
   "c_only": [
    "OTC_ABI_VERSION",
