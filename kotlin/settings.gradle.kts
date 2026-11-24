@@ -18,3 +18,7 @@ rootProject.name = "opentideconstants"
 include(":transport", ":android-sample")
 project(":transport").projectDir = file("../conformance/runners/kotlin")
 project(":android-sample").projectDir = file("samples/android")
+
+include(":kotlin-conformance")
+project(":kotlin-conformance").projectDir = file("../conformance/runners/kotlin")
+project(":kotlin-conformance").buildFileName = "tooling.gradle.kts"
