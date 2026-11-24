@@ -245,7 +245,10 @@ class NativeNames
             end
         end
         generated.fetch("filters").each { |row| rows << ["filters.#{row.fetch('name')}", row.fetch("kotlin")] }
-        generated.fetch("errors").each { |row| rows << ["errors.#{row.fetch('code')}", row["kotlin"] || "(returns null)"] }
+        generated.fetch("errors").each do |row|
+            fallback = row["languages"] == ["c"] ? "(not applicable)" : "(returns null)"
+            rows << ["errors.#{row.fetch('code')}", row["kotlin"] || fallback]
+        end
         generated.dig("naming", "kotlin_enums").each do |name, enum|
             rows << ["enums.#{name}", enum.fetch("type")]
             enum.fetch("values").each { |value, native| rows << ["enums.#{name}.#{value}", native] }
