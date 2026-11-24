@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
@@ -45,5 +46,31 @@ tasks.register("verifyApi26Signature") {
     inputs.files(api26Signature)
     doLast {
         check(api26Signature.singleFile.length() > 0) { "API-26 signature is empty" }
+    }
+}
+
+tasks.register<JavaExec>("checkApi") {
+    val tooling = project(":kotlin-conformance")
+    dependsOn(":kotlin-conformance:classes", tasks.jar)
+    classpath = files(provider {
+        tooling.extensions.getByType<SourceSetContainer>().named("main").get().runtimeClasspath
+    })
+    mainClass.set("org.opentideconstants.conformance.CheckApiKt")
+    maxHeapSize = "256m"
+    args("--api", rootProject.file("../conformance/api.json").absolutePath,
+        "--jar", tasks.jar.get().archiveFile.get().asFile.absolutePath)
+}
+
+project(":transport") {
+    pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+        extensions.configure<KotlinJvmProjectExtension> {
+            sourceSets.named("main") {
+                kotlin.exclude(
+                    "org/opentideconstants/conformance/ToolJson.kt",
+                    "org/opentideconstants/conformance/CheckApi.kt",
+                    "org/opentideconstants/conformance/Runner.kt"
+                )
+            }
+        }
     }
 }
