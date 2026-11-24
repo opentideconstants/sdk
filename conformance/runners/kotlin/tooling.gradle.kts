@@ -31,6 +31,8 @@ java {
 }
 
 dependencies {
+    // Compile the runner against the SDK; launchers select the runtime artifact.
+    compileOnly(project(":"))
     implementation("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")
     implementation("com.google.code.gson:gson:2.11.0")
 }

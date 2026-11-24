@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "scope": "Five-library required coverage contract. This list does not launch jobs or change current manual/local-first admission; Kotlin/ART rows join under their later owners.",
+  "scope": "Five-library required coverage contract. This list does not launch jobs or change current manual/local-first admission; the initial Linux Kotlin identity is already declared, while workflow and platform admission and the remaining Kotlin/ART rows stay deferred to their later owners.",
   "gate_workflows": [
     ".github/workflows/parity.yml",
     ".github/workflows/python.yml",
@@ -39,6 +39,20 @@
         "release"
       ],
       "full_build": "parity-linux-linux-python-default"
+    },
+    {
+      "id": "parity-linux-linux-kotlin-default",
+      "profile": "kotlin",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "parity.yml/linux",
+      "runtime_instance": "default",
+      "build_variant": "kotlin",
+      "events": [
+        "pull_request",
+        "push",
+        "release"
+      ]
     },
     {
       "id": "parity-linux-linux-ruby-default",
