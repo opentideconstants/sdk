@@ -1,0 +1,55 @@
+#!/usr/bin/env ruby
+# Compiled artifacts are inputs: explicit --jar/--classes never rebuilds the SDK.
+# OTC_KOTLIN_CHECK_API_CLASSPATH can select an already compiled tooling classpath.
+require 'pathname'
+
+root = Pathname.new(__dir__).join('../../..').realpath
+options = {}
+until ARGV.empty?
+    flag = ARGV.shift
+    abort 'usage: check-api [--api PATH] [--classes DIR | --jar FILE]' unless %w[--api --classes --jar].include?(flag) && !ARGV.empty? && !options.key?(flag)
+    options[flag] = File.expand_path(ARGV.shift)
+end
+abort 'choose exactly one of --classes and --jar' if options.key?('--classes') && options.key?('--jar')
+gradle = [root.join('kotlin/gradlew').to_s, '-p', root.join('kotlin').to_s,
+          '--offline', '--dependency-verification', 'strict', '--no-daemon', '--max-workers=2',
+          '-Dorg.gradle.jvmargs=-Xmx768m -Dfile.encoding=UTF-8',
+          '-Pkotlin.compiler.execution.strategy=in-process', '--console=plain', '-q']
+explicit = options.key?('--classes') || options.key?('--jar')
+if !explicit && options.empty? && !ENV.key?('OTC_KOTLIN_CHECK_API_CLASSPATH')
+    exec(*gradle, ':checkApi')
+end
+unless explicit
+    success = system(*gradle, ':jar')
+    exit($?.exitstatus || 1) unless success
+    version = root.join('VERSION').read.strip
+    options['--jar'] = root.join("kotlin/build/libs/opentideconstants-#{version}.jar").to_s
+end
+classpath = ENV['OTC_KOTLIN_CHECK_API_CLASSPATH']
+unless classpath
+    if explicit
+        # Tooling compilation also builds the SDK through its compileOnly project dependency.
+        checker = root.join('conformance/runners/kotlin/build/tooling/classes/kotlin/main/org/opentideconstants/conformance/CheckApiKt.class')
+        abort 'missing compiled Kotlin API checker; prepare tooling before selecting an explicit artifact or set OTC_KOTLIN_CHECK_API_CLASSPATH' unless checker.file?
+    else
+        success = system(*gradle, ':kotlin-conformance:classes')
+        exit($?.exitstatus || 1) unless success
+    end
+    # Use the accepted build declarations; do not maintain a second dependency pin set.
+    dependencies = root.join('conformance/runners/kotlin/tooling.gradle.kts').read.scan(/implementation\("([^":]+):([^":]+):([^"\)]+)"\)/)
+    compiler_version = root.join('kotlin/build.gradle.kts').read[/kotlin\("jvm"\) version "([^"]+)"/, 1]
+    abort 'missing Kotlin compiler version' unless compiler_version
+    dependencies << ['org.jetbrains.kotlin', 'kotlin-stdlib', compiler_version]
+    gradle_home = ENV.fetch('GRADLE_USER_HOME', File.join(Dir.home, '.gradle'))
+    jars = dependencies.map do |group, artifact, version|
+        matches = Dir.glob(File.join(gradle_home, 'caches/modules-2/files-2.1', group, artifact, version, '*', "#{artifact}-#{version}.jar"))
+        abort "missing/ambiguous offline tooling dependency #{group}:#{artifact}:#{version}" unless matches.size == 1
+        matches.first
+    end
+    classpath = ([root.join('conformance/runners/kotlin/build/tooling/classes/kotlin/main').to_s] + jars).join(File::PATH_SEPARATOR)
+end
+abort 'empty tooling classpath' if classpath.empty?
+java = ENV['JAVA_HOME'] ? File.join(ENV.fetch('JAVA_HOME'), 'bin/java') : 'java'
+artifact_flag = options.key?('--classes') ? '--classes' : '--jar'
+exec java, '-Xmx256m', '-cp', classpath, 'org.opentideconstants.conformance.CheckApiKt',
+     '--api', options.fetch('--api', root.join('conformance/api.json').to_s), artifact_flag, options.fetch(artifact_flag)
