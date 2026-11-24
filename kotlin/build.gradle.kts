@@ -17,6 +17,12 @@ base {
     archivesName.set("opentideconstants")
 }
 
+tasks.jar {
+    manifest {
+        attributes("Implementation-Version" to project.version.toString())
+    }
+}
+
 kotlin {
     compilerOptions {
         languageVersion.set(KotlinVersion.KOTLIN_2_0)
@@ -49,12 +55,22 @@ tasks.register("verifyApi26Signature") {
     }
 }
 
+// Resolve the checker through this project's dependency graph so parallel tasks
+// never resolve another project's configuration under the wrong project lock.
+val checkApiClasspath = configurations.create("checkApiClasspath") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+    }
+}
+dependencies {
+    add(checkApiClasspath.name, project(":kotlin-conformance"))
+}
+
 tasks.register<JavaExec>("checkApi") {
-    val tooling = project(":kotlin-conformance")
-    dependsOn(":kotlin-conformance:classes", tasks.jar)
-    classpath = files(provider {
-        tooling.extensions.getByType<SourceSetContainer>().named("main").get().runtimeClasspath
-    })
+    dependsOn(tasks.jar)
+    classpath = checkApiClasspath
     mainClass.set("org.opentideconstants.conformance.CheckApiKt")
     maxHeapSize = "256m"
     args("--api", rootProject.file("../conformance/api.json").absolutePath,
