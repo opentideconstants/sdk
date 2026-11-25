@@ -109,7 +109,7 @@ class NativeNames
             row["kotlin_fields"] = row.fetch("fields").to_h { |name| [name, native_name(name, "kotlin", "errors.#{row.fetch('code')}.#{name}", exceptions)] }
         end
         naming = result.fetch("naming")
-        reject_extra_columns(naming, "naming", %w[kotlin kotlin_enums swift swift_enum_types swift_enum_cases swift_enums])
+        reject_extra_columns(naming, "naming", %w[kotlin kotlin_enums kotlin_json_value_string swift swift_enum_types swift_enum_cases swift_enums])
         naming["kotlin"] = "Package org.opentideconstants; Client is OpenTideConstants; other objects PascalCase. Members, arguments, options, filters and fields lowerCamelCase; predicates are properties. Canonical JSON keys remain snake_case. Read-only List<T>/Map<K,V>; Instant floors to whole seconds; Swift Int64 maps to Long; raw JSON is JsonValue. Error suffix becomes Exception. Only Client open/releases/latest/checkForUpdate/update/download/prune suspend; queries, iterators, predictions, verify/cachedReleases/close remain synchronous. Android iff java.vm.name == Dalvik; Android cache is java.io.tmpdir/opentideconstants/v1; other JVMs retain desktop defaults and explicit/environment precedence."
         %w[kotlin swift].each do |language|
             naming["#{language}_enums"] = result.fetch("enums").to_h do |name, values|
@@ -127,7 +127,7 @@ class NativeNames
     end
 
     def map_row(row, path, exceptions)
-        allowed = %w[kotlin kotlin_type kotlin_default]
+        allowed = %w[kotlin kotlin_type kotlin_default kotlin_one_info_type]
         allowed << "kotlin_suspend" if row["kind"] == "method"
         allowed += %w[swift swift_type swift_default swift_returns swift_async swift_declarations swift_forwarded_to_client]
         reject_extra_columns(row, path, allowed)
@@ -244,6 +244,8 @@ class NativeNames
                 row.fetch("args", []).each { |arg| rows << ["#{owner}.#{row.fetch('name')}.#{arg.fetch('name')}", arg.fetch("kotlin")] }
             end
         end
+        datums = generated.fetch("objects").fetch("Release").fetch("members").find { |member| member["name"] == "datums" }
+        rows << ["DatumsResult.One.info", datums.fetch("kotlin_one_info_type")]
         generated.fetch("filters").each { |row| rows << ["filters.#{row.fetch('name')}", row.fetch("kotlin")] }
         generated.fetch("errors").each do |row|
             fallback = row["languages"] == ["c"] ? "(not applicable)" : "(returns null)"
