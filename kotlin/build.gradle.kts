@@ -57,6 +57,8 @@ publishing {
 
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    testImplementation("org.codehaus.mojo:animal-sniffer:1.24@jar")
+    testImplementation("org.ow2.asm:asm:9.9")
 }
 
 // These fixtures are standalone main programs until the JUnit migration.
@@ -157,6 +159,16 @@ tasks.register("verifyApi26Signature") {
     doLast {
         check(api26Signature.singleFile.length() > 0) { "API-26 signature is empty" }
     }
+}
+
+tasks.register<JavaExec>("animalSniffer") {
+    dependsOn(tasks.testClasses, tasks.jar, "verifyApi26Signature")
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("org.opentideconstants.Api26SignatureCheckKt")
+    doFirst {
+        args(api26Signature.singleFile.absolutePath, tasks.jar.get().archiveFile.get().asFile.absolutePath)
+    }
+    maxHeapSize = "256m"
 }
 
 // Resolve the checker through this project's dependency graph so parallel tasks

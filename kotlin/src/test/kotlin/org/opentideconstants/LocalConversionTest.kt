@@ -18,6 +18,9 @@ fun main(args: Array<String>) {
     check(local.items.single().localTime == "2021-03-13T10:13:32-05:00")
     check(local.items.single().utcOffsetS == -18000L)
     check(local.timezone == "America/New_York" && local.tz == "America/New_York")
+    val expectedVersion = java.time.zone.ZoneRulesProvider.getVersions("America/New_York").keys.lastOrNull()
+        ?.takeIf { Regex("[0-9]{4}[a-z](?:-rearguard)?").matches(it) }
+    check(local.tzVersion == expectedVersion)
     check(local.items.single().height == fixturePoint.height && local.setId == fixtureResult.setId)
     check(Local.localDatetime(fixturePoint.time, null, null) == null)
     val named = Local.resolve("America/New_York", "Asia/Kolkata")
