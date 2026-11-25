@@ -261,15 +261,30 @@ class Stats internal constructor(
 }
 
 class AstroTable internal constructor(
-    val validRange: List<Long>
+    val validRange: List<Long>,
+    private val raw: JsonValue.Object
 ) {
-    fun equilibriumArgument(name: String, at: Instant): Double = throw UnsupportedOperationException("SDK operation is not implemented")
+    private fun seconds(at: Instant): Long {
+        val value = at.epochSecond
+        if (value < -62135596800L || value >= 253402300800L) throw InvalidArgumentException("instant outside supported range")
+        return value
+    }
 
-    fun nodeFactor(name: String, at: Instant): Double = throw UnsupportedOperationException("SDK operation is not implemented")
+    private fun annual(name: String, year: Long, key: String): Double {
+        val row = AstroMath.row(raw, name)
+        val first = validRange[0]
+        val last = validRange[1]
+        if (year < first || year > last) throw TimeOutOfRangeException("year $year is outside the astro table", mapOf("first_year" to first, "last_year" to last))
+        return row[key].arrayValue()[(year - first).toInt()].optionalNumber()!!
+    }
 
-    fun equilibriumForYear(name: String, year: Long): Double = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun equilibriumArgument(name: String, at: Instant): Double = AstroMath.equilibrium(raw, name, seconds(at))
 
-    fun nodeFactorForYear(name: String, year: Long): Double = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun nodeFactor(name: String, at: Instant): Double = AstroMath.nodeFactor(raw, name, seconds(at))
+
+    fun equilibriumForYear(name: String, year: Long): Double = annual(name, year, "v0u_deg")
+
+    fun nodeFactorForYear(name: String, year: Long): Double = annual(name, year, "f")
 }
 
 class HeightPoint internal constructor(
@@ -281,7 +296,8 @@ class HeightPoint internal constructor(
     val height: Double
 ) {
     val time: Instant = Instant.ofEpochSecond(time.epochSecond)
-    fun localDatetime(): ZonedDateTime? = throw UnsupportedOperationException("SDK operation is not implemented")
+    internal var localZoneName: String? = null
+    fun localDatetime(): ZonedDateTime? = Local.localDatetime(time, localTime, localZoneName)
 }
 
 class Extreme internal constructor(
@@ -294,7 +310,8 @@ class Extreme internal constructor(
     val height: Double
 ) {
     val time: Instant = Instant.ofEpochSecond(time.epochSecond)
-    fun localDatetime(): ZonedDateTime? = throw UnsupportedOperationException("SDK operation is not implemented")
+    internal var localZoneName: String? = null
+    fun localDatetime(): ZonedDateTime? = Local.localDatetime(time, localTime, localZoneName)
 }
 
 class CurrentPoint internal constructor(
@@ -311,7 +328,8 @@ class CurrentPoint internal constructor(
     val speed: Double
 ) {
     val time: Instant = Instant.ofEpochSecond(time.epochSecond)
-    fun localDatetime(): ZonedDateTime? = throw UnsupportedOperationException("SDK operation is not implemented")
+    internal var localZoneName: String? = null
+    fun localDatetime(): ZonedDateTime? = Local.localDatetime(time, localTime, localZoneName)
 }
 
 class CurrentEvent internal constructor(
@@ -325,7 +343,8 @@ class CurrentEvent internal constructor(
     val velocity: Double
 ) {
     val time: Instant = Instant.ofEpochSecond(time.epochSecond)
-    fun localDatetime(): ZonedDateTime? = throw UnsupportedOperationException("SDK operation is not implemented")
+    internal var localZoneName: String? = null
+    fun localDatetime(): ZonedDateTime? = Local.localDatetime(time, localTime, localZoneName)
 }
 
 class HeightSeries internal constructor(
@@ -363,7 +382,7 @@ class HeightSeries internal constructor(
     val sourceNote: String?,
     val units: String = "meters"
 ) {
-    fun toLocal(tz: String = "station"): HeightSeries = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun toLocal(tz: String = "station"): HeightSeries = Local.localize(this, tz)
 }
 
 class ExtremeList internal constructor(
@@ -401,7 +420,7 @@ class ExtremeList internal constructor(
     val sourceNote: String?,
     val units: String = "meters"
 ) {
-    fun toLocal(tz: String = "station"): ExtremeList = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun toLocal(tz: String = "station"): ExtremeList = Local.localize(this, tz)
 }
 
 class CurrentSeries internal constructor(
@@ -430,7 +449,7 @@ class CurrentSeries internal constructor(
     val algorithm: String?,
     val units: String = "m/s"
 ) {
-    fun toLocal(tz: String = "station"): CurrentSeries = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun toLocal(tz: String = "station"): CurrentSeries = Local.localize(this, tz)
 }
 
 class CurrentEventList internal constructor(
@@ -460,7 +479,7 @@ class CurrentEventList internal constructor(
     val algorithm: String?,
     val units: String = "m/s"
 ) {
-    fun toLocal(tz: String = "station"): CurrentEventList = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun toLocal(tz: String = "station"): CurrentEventList = Local.localize(this, tz)
 }
 
 class DatumInfo internal constructor(
@@ -598,6 +617,6 @@ class DatumSources internal constructor(
 }
 
 sealed class DatumsResult private constructor() {
-    class One internal constructor(val info: DatumInfo) : DatumsResult()
+    class One internal constructor(val info: DatumInfo?) : DatumsResult()
     class All internal constructor(val infos: List<DatumInfo>) : DatumsResult()
 }

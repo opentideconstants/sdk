@@ -287,37 +287,270 @@ class Release internal constructor(
         return result
     }
 
-    fun heights(station: Station, start: Instant, stop: Instant, stepS: Long = 600, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): HeightSeries = throw UnsupportedOperationException("SDK operation is not implemented")
+    private fun predictionUnits(units: String) {
+        if (units != "meters" && units != "feet") throw InvalidArgumentException("unsupported prediction units")
+    }
 
-    fun heights(stationId: String, start: Instant, stop: Instant, stepS: Long = 600, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): HeightSeries = throw UnsupportedOperationException("SDK operation is not implemented")
+    private fun predictionInstant(time: Instant) {
+        if (time.epochSecond < -62135596800L || time.epochSecond >= 253402300800L) throw InvalidArgumentException("instant outside supported range")
+    }
 
-    fun heightsAt(station: Station, times: List<Instant>, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): HeightSeries = throw UnsupportedOperationException("SDK operation is not implemented")
+    private fun predictionWindow(start: Instant, stop: Instant, stepS: Long? = null) {
+        predictionInstant(start)
+        predictionInstant(stop)
+        if (start.epochSecond > stop.epochSecond) throw InvalidArgumentException("start must not be after stop")
+        if (stepS != null && stepS <= 0) throw InvalidArgumentException("step_s must be a positive integer")
+    }
 
-    fun heightsAt(stationId: String, times: List<Instant>, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): HeightSeries = throw UnsupportedOperationException("SDK operation is not implemented")
+    private data class PredictionRoute(val station: Station, val constants: ConstantSet, val selection: DatumFoundation.ProfileSelection?,
+        val offsets: JsonValue? = null, val reference: Station? = null, val monthly: MonthlyPrediction.Binding? = null)
 
-    fun extremes(station: Station, start: Instant, stop: Instant, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): ExtremeList = throw UnsupportedOperationException("SDK operation is not implemented")
+    private fun referenceForOffset(offsets: JsonValue, quantity: Quantity): Pair<Station, ConstantSet> {
+        val id = offsets["reference_station_id"].optionalText() ?: ""
+        val reference = station(id) ?: throw ReferenceUnavailableException("reference $id has no usable set", mapOf("reference_station_id" to id))
+        val referenceBin = (offsets["reference_bin"] as? JsonValue.Integer)?.value
+        val constants = reference.constantSets(includeNoConstants = true).firstOrNull { set ->
+            set.quantity == quantity && set.qcStatus in listOf(QcStatus.OK, QcStatus.FLAGGED) &&
+                if (quantity == Quantity.WATER_LEVEL) set.source == "noaa" else set.raw["current_bins"].optionalArray().any { (it["bin"] as? JsonValue.Integer)?.value == referenceBin }
+        } ?: throw ReferenceUnavailableException("reference $id has no usable set", mapOf("reference_station_id" to id))
+        if (commercialOnly) {
+            for (licenceId in listOfNotNull(offsets["licence_id"].optionalText(), constants.licence.licenceId)) {
+                if (licence(licenceId)?.commercialUse != true) throw ReferenceUnavailableException("commercial_only refuses reference licence $licenceId", mapOf("reference_station_id" to id))
+            }
+        }
+        return reference to constants
+    }
 
-    fun extremes(stationId: String, start: Instant, stop: Instant, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): ExtremeList = throw UnsupportedOperationException("SDK operation is not implemented")
+    private fun tidePrediction(station: Station, setId: String?, offsetId: String?, profile: String?, eventDefaults: Boolean): PredictionRoute {
+        own(station)
+        val actual = requireStation(station.stationId)
+        val selection = DatumFoundation.profileSelection(profile, actual, setId, offsetId)
+        var routeSelection = selection
+        val selected = chosenDatumSet(actual, selection.setId)
+        var offsets: JsonValue? = null
+        var explicit = selection.offsetId != null
+        if (selection.offsetId != null) {
+            if (selection.offsetId.startsWith("${actual.stationId}/observed-monthly/")) {
+                val monthly = MonthlyPrediction.select(actual, selection.offsetId)
+                    ?: throw InvalidArgumentException("offset_id ${selection.offsetId} is not an authenticated monthly profile of ${actual.stationId}")
+                val model = chosenDatumSet(actual, monthly.model.setId) ?: throw NoConstantsException("no usable constants")
+                val sourceLicence = monthly.source["licence_id"].optionalText()
+                if (commercialOnly && (sourceLicence == null || licence(sourceLicence)?.commercialUse != true)) {
+                    throw InvalidArgumentException("commercial_only refuses offset_id ${selection.offsetId}")
+                }
+                return PredictionRoute(actual, model, selection, monthly = monthly)
+            }
+            offsets = if (actual.subordinateOffsets?.offsetId == selection.offsetId) actual.raw["subordinate_offsets"] else
+                actual.raw["subordinate_offset_alternatives"].optionalArray().firstOrNull { it["offset_id"].optionalText() == selection.offsetId }?.get("offsets")
+            if (offsets == null) throw InvalidArgumentException("offset_id ${selection.offsetId} is not a profile of ${actual.stationId}")
+        }
+        val usable = selected != null && selected.qcStatus in listOf(QcStatus.OK, QcStatus.FLAGGED)
+        val defaultOffsets = actual.raw["subordinate_offsets"]
+        if (offsets == null && eventDefaults && setId == null && offsetId == null && profile == null &&
+            actual.raw["prediction_profiles"] === JsonValue.Null && actual.isSubordinate && selected != null &&
+            selected.source == "fes2022" && selected.sourceType == SourceType.MODEL && selected.quantity == Quantity.WATER_LEVEL &&
+            selected.qcStatus == QcStatus.FLAGGED && selected.raw["fallback"] !== JsonValue.Null && defaultOffsets !== JsonValue.Null &&
+            defaultOffsets["offset_id"] === JsonValue.Null && defaultOffsets["vintage"] === JsonValue.Null &&
+            defaultOffsets["fallback"]["reason"].optionalText() != "historical_offsets") {
+            offsets = defaultOffsets
+            explicit = true
+            routeSelection = selection.copy(offsetId = actual.subordinateOffsets?.offsetId
+                ?: throw InvalidReleaseException("missing subordinate offset identity"))
+        }
+        if (offsets == null && selection.setId == null && !usable && actual.isSubordinate && defaultOffsets !== JsonValue.Null) offsets = defaultOffsets
+        if (offsets != null) {
+            val adjustedType = offsets["height_adjusted_type"].optionalText()
+            if (adjustedType != "R" && adjustedType != "A") throw InvalidArgumentException("height_adjusted_type $adjustedType is not R or A")
+            if (offsets["offset_id"] !== JsonValue.Null) {
+                if (historicalOffsetsPolicy == "exclude") {
+                    HistoricalOffsets.validate(offsets)
+                    throw HistoricalOffsetsExcludedException("historical offsets are excluded")
+                }
+                val (reference, constants) = referenceForOffset(offsets, Quantity.WATER_LEVEL)
+                val entry = checkNotNull(entriesById[actual.stationId])
+                val betterPath = !explicit && (usable || DiscoveryEligibility(orderedEntries,
+                    storedLicences.associateBy { it.licenceId }, storedConventions.associateBy { it.conventionId },
+                    "exclude", commercialOnly, commercialBasis,
+                    stationSource == null || (stationSource as? StationIndex)?.rebuilt == true, ::stationDocument)
+                    .eligible(entry, includeFlagged = false, includeFallback = false))
+                HistoricalPrediction.select(offsets, historicalOffsetsPolicy, storedLicences.associateBy { it.licenceId },
+                    storedConventions.associateBy { it.conventionId }, constants.raw.objectValue(), betterPath, explicit, commercialOnly,
+                    document["astro_tables"].optionalArray())
+                return PredictionRoute(actual, constants, if (explicit) routeSelection else null, offsets, reference)
+            }
+            val (reference, constants) = referenceForOffset(offsets, Quantity.WATER_LEVEL)
+            return PredictionRoute(actual, constants, if (explicit) routeSelection else null, offsets, reference)
+        }
+        if (!usable) {
+            if (actual.isSubordinate && actual.raw["current_offsets"].optionalArray().isNotEmpty()) throw QuantityMismatchException("current offsets need current")
+            throw NoConstantsException("no usable constants" + if (commercialOnly) " (commercial_only)" else "")
+        }
+        return PredictionRoute(actual, selected, selection)
+    }
 
-    fun currents(station: Station, start: Instant, stop: Instant, stepS: Long = 600, binNumber: Long? = null, setId: String? = null, units: String = "m/s", profile: String? = null): CurrentSeries = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun heights(station: Station, start: Instant, stop: Instant, stepS: Long = 600, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): HeightSeries {
+        checkOpen(); predictionUnits(units); predictionWindow(start, stop, stepS)
+        val route = tidePrediction(station, setId, offsetId, profile, false)
+        val times = PredictionEngine.timeGrid(start, stop, stepS)
+        return if (route.offsets != null) SubordinateEngine.heights(this, route.station, route.offsets, route.reference!!, route.constants, times, datum, units, route.selection)
+        else PredictionEngine.heights(this, route.station, route.constants, times, datum, units, profile, route.selection, route.monthly)
+    }
 
-    fun currents(stationId: String, start: Instant, stop: Instant, stepS: Long = 600, binNumber: Long? = null, setId: String? = null, units: String = "m/s", profile: String? = null): CurrentSeries = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun heights(stationId: String, start: Instant, stop: Instant, stepS: Long = 600, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): HeightSeries {
+        checkOpen(); predictionUnits(units); predictionWindow(start, stop, stepS)
+        return heights(requireStation(stationId), start, stop, stepS, datum, setId, offsetId, units, profile)
+    }
 
-    fun currentEvents(station: Station, start: Instant, stop: Instant, binNumber: Long? = null, setId: String? = null, units: String = "m/s", profile: String? = null): CurrentEventList = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun heightsAt(station: Station, times: List<Instant>, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): HeightSeries {
+        checkOpen(); predictionUnits(units); times.forEach(::predictionInstant)
+        val route = tidePrediction(station, setId, offsetId, profile, false)
+        return if (route.offsets != null) SubordinateEngine.heights(this, route.station, route.offsets, route.reference!!, route.constants, times, datum, units, route.selection)
+        else PredictionEngine.heights(this, route.station, route.constants, times, datum, units, profile, route.selection, route.monthly)
+    }
 
-    fun currentEvents(stationId: String, start: Instant, stop: Instant, binNumber: Long? = null, setId: String? = null, units: String = "m/s", profile: String? = null): CurrentEventList = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun heightsAt(stationId: String, times: List<Instant>, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): HeightSeries {
+        checkOpen(); predictionUnits(units); times.forEach(::predictionInstant)
+        return heightsAt(requireStation(stationId), times, datum, setId, offsetId, units, profile)
+    }
 
-    fun datums(station: Station, setId: String? = null, allSets: Boolean = false): DatumsResult = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun extremes(station: Station, start: Instant, stop: Instant, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): ExtremeList {
+        checkOpen(); predictionUnits(units); predictionWindow(start, stop)
+        val route = tidePrediction(station, setId, offsetId, profile, true)
+        return if (route.offsets != null) SubordinateEngine.extremes(this, route.station, route.offsets, route.reference!!, route.constants, start, stop, datum, units, route.selection)
+        else PredictionEngine.extremes(this, route.station, route.constants, start, stop, datum, units, profile, route.selection, route.monthly)
+    }
 
-    fun datums(stationId: String, setId: String? = null, allSets: Boolean = false): DatumsResult = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun extremes(stationId: String, start: Instant, stop: Instant, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): ExtremeList {
+        checkOpen(); predictionUnits(units); predictionWindow(start, stop)
+        return extremes(requireStation(stationId), start, stop, datum, setId, offsetId, units, profile)
+    }
 
-    fun ranges(station: Station, setId: String? = null): Ranges = throw UnsupportedOperationException("SDK operation is not implemented")
+    private fun currentUnits(units: String) {
+        if (units != "m/s" && units != "knots") throw InvalidArgumentException("unsupported prediction units")
+    }
 
-    fun ranges(stationId: String, setId: String? = null): Ranges = throw UnsupportedOperationException("SDK operation is not implemented")
+    private fun currentPrediction(station: Station, setId: String?, binNumber: Long?, profile: String?): PredictionRoute {
+        own(station)
+        val actual = requireStation(station.stationId)
+        val selection = DatumFoundation.profileSelection(profile, actual, setId, null)
+        if (binNumber != null && binNumber !in 1L..9007199254740991L) throw InvalidArgumentException("bin_number must be an integer from 1 to 2^53 - 1")
+        if (selection.offsetId != null) throw UnsupportedException("named current offset profiles are not implemented")
+        val selected = chosenDatumSet(actual, selection.setId)
+        val usable = selected != null && selected.qcStatus in listOf(QcStatus.OK, QcStatus.FLAGGED)
+        val offsets = actual.raw["current_offsets"].optionalArray()
+        if (selection.setId == null && !usable && actual.isSubordinate && actual.raw["subordinate_offsets"] !== JsonValue.Null) {
+            throw QuantityMismatchException("tide offsets need water_level")
+        }
+        val harmonicBins = if (usable && selected?.quantity == Quantity.CURRENT) selected.raw["current_bins"].optionalArray() else emptyList()
+        val bin = binNumber ?: (actual.raw["default_current_bin"] as? JsonValue.Integer)?.value ?:
+            (if (harmonicBins.isEmpty()) offsets else harmonicBins).mapNotNull { (it["bin"] as? JsonValue.Integer)?.value }.minOrNull()
+        val ownBin = harmonicBins.any { (it["bin"] as? JsonValue.Integer)?.value == bin }
+        val mixed = selection.setId == null && !ownBin && offsets.any { (it["bin"] as? JsonValue.Integer)?.value == bin }
+        if ((selection.setId == null && !usable && actual.isSubordinate && offsets.isNotEmpty()) || mixed) {
+            val row = offsets.firstOrNull { (it["bin"] as? JsonValue.Integer)?.value == bin } ?: throw BinNotFoundException("bin_number $bin is not available")
+            val (reference, constants) = referenceForOffset(row, Quantity.CURRENT)
+            return PredictionRoute(actual, constants, null, row, reference)
+        }
+        if (!usable) {
+            if (actual.isSubordinate && actual.raw["subordinate_offsets"] !== JsonValue.Null) throw QuantityMismatchException("tide offsets need water_level")
+            throw NoConstantsException("no usable constants")
+        }
+        return PredictionRoute(actual, selected, selection)
+    }
 
-    fun astroTable(id: String? = null): AstroTable? = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun currents(station: Station, start: Instant, stop: Instant, stepS: Long = 600, binNumber: Long? = null, setId: String? = null, units: String = "m/s", profile: String? = null): CurrentSeries {
+        checkOpen(); currentUnits(units); predictionWindow(start, stop, stepS)
+        val route = currentPrediction(station, setId, binNumber, profile)
+        if (route.offsets != null) throw ExtremesOnlyException("subordinate currents provide events only")
+        return CurrentEngine.currents(this, route.station, route.constants, start, stop, stepS, binNumber, units, route.selection)
+    }
 
-    fun datumSources(station: Station, setId: String? = null): DatumSources = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun currents(stationId: String, start: Instant, stop: Instant, stepS: Long = 600, binNumber: Long? = null, setId: String? = null, units: String = "m/s", profile: String? = null): CurrentSeries {
+        checkOpen(); currentUnits(units); predictionWindow(start, stop, stepS)
+        return currents(requireStation(stationId), start, stop, stepS, binNumber, setId, units, profile)
+    }
 
-    fun datumSources(stationId: String, setId: String? = null): DatumSources = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun currentEvents(station: Station, start: Instant, stop: Instant, binNumber: Long? = null, setId: String? = null, units: String = "m/s", profile: String? = null): CurrentEventList {
+        checkOpen(); currentUnits(units); predictionWindow(start, stop)
+        val route = currentPrediction(station, setId, binNumber, profile)
+        return if (route.offsets != null) SubordinateEngine.currentEvents(this, route.station, route.offsets, route.reference!!, route.constants, start, stop, units, route.selection)
+        else CurrentEngine.events(this, route.station, route.constants, start, stop, binNumber, units, route.selection)
+    }
+
+    fun currentEvents(stationId: String, start: Instant, stop: Instant, binNumber: Long? = null, setId: String? = null, units: String = "m/s", profile: String? = null): CurrentEventList {
+        checkOpen(); currentUnits(units); predictionWindow(start, stop)
+        return currentEvents(requireStation(stationId), start, stop, binNumber, setId, units, profile)
+    }
+
+    private fun chosenDatumSet(station: Station, setId: String?): ConstantSet? {
+        if (setId == null) return station.recommendedSet
+        val selected = station.constantSet(setId) ?: throw InvalidArgumentException("set_id $setId is not a set of ${station.stationId}")
+        if (commercialOnly && !selected.licence.commercialUse) throw InvalidArgumentException("commercial_only refuses set_id $setId")
+        return selected
+    }
+
+    private fun effectiveDatum(station: Station, constants: ConstantSet): JsonValue {
+        val original = constants.raw["datum"]
+        var fields = (original as? JsonValue.Object)?.values ?: emptyMap()
+        var named = (original["named"] as? JsonValue.Object)?.values ?: emptyMap()
+        var basis = (original["basis"] as? JsonValue.Object)?.values ?: emptyMap()
+        var changed = false
+        for (name in listOf("mhhw", "mllw")) {
+            val effective = DatumFoundation.ticonEffectiveDatum(station.stationId, station.raw, constants.raw, name) ?: continue
+            named = named + (name to effective["named"][name])
+            basis = basis + (name to effective["basis"][name])
+            changed = true
+        }
+        val noaa = DatumFoundation.noaaPublishedDatum(station.raw, constants.raw, "stnd")
+        if (noaa != null && "stnd" !in named) {
+            named = named + ("stnd" to noaa["named"]["stnd"])
+            basis = basis + ("stnd" to noaa["basis"]["stnd"])
+            changed = true
+        }
+        if (!changed) return original
+        fields = fields + ("named" to JsonValue.Object(named)) + ("basis" to JsonValue.Object(basis))
+        return JsonValue.Object(fields)
+    }
+
+    fun datums(station: Station, setId: String? = null, allSets: Boolean = false): DatumsResult {
+        own(station)
+        val actual = requireStation(station.stationId)
+        if (allSets) return DatumsResult.All(immutableList(actual.constantSets(includeNoConstants = true).map {
+            DatumFoundation.datumInfo(it.setId, effectiveDatum(actual, it))
+        }))
+        val selected = chosenDatumSet(actual, setId)
+        if (selected != null) return DatumsResult.One(DatumFoundation.datumInfo(selected.setId, effectiveDatum(actual, selected)))
+        val offsets = actual.raw["subordinate_offsets"]
+        if (offsets === JsonValue.Null) return DatumsResult.One(null)
+        return DatumsResult.One(DatumFoundation.datumInfo(null, offsets["datum"]))
+    }
+
+    fun datums(stationId: String, setId: String? = null, allSets: Boolean = false): DatumsResult =
+        datums(requireStation(stationId), setId, allSets)
+
+    fun ranges(station: Station, setId: String? = null): Ranges =
+        DatumFoundation.ranges((datums(station, setId) as DatumsResult.One).info)
+
+    fun ranges(stationId: String, setId: String? = null): Ranges =
+        DatumFoundation.ranges((datums(stationId, setId) as DatumsResult.One).info)
+
+    fun astroTable(id: String? = null): AstroTable? {
+        checkOpen()
+        val selected = id ?: document["conventions"].optionalArray().firstNotNullOfOrNull { it["astro_table_id"].optionalText() }
+            ?: return null
+        val table = document["astro_tables"].optionalArray().firstOrNull { it["astro_table_id"].optionalText() == selected }
+            ?.objectValue() ?: return null
+        AstroMath.validate(table)
+        val first = (table["first_year"] as JsonValue.Integer).value
+        val last = (table["last_year"] as JsonValue.Integer).value
+        return AstroTable(immutableList(listOf(first, last)), table)
+    }
+
+    fun datumSources(station: Station, setId: String? = null): DatumSources {
+        own(station)
+        val actual = requireStation(station.stationId)
+        return DatumFoundation.datumSources(this, actual, chosenDatumSet(actual, setId), setId)
+    }
+
+    fun datumSources(stationId: String, setId: String? = null): DatumSources = datumSources(requireStation(stationId), setId)
 }
