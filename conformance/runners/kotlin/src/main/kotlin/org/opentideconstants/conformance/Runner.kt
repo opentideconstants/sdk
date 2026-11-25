@@ -29,7 +29,9 @@ import com.google.gson.stream.JsonWriter
 import kotlin.system.exitProcess
 
 private fun hello(): JsonObject {
-    val sdk = File(OpenTideConstants::class.java.protectionDomain.codeSource.location.toURI())
+    val android = System.getProperty("java.vm.name") == "Dalvik"
+    val sdk = if (android) File(requireNotNull(System.getenv("OTC_ANDROID_SDK_JAR")))
+        else File(OpenTideConstants::class.java.protectionDomain.codeSource.location.toURI())
     require(sdk.isFile) { "the SDK must be a compiled jar" }
     val digest = MessageDigest.getInstance("SHA-256")
     sdk.inputStream().use { input ->
@@ -41,8 +43,9 @@ private fun hello(): JsonObject {
         }
     }
     val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
-    require(sha256 == System.getProperty("otc.sdk.sha256")) { "loaded SDK differs from the launcher artifact" }
-    val rootVersion = System.getProperty("otc.sdk.version")
+    val expectedSha = if (android) System.getenv("OTC_SDK_SHA256") else System.getProperty("otc.sdk.sha256")
+    require(sha256 == expectedSha) { "loaded SDK differs from the launcher artifact" }
+    val rootVersion = if (android) System.getenv("OTC_SDK_VERSION") else System.getProperty("otc.sdk.version")
     require(!rootVersion.isNullOrBlank()) { "missing root VERSION binding" }
     val version = JarFile(sdk).use { jar ->
         val builtVersion = jar.manifest?.mainAttributes?.getValue("Implementation-Version")
@@ -52,14 +55,20 @@ private fun hello(): JsonObject {
     }
     return JsonObject().apply {
         add("hello", JsonObject().apply {
-            addProperty("runner", "kotlin")
+            addProperty("runner", if (android) "kotlin-android" else "kotlin")
             addProperty("version", version)
             add("features", JsonArray().apply {
-                listOf("fs", "fetch", "stream", "json", "eager", "station_bbox", "predict", "prediction_units", "localtime_module").forEach { add(it) }
-                if (java.time.zone.ZoneRulesProvider.getAvailableZoneIds().contains("America/New_York")) add("localtime")
+                if (android) {
+                    listOf("fs", "fetch", "stream", "json", "eager", "station_bbox", "predict", "prediction_units", "localtime_module").forEach { add(it) }
+                    if (java.time.ZoneId.getAvailableZoneIds().contains("America/New_York")) add("localtime")
+                }
+                else {
+                    listOf("fs", "fetch", "stream", "json", "eager", "station_bbox", "predict", "prediction_units", "localtime_module").forEach { add(it) }
+                    if (java.time.zone.ZoneRulesProvider.getAvailableZoneIds().contains("America/New_York")) add("localtime")
+                }
             })
             addProperty("sdk_sha256", sha256)
-            addProperty("runtime", "jvm")
+            addProperty("runtime", if (android) "art" else "jvm")
             addProperty("java_version", System.getProperty("java.version"))
             addProperty("os_name", System.getProperty("os.name"))
             addProperty("os_arch", System.getProperty("os.arch"))
