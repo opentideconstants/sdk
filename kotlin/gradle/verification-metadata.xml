@@ -3,6 +3,9 @@
    <configuration>
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust group="org.opentideconstants" name="opentideconstants" reason="Local test publication, checked byte-for-byte by the independent consumer"/>
+      </trusted-artifacts>
    </configuration>
    <components>
       <component group="androidx.databinding" name="databinding-common" version="9.5.1">
