@@ -45,11 +45,16 @@ class Station internal constructor(
     val raw: JsonValue,
     val recommendedIsFallback: Boolean?,
     val subordinateOffsetAlternatives: List<SubordinateOffsets>,
-    val sourceRecords: List<SourceRecord>
+    val sourceRecords: List<SourceRecord>,
+    sets: List<ConstantSet> = emptyList()
 ) {
-    fun constantSets(includeNoConstants: Boolean = false): List<ConstantSet> = throw UnsupportedOperationException("SDK operation is not implemented")
+    internal var releaseOrigin: Any? = null
+    private val sets = immutableList(sets)
 
-    fun constantSet(setId: String): ConstantSet? = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun constantSets(includeNoConstants: Boolean = false): List<ConstantSet> =
+        immutableList(sets.filter { includeNoConstants || it.qcStatus != QcStatus.NO_CONSTANTS })
+
+    fun constantSet(setId: String): ConstantSet? = sets.firstOrNull { it.setId == setId }
 }
 
 class Tombstone internal constructor(
@@ -86,7 +91,7 @@ class ConstantSet internal constructor(
     val raw: JsonValue,
     val fallback: Fallback?
 ) {
-    fun constituent(name: String): Constituent? = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun constituent(name: String): Constituent? = constituents.firstOrNull { it.name == name }
 }
 
 class Constituent internal constructor(
