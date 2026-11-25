@@ -4,7 +4,9 @@ require "digest"
 # The SDK jar is always selected separately so the hello identifies the loaded SDK.
 begin
     installed = ARGV == ["--installed"]
-    raise ArgumentError, "run.rb accepts only --installed" unless ARGV.empty? || installed
+    android = ARGV == ["--android"]
+    raise ArgumentError, "run.rb accepts only --installed or --android" unless ARGV.empty? || installed || android
+    exec('ruby', File.join(__dir__, 'android_runner.rb')) if android
 
     root = File.expand_path("../../..", __dir__)
     version = File.read(File.join(root, "VERSION")).strip

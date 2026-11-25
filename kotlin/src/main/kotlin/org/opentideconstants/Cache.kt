@@ -317,7 +317,15 @@ internal class Cache(val root: File) {
         val owner = lock.resolve("owner.json")
         try {
             val pid = processId()
-            val host = InetAddress.getLocalHost().hostName
+            val host = if (System.getProperty("java.vm.name") == "Dalvik") {
+                try {
+                    val info = Class.forName("android.system.Os").getMethod("uname").invoke(null)
+                    (info.javaClass.getField("nodename").get(info) as? String)?.takeIf { it.isNotEmpty() }
+                        ?: throw IOException("kernel hostname is empty")
+                } catch (error: ReflectiveOperationException) {
+                    throw IOException("cannot read kernel hostname", error)
+                }
+            } else InetAddress.getLocalHost().hostName
             val details = JsonValue.Object(mapOf(
                 "pid" to JsonValue.Integer(pid), "host" to JsonValue.Text(host),
                 "sdk" to JsonValue.Text("opentideconstants-kotlin/0.1.0"),
