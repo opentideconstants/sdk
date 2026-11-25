@@ -152,7 +152,10 @@ internal object SubordinateEngine {
                     ((candidate["values"] as? JsonValue.Object)?.values ?: emptyMap()).keys.any { it !in excluded && it !in named }
             }
         }
-        if (!historicalChart && pending) {
+        val defaultChart = offsets["datum"]["chart_datum"].optionalText()
+        val existingDefaultChart = (requested == null || requested == "chart") && defaultChart != null &&
+            offsets["datum"]["named"][defaultChart].optionalNumber() != null
+        if (!historicalChart && pending && !existingDefaultChart) {
             throw UnsupportedException("retained datum enrichment is not implemented")
         }
         val (tableId, table) = table(release, constants)
