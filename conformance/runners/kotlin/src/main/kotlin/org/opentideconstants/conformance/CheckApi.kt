@@ -119,7 +119,8 @@ private fun expected(api: JsonObject): Map<String, Shape> {
     if (usedTypes.any { Regex("\\bDatumsResult\\b").containsMatchIn(it) }) {
         put("DatumsResult", Shape(sealed = true))
         put("DatumsResult.One", Shape(supers = setOf("DatumsResult"))).apply {
-            members.add(Member("info", "DatumInfo"))
+            val datums = requireNotNull(objects["Release"]?.rows("members")?.singleOrNull { it.text("name") == "datums" })
+            members.add(Member("info", compact(requireNotNull(datums.text("kotlin_one_info_type")))))
         }
         put("DatumsResult.All", Shape(supers = setOf("DatumsResult"))).apply {
             members.add(Member("infos", "List<DatumInfo>"))

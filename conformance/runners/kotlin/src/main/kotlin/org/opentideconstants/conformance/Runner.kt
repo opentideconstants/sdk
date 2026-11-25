@@ -2,6 +2,7 @@ package org.opentideconstants.conformance
 
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
+import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import org.opentideconstants.Mode
 import org.opentideconstants.Format
@@ -53,7 +54,10 @@ private fun hello(): JsonObject {
         add("hello", JsonObject().apply {
             addProperty("runner", "kotlin")
             addProperty("version", version)
-            add("features", JsonArray().apply { listOf("fs", "fetch", "stream", "json", "eager", "station_bbox").forEach { add(it) } })
+            add("features", JsonArray().apply {
+                listOf("fs", "fetch", "stream", "json", "eager", "station_bbox", "predict", "prediction_units", "localtime_module").forEach { add(it) }
+                if (java.time.zone.ZoneRulesProvider.getAvailableZoneIds().contains("America/New_York")) add("localtime")
+            })
             addProperty("sdk_sha256", sha256)
             addProperty("runtime", "jvm")
             addProperty("java_version", System.getProperty("java.version"))
@@ -329,6 +333,98 @@ private fun station(value: Station?): com.google.gson.JsonElement {
         addProperty("recommended_set_id", value.recommendedSet?.setId)
         value.recommendedIsFallback?.let { addProperty("recommended_is_fallback", it) }
     }
+}
+
+private var heldPrediction: Any? = null
+private var predictionUnits = false
+
+private fun prediction(value: Any): JsonObject {
+    val fields = linkedMapOf(
+        "requested_profile" to "RequestedProfile", "resolved_profile" to "ResolvedProfile", "selection_status" to "SelectionStatus",
+        "selection_evidence" to "SelectionEvidence", "source" to "Source", "station_id" to "StationId", "timezone" to "Timezone",
+        "method" to "Method", "set_id" to "SetId", "convention_id" to "ConventionId", "astro_table_id" to "AstroTableId",
+        "reference_station_id" to "ReferenceStationId", "reference_bin" to "ReferenceBin", "datum" to "Datum", "datum_name" to "DatumName",
+        "datum_kind" to "DatumKind", "datum_uncertainty_m" to "DatumUncertaintyM", "bin_number" to "BinNumber",
+        "omitted_event_types" to "OmittedEventTypes", "tz" to "Tz", "tz_version" to "TzVersion", "release" to "Release", "algorithm" to "Algorithm"
+    )
+    fun get(name: String): Any? = value.javaClass.methods.firstOrNull { it.name == "get$name" && it.parameterCount == 0 }?.invoke(value)
+    fun encode(v: Any?): com.google.gson.JsonElement = when (v) {
+        null -> com.google.gson.JsonNull.INSTANCE
+        is org.opentideconstants.PredictionMethod -> gson.toJsonTree(v.value)
+        is org.opentideconstants.CurrentEventType -> gson.toJsonTree(v.value)
+        is List<*> -> JsonArray().apply { v.forEach { add(encode(it)) } }
+        else -> gson.toJsonTree(v)
+    }
+    return JsonObject().apply {
+        fields.forEach { (key, suffix) -> add(key, encode(get(suffix))) }
+        if (predictionUnits) add("units", encode(get("Units")))
+        val items = get("Items") as? List<*> ?: throw RunnerInputException("prediction has no items")
+        add("items", JsonArray().apply { items.forEach { item -> add(JsonObject().apply {
+            when (item) {
+                is org.opentideconstants.HeightPoint -> {
+                    addProperty("time", item.time.toString()); addProperty("height_m", item.heightM)
+                    addProperty("local_time", item.localTime); addProperty("utc_offset_s", item.utcOffsetS)
+                    if (predictionUnits) { addProperty("units", item.units); addProperty("height", item.height) }
+                }
+                is org.opentideconstants.Extreme -> {
+                    addProperty("time", item.time.toString()); addProperty("type", item.type.value); addProperty("height_m", item.heightM)
+                    addProperty("local_time", item.localTime); addProperty("utc_offset_s", item.utcOffsetS)
+                    if (predictionUnits) { addProperty("units", item.units); addProperty("height", item.height) }
+                }
+                is org.opentideconstants.CurrentPoint -> {
+                    addProperty("time", item.time.toString()); addProperty("velocity_major_ms", item.velocityMajorMs)
+                    addProperty("velocity_minor_ms", item.velocityMinorMs); addProperty("speed_ms", item.speedMs); addProperty("direction_deg", item.directionDeg)
+                    addProperty("local_time", item.localTime); addProperty("utc_offset_s", item.utcOffsetS)
+                    if (predictionUnits) { addProperty("units", item.units); addProperty("velocity_major", item.velocityMajor); addProperty("velocity_minor", item.velocityMinor); addProperty("speed", item.speed) }
+                }
+                is org.opentideconstants.CurrentEvent -> {
+                    addProperty("time", item.time.toString()); addProperty("type", item.type.value); addProperty("velocity_ms", item.velocityMs)
+                    addProperty("direction_deg", item.directionDeg); addProperty("local_time", item.localTime); addProperty("utc_offset_s", item.utcOffsetS)
+                    if (predictionUnits) { addProperty("units", item.units); addProperty("velocity", item.velocity) }
+                }
+                else -> throw RunnerInputException("unknown prediction item")
+            }
+        }) } })
+    }
+}
+
+private fun datumInfo(value: org.opentideconstants.DatumInfo): JsonObject = JsonObject().apply {
+    addProperty("set_id", value.setId); addProperty("zero", value.zero); addProperty("zero_name", value.zeroName)
+    addProperty("chart_datum", value.chartDatum); addProperty("msl_offset_m", value.mslOffsetM)
+    add("levels", JsonArray().apply { value.levels.forEach { level -> add(JsonObject().apply {
+        addProperty("key", level.key); addProperty("value_m", level.valueM); addProperty("above_chart_m", level.aboveChartM)
+        addProperty("kind", level.kind); addProperty("method", level.method); addProperty("source_name", level.sourceName)
+        add("epoch", json(level.epoch)); add("data_span", json(level.dataSpan)); addProperty("control_station_id", level.controlStationId)
+        addProperty("control_set_id", level.controlSetId); addProperty("control_source_id", level.controlSourceId)
+        addProperty("uncertainty_m", level.uncertaintyM); addProperty("uncertainty_basis", level.uncertaintyBasis)
+        add("flags", gson.toJsonTree(level.flags)); level.fallback?.let { add("fallback", json(it)) }
+    }) } })
+}
+
+private fun datumSources(value: org.opentideconstants.DatumSources): JsonObject = JsonObject().apply {
+    addProperty("station_id", value.stationId); addProperty("selected_set_id", value.selectedSetId)
+    add("prediction_binding", JsonObject().apply {
+        addProperty("chart_datum", value.predictionBinding.chartDatum); addProperty("status", value.predictionBinding.status)
+        add("limitations", gson.toJsonTree(value.predictionBinding.limitations))
+    })
+    add("declarations", JsonArray().apply { value.declarations.forEach { item -> add(JsonObject().apply {
+        addProperty("scope", item.scope); addProperty("set_id", item.setId); addProperty("source", item.source)
+        addProperty("source_record_id", item.sourceRecordId); addProperty("source_version", item.sourceVersion)
+        addProperty("disposition", item.disposition); addProperty("licence_id", item.licenceId); addProperty("upstream_licence_id", item.upstreamLicenceId)
+        add("published_set_ids", gson.toJsonTree(item.publishedSetIds)); addProperty("field_path", item.fieldPath)
+        add("candidate", json(item.candidate)); add("provenance", json(item.provenance))
+    }) } })
+    add("alternative_paths", JsonArray().apply { value.alternativePaths.forEach { item -> add(JsonObject().apply {
+        addProperty("kind", item.kind); addProperty("set_id", item.setId); addProperty("offset_id", item.offsetId)
+        addProperty("reference_station_id", item.referenceStationId); addProperty("chart_datum", item.chartDatum)
+        add("datum", json(item.datum)); add("qualifications", JsonArray().apply { item.qualifications.forEach { add(json(it)) } })
+    }) } })
+}
+
+private fun predictionTime(args: JsonObject, key: String): java.time.Instant = try {
+    java.time.Instant.parse(optionalString(args, key) ?: throw RunnerInputException("$key must be a time"))
+} catch (error: java.time.DateTimeException) {
+    throw RunnerInputException("$key must be a time")
 }
 
 private suspend fun handle(request: JsonObject): JsonObject {
@@ -625,6 +721,96 @@ private suspend fun handle(request: JsonObject): JsonObject {
                     }) }
                 })
             }
+        }
+        "heights", "heights_at", "extremes", "currents", "current_events" -> {
+            heldPrediction = null
+            val opened = if (optionalString(request, "on") == null) requireNotNull(client) { "not open" } else null
+            val release = if (opened == null) releaseTarget(request) else null
+            val id = optionalString(args, "station_id") ?: ""
+            val station = if (opened != null) opened.station(id) else release!!.station(id)
+            val tombstone = if (station != null) null else if (opened != null) opened.tombstone(id) else release!!.tombstone(id)
+            if (station == null && tombstone == null) {
+                JsonObject().apply { add("prediction", com.google.gson.JsonNull.INSTANCE) }
+            } else {
+                val datum = optionalString(args, "datum")
+                val set = optionalString(args, "set_id")
+                val offset = optionalString(args, "offset_id")
+                val profile = optionalString(args, "profile")
+                val bin = optionalLong(args, "bin_number")
+                val selectedUnits = optionalString(args, "units")
+                val value: Any = when (op.asString) {
+                    "heights" -> if (opened != null) opened.heights(id, predictionTime(args, "start"), predictionTime(args, "stop"), optionalLong(args, "step_s") ?: 600,
+                        datum, set, offset, selectedUnits ?: "meters", profile) else release!!.heights(id, predictionTime(args, "start"), predictionTime(args, "stop"), optionalLong(args, "step_s") ?: 600,
+                        datum, set, offset, selectedUnits ?: "meters", profile)
+                    "heights_at" -> {
+                        val times = args.getAsJsonArray("times") ?: throw RunnerInputException("times must be an array")
+                        val parsed = times.map { time -> try { java.time.Instant.parse(time.asString) } catch (_: Exception) { throw RunnerInputException("invalid time") } }
+                        if (opened != null) opened.heightsAt(id, parsed, datum, set, offset, selectedUnits ?: "meters", profile)
+                        else release!!.heightsAt(id, parsed, datum, set, offset, selectedUnits ?: "meters", profile)
+                    }
+                    "extremes" -> if (opened != null) opened.extremes(id, predictionTime(args, "start"), predictionTime(args, "stop"), datum, set, offset, selectedUnits ?: "meters", profile)
+                        else release!!.extremes(id, predictionTime(args, "start"), predictionTime(args, "stop"), datum, set, offset, selectedUnits ?: "meters", profile)
+                    "currents" -> if (opened != null) opened.currents(id, predictionTime(args, "start"), predictionTime(args, "stop"), optionalLong(args, "step_s") ?: 600,
+                        bin, set, selectedUnits ?: "m/s", profile) else release!!.currents(id, predictionTime(args, "start"), predictionTime(args, "stop"), optionalLong(args, "step_s") ?: 600,
+                        bin, set, selectedUnits ?: "m/s", profile)
+                    else -> if (opened != null) opened.currentEvents(id, predictionTime(args, "start"), predictionTime(args, "stop"), bin, set, selectedUnits ?: "m/s", profile)
+                        else release!!.currentEvents(id, predictionTime(args, "start"), predictionTime(args, "stop"), bin, set, selectedUnits ?: "m/s", profile)
+                }
+                heldPrediction = value
+                predictionUnits = args.has("units")
+                JsonObject().apply { add("prediction", prediction(value)) }
+            }
+        }
+        "to_local" -> {
+            val tz = optionalString(args, "tz") ?: "station"
+            val value = when (val result = heldPrediction) {
+                is org.opentideconstants.HeightSeries -> result.toLocal(tz)
+                is org.opentideconstants.ExtremeList -> result.toLocal(tz)
+                is org.opentideconstants.CurrentSeries -> result.toLocal(tz)
+                is org.opentideconstants.CurrentEventList -> result.toLocal(tz)
+                else -> throw RunnerInputException("no prediction held")
+            }
+            heldPrediction = value
+            JsonObject().apply { add("prediction", prediction(value)) }
+        }
+        "astro_table", "valid_range", "equilibrium_argument", "node_factor", "equilibrium_for_year", "node_factor_for_year" -> {
+            val table = releaseTarget(request).astroTable(optionalString(args, "id"))
+            when (op.asString) {
+                "astro_table" -> JsonObject().apply { add("astro_table", if (table == null) com.google.gson.JsonNull.INSTANCE else JsonObject().apply {
+                    addProperty("first_year", table.validRange[0]); addProperty("last_year", table.validRange[1])
+                }) }
+                "valid_range" -> JsonObject().apply { addProperty("first_year", table?.validRange?.get(0)); addProperty("last_year", table?.validRange?.get(1)) }
+                else -> JsonObject().apply {
+                    val name = optionalString(args, "name") ?: ""
+                    val value = if (table == null) null else when (op.asString) {
+                        "equilibrium_argument" -> table.equilibriumArgument(name, predictionTime(args, "at"))
+                        "node_factor" -> table.nodeFactor(name, predictionTime(args, "at"))
+                        "equilibrium_for_year" -> table.equilibriumForYear(name, optionalLong(args, "year") ?: throw RunnerInputException("year required"))
+                        else -> table.nodeFactorForYear(name, optionalLong(args, "year") ?: throw RunnerInputException("year required"))
+                    }
+                    addProperty("value", value)
+                }
+            }
+        }
+        "datum_sources" -> {
+            val value = releaseTarget(request).datumSources(optionalString(args, "station_id") ?: "", optionalString(args, "set_id"))
+            JsonObject().apply { add("datum_sources", datumSources(value)) }
+        }
+        "ranges" -> {
+            val value = releaseTarget(request).ranges(optionalString(args, "station_id") ?: "", optionalString(args, "set_id"))
+            JsonObject().apply { add("ranges", JsonObject().apply {
+                addProperty("mn", value.mn)
+                addProperty("gt", value.gt)
+                addProperty("dhq", value.dhq)
+                addProperty("dlq", value.dlq)
+            }) }
+        }
+        "datums" -> {
+            val value = releaseTarget(request).datums(optionalString(args, "station_id") ?: "", optionalString(args, "set_id"), optionalBoolean(args, "all_sets"))
+            JsonObject().apply { add("datums", when (value) {
+                is org.opentideconstants.DatumsResult.One -> value.info?.let(::datumInfo) ?: JsonNull.INSTANCE
+                is org.opentideconstants.DatumsResult.All -> JsonArray().apply { value.infos.forEach { add(datumInfo(it)) } }
+            }) }
         }
         "close" -> {
             client?.close()

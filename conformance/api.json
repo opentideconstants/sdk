@@ -3494,6 +3494,7 @@
      ],
      "kotlin": "datums",
      "kotlin_type": "DatumsResult",
+     "kotlin_one_info_type": "DatumInfo?",
      "kotlin_default": null,
      "kotlin_suspend": false
     },
