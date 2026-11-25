@@ -3,14 +3,26 @@ require "digest"
 # Build the isolated runner first, then supply its classes and runtime dependencies.
 # The SDK jar is always selected separately so the hello identifies the loaded SDK.
 begin
-    raise ArgumentError, "run.rb takes no arguments" unless ARGV.empty?
+    installed = ARGV == ["--installed"]
+    raise ArgumentError, "run.rb accepts only --installed" unless ARGV.empty? || installed
 
     root = File.expand_path("../../..", __dir__)
     version = File.read(File.join(root, "VERSION")).strip
     raise ArgumentError, "root VERSION is empty" if version.empty?
 
-    sdk = File.realpath(ENV.fetch("OTC_KOTLIN_SDK_JAR", File.join(root, "kotlin/build/libs/opentideconstants-#{version}.jar")))
-    classpath = ENV.fetch("OTC_KOTLIN_RUNNER_CLASSPATH")
+    if installed
+        sdk_path = File.join(root, "kotlin/build/test-repository/org/opentideconstants/opentideconstants", version, "opentideconstants-#{version}.jar")
+        sdk = File.realpath(sdk_path)
+        gradle = File.join(root, "kotlin/gradlew")
+        project = File.join(root, "kotlin")
+        built = system(gradle, "-p", project, "--offline", "--dependency-verification", "strict", "--no-daemon",
+            "--max-workers=2", "-PotcInstalledRunner=true", ":kotlin-conformance:writeInstalledRunnerClasspath", out: $stderr, err: $stderr)
+        raise "installed runner build failed" unless built
+        classpath = File.read(File.join(project, "build/installed-runner-classpath.txt"))
+    else
+        sdk = File.realpath(ENV.fetch("OTC_KOTLIN_SDK_JAR", File.join(root, "kotlin/build/libs/opentideconstants-#{version}.jar")))
+        classpath = ENV.fetch("OTC_KOTLIN_RUNNER_CLASSPATH")
+    end
     raise ArgumentError, "OTC_KOTLIN_RUNNER_CLASSPATH is empty" if classpath.empty?
 
     java = ENV["JAVA_HOME"] ? File.join(ENV.fetch("JAVA_HOME"), "bin/java") : "java"
