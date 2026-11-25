@@ -134,7 +134,7 @@ class OpenTideConstants internal constructor(
             val latest = latest()
             val plan = Update.plan(current, latest, pinnedForUpdate(), context.offline)
             if (!plan.updated) { markUpdateChecked(); return@withLock plan }
-            val replacement = OpenTideConstants.open(release = plan.to, baseUrl = context.baseUrl,
+            val replacement = OpenTideConstants.open(release = "latest", baseUrl = context.baseUrl,
                 cacheDir = cacheRootForUpdate(), mode = modeForUpdate(), timeout = context.timeout,
                 userAgent = context.userAgent, onNetworkError = context.policy, proxy = context.proxy, caFile = context.caFile,
                 verifyOnOpen = context.verifyOnOpen,
@@ -266,12 +266,14 @@ class OpenTideConstants internal constructor(
             if (baseUrl != null || proxy != null || caFile != null || userAgent != null) {
                 throw UnsupportedOperationException("Additional client options are not implemented")
             }
-            val client = Reader.openFile(file, mode, historicalOffsetsPolicy, commercialOnly, commercialBasis)
-            client.setCacheRoot(cacheDir)
-            client.configureUpdate(mode, true)
-            client.configureAutoUpdate(autoUpdate, updateInterval, logger)
-            client.catalogContext = CatalogContext(DEFAULT_BASE_URL, timeout ?: 60.0, userAgent, false, onNetworkError ?: OnNetworkError.USE_CACHE)
-            return client
+            return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val client = Reader.openFile(file, mode, historicalOffsetsPolicy, commercialOnly, commercialBasis)
+                client.setCacheRoot(cacheDir)
+                client.configureUpdate(mode, true)
+                client.configureAutoUpdate(autoUpdate, updateInterval, logger)
+                client.catalogContext = CatalogContext(DEFAULT_BASE_URL, timeout ?: 60.0, userAgent, false, onNetworkError ?: OnNetworkError.USE_CACHE)
+                client
+            }
         }
     }
 }
@@ -439,6 +441,42 @@ internal object RemoteClient {
         return OpenTideConstants(release, LoadedFrom.CACHE, null, null).also { it.setCacheRoot(cacheDir) }
     }
 
+    private fun downloadEagerGzip(url: String, compressedSize: Long?, compressedHash: String, decodedHash: String,
+        destination: java.io.File, timeout: Double, userAgent: String?, proxy: String?, caFile: String?): Long {
+        val compressed = java.nio.file.Files.createTempFile(destination.parentFile.toPath(), ".tmp-gzip-", "").toFile()
+        try {
+            Http.download(url, timeout, userAgent, compressedSize, compressedHash, compressed, proxy, caFile)
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            var size = 0L
+            try {
+                java.util.zip.GZIPInputStream(compressed.inputStream()).use { input ->
+                    java.io.FileOutputStream(destination).use { output ->
+                        val buffer = ByteArray(65536)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            size += count
+                            digest.update(buffer, 0, count)
+                            output.write(buffer, 0, count)
+                        }
+                        output.fd.sync()
+                    }
+                }
+            } catch (error: java.util.zip.ZipException) {
+                throw InvalidReleaseException("invalid gzip", cause = error)
+            } catch (error: java.io.EOFException) {
+                throw InvalidReleaseException("invalid gzip", cause = error)
+            } catch (error: java.io.IOException) {
+                throw CacheException("cannot decompress release", cause = error)
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            if (actual != decodedHash) throw ChecksumException("decoded checksum mismatch", mapOf("file" to destination.path, "expected" to decodedHash, "actual" to actual))
+            return size
+        } finally {
+            compressed.delete()
+        }
+    }
+
     private fun openDirect(stamp: String, baseUrl: String, timeout: Double, userAgent: String?, cacheDir: String?,
         proxy: String?, caFile: String?,
         mode: Mode, historicalOffsetsPolicy: String, commercialOnly: Boolean, commercialBasis: String, verifyOnOpen: Boolean): OpenTideConstants {
@@ -459,12 +497,13 @@ internal object RemoteClient {
             }
         }
         if (rows.isEmpty()) throw NetworkException("checksum body has no checksum row")
-        val dataName = "OTC_$stamp.jsonl"
+        val dataName = "OTC_$stamp.${if (mode == Mode.EAGER) "json" else "jsonl"}"
+        val gzipName = "OTC_$stamp.json.gz"
         val metaName = "OTC_$stamp.meta.json"
         val archiveName = "OTC_$stamp.jsonl.gz"
         val bootstrap = listOf("OTC_$stamp.station-index.json.gz", "OTC_$stamp.index-v1.json.gz", "$archiveName.gzi", metaName)
         val bgzf = mode == Mode.STREAM && (bootstrap + archiveName).all { it in rows }
-        val required = if (bgzf) bootstrap else listOf(dataName, metaName)
+        val required = if (bgzf) bootstrap else if (mode == Mode.EAGER) listOf(dataName) else listOf(dataName, metaName)
         if (required.any { it !in rows }) throw ChecksumException("required file not listed")
         val cache = Cache(ClientOptions.cacheRoot(cacheDir))
         return cache.withReleaseLock(stamp) {
@@ -472,16 +511,18 @@ internal object RemoteClient {
             val existing = cache.verified(stamp)
             if (existing != null) {
                 val existingRows = existing["files"].objectValue()
-                if (required.any { name -> existingRows[name]["sha256"].optionalText() != rows[name] }) {
+                if (required.any { name -> existingRows[name]["sha256"].optionalText()?.let { it != rows[name] } == true }) {
                     throw CacheException("cached release differs from checksum file")
                 }
-                try {
-                    return@withReleaseLock openCached(cache, stamp, existing, cacheDir, mode, historicalOffsetsPolicy,
-                        commercialOnly, commercialBasis, base.resolve(archiveName).toString(), timeout, userAgent, false, proxy, caFile, verifyOnOpen)
-                } catch (_: ChecksumException) {
-                    // Preserve this copy until a verified replacement is available.
-                } catch (_: InvalidReleaseException) {
-                    // A malformed cached copy follows the same recovery path.
+                if (required.all { name -> existingRows[name]["sha256"].optionalText() != null && java.io.File(directory, name).isFile }) {
+                    try {
+                        return@withReleaseLock openCached(cache, stamp, existing, cacheDir, mode, historicalOffsetsPolicy,
+                            commercialOnly, commercialBasis, base.resolve(archiveName).toString(), timeout, userAgent, false, proxy, caFile, verifyOnOpen)
+                    } catch (_: ChecksumException) {
+                        // Preserve this copy until a verified replacement is available.
+                    } catch (_: InvalidReleaseException) {
+                        // A malformed cached copy follows the same recovery path.
+                    }
                 }
             }
             val staged = mutableListOf<Pair<java.io.File, java.io.File>>()
@@ -490,7 +531,10 @@ internal object RemoteClient {
                 for (name in required) {
                     val temporary = java.nio.file.Files.createTempFile(directory.toPath(), ".tmp-", "").toFile()
                     staged.add(temporary to java.io.File(directory, name))
-                    sizes[name] = Http.download(base.resolve(name).toString(), timeout, userAgent, null, rows.getValue(name), temporary, proxy, caFile)
+                    sizes[name] = if (mode == Mode.EAGER && name == dataName && gzipName in rows) {
+                        downloadEagerGzip(base.resolve(gzipName).toString(), null, rows.getValue(gzipName), rows.getValue(dataName),
+                            temporary, timeout, userAgent, proxy, caFile)
+                    } else Http.download(base.resolve(name).toString(), timeout, userAgent, null, rows.getValue(name), temporary, proxy, caFile)
                 }
                 if (existing != null) {
                     try {
@@ -506,14 +550,19 @@ internal object RemoteClient {
                 for ((temporary, destination) in staged) cache.atomicPublish(temporary, destination)
                 cache.atomicWrite(java.io.File(directory, manifestName), manifestBytes)
                 val listed = rows.map { (name, hash) -> FileInfo(name, base.resolve(name).toString(), sizes[name], hash) }
+                val selectedFiles = linkedMapOf<String, FileInfo>()
+                for ((name, row) in (existing?.get("files") as? JsonValue.Object)?.values.orEmpty()) {
+                    if (name != manifestName && row["sha256"].optionalText() != null && java.io.File(directory, name).isFile) {
+                        selectedFiles[name] = FileInfo(name, row["url"].optionalText(), row["size"].optionalNumber()?.toLong(), row["sha256"].optionalText())
+                    }
+                }
+                for (name in required) selectedFiles[name] = FileInfo(name, base.resolve(name).toString(), sizes.getValue(name), rows.getValue(name))
                 val opened = if (bgzf) {
                     val release = Reader.openRemoteBgzf(java.io.File(directory, archiveName), listed, historicalOffsetsPolicy,
                         commercialOnly, commercialBasis, cache, stamp, base.resolve(archiveName).toString(), timeout, userAgent, false, proxy, caFile)
                     OpenTideConstants(release, LoadedFrom.DOWNLOAD, null, null)
                 } else Reader.openFile(java.io.File(directory, dataName).path, mode, historicalOffsetsPolicy, commercialOnly, commercialBasis,
-                    indexPath = java.io.File(directory, "index-v1.json"), fileInfoOverride = required.sorted().map { name ->
-                        FileInfo(name, base.resolve(name).toString(), sizes.getValue(name), rows.getValue(name))
-                    })
+                    indexPath = java.io.File(directory, "index-v1.json"), fileInfoOverride = selectedFiles.toSortedMap().values.toList())
                 try {
                     val files = linkedMapOf<String, JsonValue>()
                     for (name in required) files[name] = JsonValue.Object(mapOf(
@@ -541,6 +590,14 @@ internal object RemoteClient {
                 val cached = try {
                     cache.withReleaseLock(selected) {
                         val marker = cache.verified(selected) ?: return@withReleaseLock null
+                        val entries = marker["files"].objectValue()
+                        val cacheDirectory = cache.releaseDir(selected)
+                        fun present(name: String) = entries[name]["sha256"].optionalText() != null && java.io.File(cacheDirectory, name).isFile
+                        val ordinary = if (mode == Mode.EAGER) listOf("OTC_$selected.json")
+                            else listOf("OTC_$selected.jsonl", "OTC_$selected.meta.json")
+                        val compressed = listOf("OTC_$selected.station-index.json.gz", "OTC_$selected.index-v1.json.gz",
+                            "OTC_$selected.jsonl.gz.gzi", "OTC_$selected.meta.json")
+                        if (!ordinary.all(::present) && (mode != Mode.STREAM || !compressed.all(::present))) return@withReleaseLock null
                         val archive = "OTC_$selected.jsonl.gz"
                         val url = marker["files"][archive]["url"].optionalText() ?: "${baseUrl.trimEnd('/')}/$archive"
                         openCached(cache, selected, marker, cacheDir, mode, historicalOffsetsPolicy,
@@ -569,7 +626,8 @@ internal object RemoteClient {
             val cache = Cache(ClientOptions.cacheRoot(cacheDir))
             val target = CatalogOperations.latestTarget(cache, context)
             val stamp = target.datestamp
-            val dataName = "OTC_$stamp.jsonl"
+            val dataName = "OTC_$stamp.${if (mode == Mode.EAGER) "json" else "jsonl"}"
+            val gzipName = "OTC_$stamp.json.gz"
             val metaName = "OTC_$stamp.meta.json"
             val archiveName = "OTC_$stamp.jsonl.gz"
             if (selected == "latest" && cache.verified(stamp) != null) {
@@ -582,6 +640,11 @@ internal object RemoteClient {
                                 source == null || row["sha256"].optionalText() != source.sha256 ||
                                     (row["size"] as? JsonValue.Integer)?.value != source.size
                             }) return@withReleaseLock null
+                        val directory = cache.releaseDir(stamp)
+                        val ordinary = if (mode == Mode.EAGER) listOf("OTC_$stamp.json") else listOf(dataName, metaName)
+                        val compressed = listOf("OTC_$stamp.station-index.json.gz", "OTC_$stamp.index-v1.json.gz", "$archiveName.gzi", metaName)
+                        fun present(name: String) = entries[name]?.get("sha256")?.optionalText() != null && java.io.File(directory, name).isFile
+                        if (!ordinary.all(::present) && (mode != Mode.STREAM || !compressed.all(::present))) return@withReleaseLock null
                         val manifestFile = java.io.File(cache.releaseDir(stamp), "OTC_$stamp.sha256")
                         val listed = target.files[manifestFile.name] ?: return@withReleaseLock null
                         if (!manifestFile.isFile || manifestFile.length() != listed.size) return@withReleaseLock null
@@ -613,24 +676,26 @@ internal object RemoteClient {
             val bootstrap = listOf("OTC_$stamp.station-index.json.gz", "OTC_$stamp.index-v1.json.gz",
                 "$archiveName.gzi", metaName)
             val bgzf = mode == Mode.STREAM && (bootstrap + archiveName).all { it in manifest.rows }
-            val required = if (bgzf) bootstrap else listOf(dataName, metaName)
+            val required = if (bgzf) bootstrap else if (mode == Mode.EAGER) listOf(dataName) else listOf(dataName, metaName)
             cache.withReleaseLock(stamp) {
                 val directory = cache.releaseDir(stamp)
                 val existing = cache.verified(stamp)
                 if (existing != null) {
                     val existingRows = existing["files"].objectValue()
-                    if (required.any { name -> existingRows[name]["sha256"].optionalText() != target.files[name]?.sha256 }) {
+                    if (required.any { name -> existingRows[name]["sha256"].optionalText()?.let { it != target.files[name]?.sha256 } == true }) {
                         throw CacheException("cached release differs from pointer")
                     }
                     val archiveUrl = target.files[archiveName]?.url?.toString() ?: ""
-                    try {
-                        val current = notePointerDoi(cache, stamp, existing, target.raw["zenodo_version_doi"].optionalText())
-                        return@withReleaseLock openCached(cache, stamp, current, cacheDir, mode, historicalOffsetsPolicy,
-                            commercialOnly, commercialBasis, archiveUrl, timeout, userAgent, false, context.proxy, context.caFile, context.verifyOnOpen)
-                    } catch (_: ChecksumException) {
-                        // Keep the old copy until a complete replacement has been verified.
-                    } catch (_: InvalidReleaseException) {
-                        // A malformed cached copy follows the same recovery path.
+                    if (required.all { name -> existingRows[name]["sha256"].optionalText() != null && java.io.File(directory, name).isFile }) {
+                        try {
+                            val current = notePointerDoi(cache, stamp, existing, target.raw["zenodo_version_doi"].optionalText())
+                            return@withReleaseLock openCached(cache, stamp, current, cacheDir, mode, historicalOffsetsPolicy,
+                                commercialOnly, commercialBasis, archiveUrl, timeout, userAgent, false, context.proxy, context.caFile, context.verifyOnOpen)
+                        } catch (_: ChecksumException) {
+                            // Keep the old copy until a complete replacement has been verified.
+                        } catch (_: InvalidReleaseException) {
+                            // A malformed cached copy follows the same recovery path.
+                        }
                     }
                 }
                 val staged = mutableListOf<Pair<java.io.File, java.io.File>>()
@@ -640,7 +705,13 @@ internal object RemoteClient {
                         if (manifest.rows[name] != row.sha256) throw ChecksumException("pointer/checksum disagreement", mapOf("file" to name))
                         val temp = java.nio.file.Files.createTempFile(directory.toPath(), ".tmp-", "").toFile()
                         staged.add(temp to java.io.File(directory, name))
-                        Http.download(row.url.toString(), timeout, userAgent, row.size, row.sha256, temp, context.proxy, context.caFile)
+                        if (mode == Mode.EAGER && name == dataName && gzipName in manifest.rows) {
+                            val compressed = target.files[gzipName] ?: throw ChecksumException("required file not listed", mapOf("file" to gzipName))
+                            if (manifest.rows[gzipName] != compressed.sha256) throw ChecksumException("pointer/checksum disagreement", mapOf("file" to gzipName))
+                            val decodedSize = downloadEagerGzip(compressed.url.toString(), compressed.size, compressed.sha256, row.sha256,
+                                temp, timeout, userAgent, context.proxy, context.caFile)
+                            if (decodedSize != row.size) throw ChecksumException("decoded size mismatch", mapOf("file" to dataName))
+                        } else Http.download(row.url.toString(), timeout, userAgent, row.size, row.sha256, temp, context.proxy, context.caFile)
                     }
                     if (existing != null) {
                         try {
@@ -663,7 +734,8 @@ internal object RemoteClient {
                             archive.url.toString(), timeout, userAgent, false, context.proxy, context.caFile)
                         OpenTideConstants(release, LoadedFrom.DOWNLOAD, null, null)
                     } else Reader.openFile(java.io.File(directory, dataName).path, mode,
-                        historicalOffsetsPolicy, commercialOnly, commercialBasis, indexPath = java.io.File(directory, "index-v1.json"))
+                        historicalOffsetsPolicy, commercialOnly, commercialBasis, indexPath = java.io.File(directory, "index-v1.json"),
+                        fileInfoOverride = listedFiles)
                     try {
                         val files = linkedMapOf<String, JsonValue>()
                         for (name in required) {
