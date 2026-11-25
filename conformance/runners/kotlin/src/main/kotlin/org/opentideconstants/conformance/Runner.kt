@@ -430,8 +430,14 @@ private fun datumSources(value: org.opentideconstants.DatumSources): JsonObject 
     }) } })
 }
 
+private fun parsePredictionInstant(value: String): java.time.Instant = try {
+    java.time.Instant.parse(value)
+} catch (_: java.time.format.DateTimeParseException) {
+    java.time.OffsetDateTime.parse(value).toInstant()
+}
+
 private fun predictionTime(args: JsonObject, key: String): java.time.Instant = try {
-    java.time.Instant.parse(optionalString(args, key) ?: throw RunnerInputException("$key must be a time"))
+    parsePredictionInstant(optionalString(args, key) ?: throw RunnerInputException("$key must be a time"))
 } catch (error: java.time.DateTimeException) {
     throw RunnerInputException("$key must be a time")
 }
@@ -496,6 +502,9 @@ private suspend fun handle(request: JsonObject): JsonObject {
         }
         "releases" -> JsonObject().apply {
             add("releases", JsonArray().apply { requireNotNull(client) { "not open" }.releases().forEach { add(releaseInfo(it)) } })
+        }
+        "newer_format_major" -> JsonObject().apply {
+            addProperty("newer_format_major", requireNotNull(client) { "not open" }.newerFormatMajor)
         }
         "check_for_update" -> JsonObject().apply {
             val value = requireNotNull(client) { "not open" }.checkForUpdate()
@@ -607,12 +616,17 @@ private suspend fun handle(request: JsonObject): JsonObject {
             }) }
         }
         "reference_station", "subordinates_of" -> {
-            val opened = requireNotNull(client) { "not open" }
-            val value = opened.station(optionalString(args, "station_id") ?: "")
+            val target = releaseTarget(request)
+            val stationId = optionalString(args, "station_id") ?: throw RunnerInputException("station is required")
+            val stationOn = optionalString(args, "station_on")
+            val stationRelease = if (stationOn == null) target else heldReleases[stationOn]
+                ?: throw RunnerInputException("unknown held release")
+            val value = stationRelease.station(stationId)
+            if (stationOn != null && value == null) throw RunnerInputException("station is not in the held release")
             if (op.asString == "reference_station") JsonObject().apply {
-                addProperty("station_id", value?.let { opened.referenceStation(it)?.stationId })
+                addProperty("station_id", value?.let { target.referenceStation(it)?.stationId })
             } else JsonObject().apply {
-                add("station_ids", value?.let { stationIds(opened.subordinatesOf(it)) } ?: com.google.gson.JsonNull.INSTANCE)
+                add("station_ids", value?.let { stationIds(target.subordinatesOf(it)) } ?: com.google.gson.JsonNull.INSTANCE)
             }
         }
         "recommended_set", "constant_sets", "subordinate_offsets" -> {
@@ -753,7 +767,7 @@ private suspend fun handle(request: JsonObject): JsonObject {
                         datum, set, offset, selectedUnits ?: "meters", profile)
                     "heights_at" -> {
                         val times = args.getAsJsonArray("times") ?: throw RunnerInputException("times must be an array")
-                        val parsed = times.map { time -> try { java.time.Instant.parse(time.asString) } catch (_: Exception) { throw RunnerInputException("invalid time") } }
+                        val parsed = times.map { time -> try { parsePredictionInstant(time.asString) } catch (_: Exception) { throw RunnerInputException("invalid time") } }
                         if (opened != null) opened.heightsAt(id, parsed, datum, set, offset, selectedUnits ?: "meters", profile)
                         else release!!.heightsAt(id, parsed, datum, set, offset, selectedUnits ?: "meters", profile)
                     }

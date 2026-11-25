@@ -63,6 +63,12 @@ dependencies {
 
 // These fixtures are standalone main programs until the JUnit migration.
 // Make the standard test task execute them rather than merely compile them.
+val testJavaExecutable = providers.gradleProperty("otcTestJavaHome").map { File(it, "bin/java").absolutePath }
+tasks.withType<JavaExec>().configureEach {
+    if (name.startsWith("standaloneFixture")) {
+        testJavaExecutable.orNull?.let { setExecutable(it) }
+    }
+}
 val standaloneCases = mutableListOf<Pair<String, List<String>>>()
 for (name in listOf(
     "ApiModels", "Discovery", "DiscoveryEligibility", "DiscoveryRead", "IndexJsonParser",
@@ -131,10 +137,11 @@ val standaloneLocalHttp = tasks.register<Exec>("standaloneFixtureLocalHttp") {
     workingDir = projectDir
     doFirst {
         commandLine("ruby", "local-http-fixtures.rb", sourceSets.test.get().runtimeClasspath.asPath,
-            File(System.getProperty("java.home"), "bin/java").absolutePath)
+            testJavaExecutable.orNull ?: File(System.getProperty("java.home"), "bin/java").absolutePath)
     }
 }
 tasks.test {
+    testJavaExecutable.orNull?.let { setExecutable(it) }
     dependsOn(standaloneFixtureTasks, standaloneIndex, standaloneCacheScratch, standaloneLocalHttp)
     // Every standalone fixture above runs as a real dependency of this task.
     failOnNoDiscoveredTests = false

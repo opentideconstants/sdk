@@ -17,7 +17,8 @@ begin
         sdk = File.realpath(sdk_path)
         gradle = File.join(root, "kotlin/gradlew")
         project = File.join(root, "kotlin")
-        built = system(gradle, "-p", project, "--offline", "--dependency-verification", "strict", "--no-daemon",
+        gradle_env = ENV["OTC_GRADLE_JAVA_HOME"] ? {"JAVA_HOME" => ENV.fetch("OTC_GRADLE_JAVA_HOME")} : {}
+        built = system(gradle_env, gradle, "-p", project, "--offline", "--dependency-verification", "strict", "--no-daemon",
             "--max-workers=2", "-PotcInstalledRunner=true", ":kotlin-conformance:writeInstalledRunnerClasspath", out: $stderr, err: $stderr)
         raise "installed runner build failed" unless built
         classpath = File.read(File.join(project, "build/installed-runner-classpath.txt"))
