@@ -55,6 +55,14 @@ for (name in listOf(
     standaloneCases.add("${name}Test" to emptyList())
 }
 standaloneCases.add("ResourceBytesTest" to listOf(rootProject.projectDir.parent, tasks.jar.get().archiveFile.get().asFile.absolutePath))
+tasks.register<JavaExec>("verifyPackagedResources") {
+    dependsOn(tasks.testClasses, tasks.jar)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("org.opentideconstants.ResourceBytesTestKt")
+    args(rootProject.projectDir.parent, tasks.jar.get().archiveFile.get().asFile.absolutePath)
+    workingDir = projectDir
+    maxHeapSize = "256m"
+}
 standaloneCases.add("StationMaterializerTest" to listOf("public"))
 for (arg in listOf("helpers", "public")) standaloneCases.add("NameFoldHistoricalTest" to listOf(arg))
 standaloneCases.add("IndexTest" to listOf("public"))
