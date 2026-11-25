@@ -16,45 +16,259 @@ class Release internal constructor(
     val buildCommit: String?,
     val changelogUrl: String?,
     val files: List<FileInfo>,
-    val conventions: List<Convention>,
-    val licences: List<Licence>,
-    val constituentNames: List<String>,
-    val stats: Stats,
-    val stationCount: Int,
-    val tombstoneCount: Int,
+    conventions: List<Convention>,
+    licences: List<Licence>,
+    constituentNames: List<String>,
+    stats: Stats?,
+    stationCount: Int,
+    tombstoneCount: Int,
     val citation: String,
-    val historicalOffsetsPolicy: String
+    val historicalOffsetsPolicy: String,
+    internal val commercialOnly: Boolean = false,
+    internal val commercialBasis: String = "strict",
+    internal val document: JsonValue.Object = JsonValue.Object(emptyMap()),
+    internal val documents: Map<String, JsonValue.Object> = emptyMap(),
+    internal val stationSource: StationSource? = null,
+    internal val stationEntries: List<IndexEntry> = emptyList()
 ) {
+    @Volatile
+    private var closed = false
+    internal fun checkOpen() {
+        if (closed) throw FileException("the release is closed")
+    }
+
+    internal fun close() {
+        closed = true
+        stationSource?.close()
+    }
+
+    internal fun stationDocument(id: String): JsonValue? {
+        checkOpen()
+        return documents[id] ?: stationSource?.read(id)?.nullable()
+    }
+
+    private val storedConventions = immutableList(conventions)
+    private val storedLicences = immutableList(licences)
+    private val storedConstituentNames = immutableList(constituentNames)
+    private val storedStats = stats
+    private val origin = Any()
+    private val storedStationCount = stationCount
+    private val storedTombstoneCount = tombstoneCount
+    val conventions: List<Convention>
+        get() {
+            checkOpen()
+            return storedConventions
+        }
+    val licences: List<Licence>
+        get() {
+            checkOpen()
+            return storedLicences
+        }
+    val constituentNames: List<String>
+        get() {
+            checkOpen()
+            return storedConstituentNames
+        }
+    val stats: Stats
+        get() {
+            checkOpen()
+            return storedStats ?: calculateStats()
+        }
+    val stationCount: Int
+        get() {
+            checkOpen()
+            return storedStationCount
+        }
+    val tombstoneCount: Int
+        get() {
+            checkOpen()
+            return storedTombstoneCount
+        }
+
     val created: Instant? = created?.let { Instant.ofEpochSecond(it.epochSecond) }
-    fun convention(conventionId: String): Convention? = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun convention(conventionId: String): Convention? { checkOpen(); return storedConventions.firstOrNull { it.conventionId == conventionId } }
 
-    fun licence(licenceId: String): Licence? = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun licence(licenceId: String): Licence? { checkOpen(); return storedLicences.firstOrNull { it.licenceId == licenceId } }
 
-    fun station(stationId: String): Station? = throw UnsupportedOperationException("SDK operation is not implemented")
+    private val orderedEntries = stationEntries.sortedWith(Comparator { left, right -> left.id.compareTo(right.id) })
+    private val entriesById = orderedEntries.associateBy { it.id }
+    private fun calculateStats(): Stats {
+        val types = mutableMapOf<String, Long>()
+        val kinds = mutableMapOf<String, Long>()
+        val countries = mutableMapOf<String, Long>()
+        val sources = mutableMapOf<String, Long>()
+        val quality = mutableMapOf<String, Long>()
+        fun add(map: MutableMap<String, Long>, key: String) { map[key] = (map[key] ?: 0) + 1 }
+        for (entry in orderedEntries) {
+            if (entry.status != "active") continue
+            val rawType = entry.summary["type"].optionalText()
+            add(types, (StationType.entries.firstOrNull { it.value == rawType } ?: StationType.OTHER).value)
+            entry.summary["kind"].optionalText()?.let { add(kinds, it) }
+            entry.summary["country"].optionalText()?.let { add(countries, it) }
+            for (set in entry.sets) {
+                val rawStatus = set["qc_status"].optionalText()
+                val status = (QcStatus.entries.firstOrNull { it.value == rawStatus } ?: QcStatus.OTHER).value
+                add(quality, status)
+                if (status == "ok" || status == "flagged") set["source"].optionalText()?.let { add(sources, it) }
+            }
+        }
+        return Stats(immutableMap(types), immutableMap(kinds), immutableMap(countries), immutableMap(sources), immutableMap(quality))
+    }
+    private val discoveryEligibility by lazy {
+        DiscoveryEligibility(orderedEntries, storedLicences.associateBy { it.licenceId },
+            storedConventions.associateBy { it.conventionId }, historicalOffsetsPolicy, commercialOnly, commercialBasis,
+            stationSource == null || (stationSource as? StationIndex)?.rebuilt == true, ::stationDocument)
+    }
 
-    fun requireStation(stationId: String): Station = throw UnsupportedOperationException("SDK operation is not implemented")
+    private fun eligible(country: String?, type: String?, kind: String?, source: String?, sourceType: String?,
+        includeFlagged: Boolean, includeFallback: Boolean): (IndexEntry) -> Boolean = { entry ->
+        discoveryEligibility.eligible(entry, country, type, kind, source, sourceType, includeFlagged, includeFallback)
+    }
 
-    fun tombstone(stationId: String): Tombstone? = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun station(stationId: String): Station? {
+        checkOpen()
+        val entry = entriesById[stationId] ?: return null
+        if (entry.status != "active") return null
+        val row = stationDocument(stationId)?.objectValue() ?: throw InvalidReleaseException("station data missing")
+        val kind = Kind.entries.firstOrNull { it.value == entry.summary["kind"].optionalText() }
+        return StationMaterializer.materialize(row, storedConventions, storedLicences, kind, discoveryEligibility.recommended(entry)).also { it.releaseOrigin = origin }
+    }
 
-    fun stationByAlias(system: String, aliasId: String): Station? = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun requireStation(stationId: String): Station = station(stationId) ?: run {
+        val removed = tombstone(stationId)
+        if (removed != null) throw StationRemovedException("station removed", mapOf("tombstone" to removed.raw))
+        throw StationNotFoundException("no station $stationId")
+    }
 
-    fun stations(country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Station> = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun tombstone(stationId: String): Tombstone? {
+        checkOpen()
+        if (entriesById[stationId]?.status != "removed") return null
+        val row = stationDocument(stationId)?.objectValue() ?: throw InvalidReleaseException("station data missing")
+        return Tombstone(stationId, row["name"].optionalText(), StationStatus.REMOVED,
+            row["removed_in"].requiredText(), RemovedReason.entries.firstOrNull { it.value == row["removed_reason"].optionalText() } ?: RemovedReason.OTHER,
+            row["merged_into"].requiredText(), row["detail"].optionalText(), row)
+    }
 
-    fun iterStations(country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): Iterator<Station> = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun stationByAlias(system: String, aliasId: String): Station? {
+        checkOpen()
+        return Discovery.alias(orderedEntries, system, aliasId)?.let { station(it.id) }
+    }
 
-    fun search(name: String, limit: Long? = null, match: String? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Station> = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun stations(country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Station> {
+        checkOpen()
+        val permitted = eligible(country, type, kind, source, sourceType, includeFlagged, includeFallback)
+        return immutableList(orderedEntries.filter(permitted).map { requireStation(it.id) })
+    }
 
-    fun bbox(south: Double, west: Double, north: Double, east: Double, limit: Long? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Station> = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun iterStations(country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): Iterator<Station> {
+        checkOpen()
+        val permitted = eligible(country, type, kind, source, sourceType, includeFlagged, includeFallback)
+        return orderedEntries.filter(permitted).asSequence().map { requireStation(it.id) }.iterator()
+    }
 
-    fun near(lat: Double, lon: Double, radiusKm: Double, limit: Long? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Nearby> = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun search(name: String, limit: Long? = null, match: String? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Station> {
+        checkOpen()
+        val permitted = eligible(country, type, kind, source, sourceType, includeFlagged, includeFallback)
+        return immutableList(Discovery.search(orderedEntries, name, limit, match, permitted).map { requireStation(it.id) })
+    }
 
-    fun nearest(lat: Double, lon: Double, maxKm: Double? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): Nearby? = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun bbox(south: Double, west: Double, north: Double, east: Double, limit: Long? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Station> {
+        checkOpen()
+        val permitted = eligible(country, type, kind, source, sourceType, includeFlagged, includeFallback)
+        return immutableList(Discovery.bbox(orderedEntries, south, west, north, east, limit, permitted).map { requireStation(it.id) })
+    }
 
-    fun referenceStation(station: Station): Station? = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun near(lat: Double, lon: Double, radiusKm: Double, limit: Long? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Nearby> {
+        checkOpen()
+        val permitted = eligible(country, type, kind, source, sourceType, includeFlagged, includeFallback)
+        return immutableList(Discovery.near(orderedEntries, lat, lon, radiusKm, limit, permitted).map { (distance, entry) -> Nearby(requireStation(entry.id), distance) })
+    }
 
-    fun subordinatesOf(station: Station): List<Station> = throw UnsupportedOperationException("SDK operation is not implemented")
+    fun nearest(lat: Double, lon: Double, maxKm: Double? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): Nearby? =
+        near(lat, lon, maxKm ?: Double.POSITIVE_INFINITY, 1, country, type, kind, source, sourceType, includeFlagged, includeFallback).firstOrNull()
 
-    fun attribution(stations: List<Station>? = null): String = throw UnsupportedOperationException("SDK operation is not implemented")
+    private fun own(station: Station) {
+        checkOpen()
+        if (station.releaseOrigin !== origin) throw InvalidArgumentException("foreign station")
+    }
+
+    fun referenceStation(station: Station): Station? {
+        own(station)
+        if (!station.isSubordinate) return null
+        return station.subordinateOffsets?.referenceStationId?.let { this.station(it) }
+    }
+
+    fun subordinatesOf(station: Station): List<Station> {
+        own(station)
+        return immutableList(orderedEntries.filter {
+            it.status == "active" && it.summary["type"].optionalText() == "subordinate" &&
+                it.summary["reference_station_id"].optionalText() == station.stationId
+        }.map { requireStation(it.id) })
+    }
+
+    fun attribution(stations: List<Station>? = null): String {
+        checkOpen()
+        val licencesById = storedLicences.associateBy { it.licenceId }
+        val ids = mutableSetOf<String>()
+        fun alternative(offset: JsonValue) {
+            val reference = entriesById[offset["reference_station_id"].optionalText()] ?: return
+            val selected = reference.sets.firstOrNull {
+                it["source"].optionalText() == "noaa" && it["quantity"].optionalText() == "water_level" &&
+                    it["qc_status"].optionalText() in listOf("ok", "flagged")
+            } ?: return
+            val selectedId = selected["licence_id"].optionalText() ?: return
+            val paths = listOfNotNull(selectedId, offset["licence_id"].optionalText())
+            if (!commercialOnly || paths.all { licencesById[it]?.commercialUse == true }) ids.addAll(paths)
+        }
+        for (station in stations.orEmpty()) {
+            own(station)
+            for (wrapper in station.raw["subordinate_offset_alternatives"].optionalArray()) alternative(wrapper["offsets"])
+        }
+        if (stations.isNullOrEmpty()) {
+            ids.addAll(storedLicences.filter { !commercialOnly || it.commercialUse }.map { it.licenceId })
+        } else {
+            for (station in stations) {
+                var entry = entriesById.getValue(station.stationId)
+                if (commercialOnly) {
+                    val selectedId = discoveryEligibility.recommended(entry)
+                    val selected = entry.sets.firstOrNull { it["set_id"].optionalText() == selectedId }
+                    val licenceId = selected?.get("licence_id")?.optionalText()
+                    if (licenceId != null) ids.add(licenceId) else alternative(station.raw["subordinate_offsets"])
+                    continue
+                }
+                station.recommendedSet?.let { ids.add(it.licence.licenceId) }
+                val seen = mutableSetOf<String>()
+                var depth = 0
+                while (depth++ < 16) {
+                    if (!seen.add(entry.id)) break
+                    entry.summary["offsets_licence_id"].optionalText()?.let(ids::add)
+                    val reference = entriesById[entry.summary["reference_station_id"].optionalText()] ?: break
+                    val selectedId = discoveryEligibility.recommended(reference)
+                    val selected = reference.sets.firstOrNull { it["set_id"].optionalText() == selectedId }
+                    val licenceId = selected?.get("licence_id")?.optionalText()
+                    if (licenceId != null) { ids.add(licenceId); break }
+                    entry = reference
+                }
+            }
+        }
+        if (commercialOnly) ids.retainAll(storedLicences.filter { it.commercialUse }.map { it.licenceId }.toSet())
+        val chosen = ids.sorted().map { licencesById[it] ?: throw InvalidReleaseException("attribution licence unresolved") }
+        val seen = mutableSetOf<String>()
+        val parts = mutableListOf<String>()
+        for (licence in chosen) {
+            val provider = licence.raw["provider"].optionalText()
+            if (provider == null) parts.add(licence.attribution)
+            else if (seen.add(provider)) parts.add("$provider: ${licence.attribution}")
+        }
+        val identity = conceptDoi?.let { "doi:$it" } ?: "https://data.opentideconstants.org/OTC_$datestamp.json"
+        var result = "Tidal constants: OpenTideConstants $datestamp, $identity, CC BY 4.0."
+        if (parts.isNotEmpty()) result += " Sources: " + parts.joinToString("; ")
+        val restricted = chosen.filter { !it.commercialUse }
+        if (restricted.isNotEmpty()) result += ". Non-commercial use only: " + restricted.joinToString("; ") {
+            "${it.raw["provider"].optionalText() ?: it.licenceId} (${it.spdx}, ${it.termsUrl ?: ""})"
+        }
+        return result
+    }
 
     fun heights(station: Station, start: Instant, stop: Instant, stepS: Long = 600, datum: String? = null, setId: String? = null, offsetId: String? = null, units: String = "meters", profile: String? = null): HeightSeries = throw UnsupportedOperationException("SDK operation is not implemented")
 

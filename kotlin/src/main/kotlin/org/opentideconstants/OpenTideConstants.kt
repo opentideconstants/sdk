@@ -28,7 +28,7 @@ class OpenTideConstants internal constructor(
 
     suspend fun prune(keep: Long = 3): List<String> = throw UnsupportedOperationException("SDK operation is not implemented")
 
-    override fun close(): Unit = throw UnsupportedOperationException("SDK operation is not implemented")
+    override fun close(): Unit = release.close()
 
     fun station(stationId: String): Station? = release.station(stationId = stationId)
 
@@ -91,6 +91,23 @@ class OpenTideConstants internal constructor(
     fun datumSources(stationId: String, setId: String? = null): DatumSources = release.datumSources(stationId = stationId, setId = setId)
 
     companion object {
-        suspend fun open(release: String? = null, file: String? = null, cacheDir: String? = null, offline: Boolean? = null, mode: Mode = Mode.STREAM, baseUrl: String? = null, timeout: Double? = null, proxy: String? = null, caFile: String? = null, userAgent: String? = null, onNetworkError: OnNetworkError? = null, autoUpdate: Boolean = false, updateInterval: Double = 86400.0, logger: ((String) -> Unit)? = null, verifyOnOpen: Boolean = false, commercialOnly: Boolean = false, commercialBasis: String = "strict", historicalOffsetsPolicy: String = "fallback"): OpenTideConstants = throw UnsupportedOperationException("SDK operation is not implemented")
+        suspend fun open(release: String? = null, file: String? = null, cacheDir: String? = null, offline: Boolean? = null, mode: Mode = Mode.STREAM, baseUrl: String? = null, timeout: Double? = null, proxy: String? = null, caFile: String? = null, userAgent: String? = null, onNetworkError: OnNetworkError? = null, autoUpdate: Boolean = false, updateInterval: Double = 86400.0, logger: ((String) -> Unit)? = null, verifyOnOpen: Boolean = false, commercialOnly: Boolean = false, commercialBasis: String = "strict", historicalOffsetsPolicy: String = "fallback"): OpenTideConstants {
+            if (mode == Mode.OTHER || commercialBasis !in listOf("strict", "as_published_upstream") ||
+                historicalOffsetsPolicy !in listOf("fallback", "exclude") ||
+                (timeout != null && (!timeout.isFinite() || timeout !in 0.001..1e6)) ||
+                !updateInterval.isFinite() || updateInterval <= 0 || onNetworkError == OnNetworkError.OTHER) {
+                throw InvalidArgumentException("invalid option")
+            }
+            if (file == null) throw UnsupportedOperationException("Remote and cache open are not implemented")
+            if ((release != null && release != "latest") || offline == true ||
+                (onNetworkError != null && onNetworkError != OnNetworkError.USE_CACHE)) {
+                throw InvalidArgumentException("file with release/offline/on_network_error")
+            }
+            if (autoUpdate ||
+                baseUrl != null || proxy != null || caFile != null || userAgent != null) {
+                throw UnsupportedOperationException("Additional client options are not implemented")
+            }
+            return Reader.openFile(file, mode, historicalOffsetsPolicy, commercialOnly, commercialBasis)
+        }
     }
 }

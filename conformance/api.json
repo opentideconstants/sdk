@@ -22,6 +22,7 @@
   },
   "swift_enum_cases": "Split canonical enum values on non-alphanumeric separators; lowercase the first part, capitalize each later part, and join (fallback:time_base_disputed -> fallbackTimeBaseDisputed, json.gz -> jsonGz, R -> r). Raw JSON enum strings remain unchanged.",
   "kotlin": "Package org.opentideconstants; Client is OpenTideConstants; other objects PascalCase. Members, arguments, options, filters and fields lowerCamelCase; predicates are properties. Canonical JSON keys remain snake_case. Read-only List<T>/Map<K,V>; Instant floors to whole seconds; Swift Int64 maps to Long; raw JSON is JsonValue. Error suffix becomes Exception. Only Client open/releases/latest/checkForUpdate/update/download/prune suspend; queries, iterators, predictions, verify/cachedReleases/close remain synchronous. Android iff java.vm.name == Dalvik; Android cache is java.io.tmpdir/opentideconstants/v1; other JVMs retain desktop defaults and explicit/environment precedence.",
+  "kotlin_json_value_string": "JsonValue.string(key: String): String? reads an object field; absent, null, and non-string fields return null.",
   "kotlin_enums": {
    "kind": {
     "type": "Kind",
