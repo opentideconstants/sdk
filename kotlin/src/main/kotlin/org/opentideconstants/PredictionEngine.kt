@@ -84,7 +84,8 @@ internal object PredictionEngine {
         val rawDatum = constants.raw["datum"]
         val existingKey = if (requestedDatum == "chart") rawDatum["chart_datum"].optionalText() else requestedDatum
         val existingDatum = requestedDatum == "zero" || (existingKey != null && rawDatum["named"][existingKey] !== JsonValue.Null)
-        if (monthly == null && requestedDatum != null && requestedDatum != "mean_level" && !existingDatum && retained == null &&
+        val missingChart = requestedDatum == "chart" && rawDatum["chart_datum"] === JsonValue.Null
+        if (monthly == null && requestedDatum != null && requestedDatum != "mean_level" && !existingDatum && !missingChart && retained == null &&
             DatumFoundation.datumSources(release, station, constants, constants.setId).declarations.any { it.fieldPath.contains("retained_datums") }) {
             throw UnsupportedException("retained datum enrichment is not implemented")
         }
