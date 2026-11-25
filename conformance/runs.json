@@ -1,8 +1,9 @@
 {
   "schema_version": 1,
-  "scope": "Five-library required coverage contract. This list does not launch jobs or change current manual/local-first admission; the initial Linux Kotlin identity is already declared, while workflow and platform admission and the remaining Kotlin/ART rows stay deferred to their later owners.",
+  "scope": "SDK coverage contract including explicitly scoped Kotlin JVM checks. Android and remaining platform qualification remain separate.",
   "gate_workflows": [
     ".github/workflows/parity.yml",
+    ".github/workflows/kotlin.yml",
     ".github/workflows/python.yml",
     ".github/workflows/ruby.yml",
     ".github/workflows/typescript.yml",
@@ -48,6 +49,7 @@
       "job": "parity.yml/linux",
       "runtime_instance": "default",
       "build_variant": "kotlin",
+      "scope": "kotlin-non-mutating",
       "events": [
         "pull_request",
         "push",
@@ -184,13 +186,14 @@
       ]
     },
     {
-      "id": "parity-macos-macos-cross-all-five",
+      "id": "parity-macos-macos-cross-all-six",
       "profile": "cross",
       "os_family": "macos",
       "os": "macos-26",
       "job": "parity.yml/macos",
-      "runtime_instance": "all-five",
+      "runtime_instance": "all-six",
       "build_variant": "full",
+      "scope": "kotlin-non-mutating",
       "events": [
         "push",
         "release"
@@ -207,6 +210,9 @@
         },
         "c-fetch": {
           "profile": "c-fetch"
+        },
+        "kotlin": {
+          "profile": "kotlin"
         },
         "swift": {
           "profile": "swift"
@@ -624,6 +630,39 @@
       }
     },
     {
+      "id": "kotlin-jvm-linux-kotlin-jdk11",
+      "profile": "kotlin",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "kotlin.yml/jvm",
+      "runtime_instance": "jdk11",
+      "scope": "kotlin-non-mutating",
+      "build_variant": "installed-jvm",
+      "events": ["pull_request", "push", "release"]
+    },
+    {
+      "id": "kotlin-jvm-linux-kotlin-jdk17",
+      "profile": "kotlin",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "kotlin.yml/jvm",
+      "runtime_instance": "jdk17",
+      "scope": "kotlin-non-mutating",
+      "build_variant": "installed-jvm",
+      "events": ["pull_request", "push", "release"]
+    },
+    {
+      "id": "kotlin-jvm-linux-kotlin-jdk21",
+      "profile": "kotlin",
+      "os_family": "linux",
+      "os": "ubuntu-24.04",
+      "job": "kotlin.yml/jvm",
+      "runtime_instance": "jdk21",
+      "scope": "kotlin-non-mutating",
+      "build_variant": "installed-jvm",
+      "events": ["pull_request", "push", "release"]
+    },
+    {
       "id": "prediction-comparison",
       "kind": "prediction-comparison",
       "profile": "comparison",
@@ -661,6 +700,13 @@
         },
         "c-fetch": {
           "source_run": "parity-linux-linux-c-fetch-default",
+          "events": [
+            "pull_request",
+            "release"
+          ]
+        },
+        "kotlin": {
+          "source_run": "parity-linux-linux-kotlin-default",
           "events": [
             "pull_request",
             "release"
