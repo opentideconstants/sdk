@@ -52,9 +52,9 @@ jobs:
         run: |
           echo "OTC_GRADLE_JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
           ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 \
-            "-PotcTestJavaHome=$OTC_TEST_JAVA_HOME" :test :checkApi :animalSniffer :publishAllPublicationsToTestRepository
+            "-PotcTestJavaHome=$OTC_TEST_JAVA_HOME" -PotcJvmOnly=true :test :checkApi :animalSniffer :publishAllPublicationsToTestRepository
           ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 \
-            -PotcInstalledRunner=true :kotlin-conformance:writeInstalledRunnerClasspath
+            -PotcJvmOnly=true -PotcInstalledRunner=true :kotlin-conformance:writeInstalledRunnerClasspath
           echo "OTC_KOTLIN_SDK_JAR=$PWD/kotlin/build/test-repository/org/opentideconstants/opentideconstants/$(cat VERSION)/opentideconstants-$(cat VERSION).jar" >> "$GITHUB_ENV"
           echo "OTC_KOTLIN_RUNNER_CLASSPATH=$(cat kotlin/build/installed-runner-classpath.txt)" >> "$GITHUB_ENV"
       - name: Installed profile and vectors
