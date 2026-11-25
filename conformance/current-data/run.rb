@@ -18,6 +18,7 @@ COMMANDS = {
     'python' => ['python3', 'conformance/runners/python/runner.py'],
     'ruby' => [RbConfig.ruby, 'conformance/runners/ruby/runner.rb'],
     'typescript' => ['node', 'conformance/runners/node/runner.mjs'],
+    'kotlin' => [RbConfig.ruby, 'conformance/runners/kotlin/run.rb', '--installed'],
     'swift' => ['swift', 'run', '--skip-build', '--configuration', 'release', '--package-path', 'conformance/runners/otc-swift', 'Runner']
 }.freeze
 
@@ -252,7 +253,7 @@ def routing_value_checks(cohort, replies, directory)
     end
 end
 
-def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir__)
+def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir__, kotlin_sha256 = nil)
     replies = {}
     Dir.mktmpdir('otc-current-data-') do |cache|
         env = {'PYTHONDONTWRITEBYTECODE' => '1', 'OPENTIDECONSTANTS_OFFLINE' => '1', 'XDG_CACHE_HOME' => cache}
@@ -262,6 +263,7 @@ def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir_
                 read = lambda { Timeout.timeout(180) { JSON.parse(stdout.gets || raise('runner closed early')) } }
                 hello = read.call.fetch('hello')
                 raise 'prediction feature absent' unless hello.fetch('features').include?('predict')
+                require_equal(kotlin_sha256, hello.fetch('sdk_sha256'), 'installed Kotlin artifact') if name == 'kotlin'
                 calls = [{'id' => 'open', 'request' => {'op' => 'open', 'args' => {'file' => input, 'mode' => 'stream'}}}] + cohort.fetch('requests') + [{'id' => 'close', 'request' => {'op' => 'close'}}]
                 File.open(File.join(log_dir, name + '.jsonl'), 'w') do |log|
                     calls.each do |row|
@@ -364,11 +366,21 @@ selected = options[:sdks].empty? ? COMMANDS.keys : options[:sdks].uniq
 raise 'expected a nonempty SDK selection' if selected.empty?
 commands = options[:continuation] ? COMMANDS.slice('swift') : COMMANDS.slice(*selected)
 retained_batch(cohort, options[:continuation]) if options[:continuation]
+kotlin_sha256 = nil
+if commands.key?('kotlin')
+    build = [File.join(ROOT, 'kotlin', 'gradlew'), '-p', File.join(ROOT, 'kotlin'), '--offline',
+             '--dependency-verification', 'strict', '--no-daemon', '--max-workers=2', '--rerun-tasks',
+             'publishAllPublicationsToTestRepository']
+    raise 'installed Kotlin artifact build failed' unless system(*build, chdir: ROOT, out: $stderr, err: $stderr)
+    version = File.read(File.join(ROOT, 'VERSION')).strip
+    jar = File.join(ROOT, 'kotlin', 'build', 'test-repository', 'org', 'opentideconstants', 'opentideconstants', version, "opentideconstants-#{version}.jar")
+    kotlin_sha256 = Digest::SHA256.file(jar).hexdigest
+end
 Dir.mktmpdir('otc-current-logs-') do |temporary|
     logs = options[:logs] || temporary
     Dir.mkdir(logs) unless Dir.exist?(logs)
     commands.each do |name, command|
-        replies = run_sdk(name, command, input, cohort, logs, reference, directory)
+        replies = run_sdk(name, command, input, cohort, logs, reference, directory, kotlin_sha256)
         if name == 'python' && options[:capture]
             reference = replies
             cohort['python_reference'] = replies
@@ -379,5 +391,13 @@ end
 source_commit, source_error, source_status = Open3.capture3('git', 'rev-parse', 'HEAD', chdir: ROOT)
 raise "cannot bind current-data source: #{source_error}" unless source_status.success?
 report = {'source_commit' => source_commit.strip, 'cohort_sha256' => Digest::SHA256.file(cohort_path).hexdigest, 'input_sha256' => Digest::SHA256.file(input).hexdigest, 'status' => 'PASS', 'sdk_count' => commands.length, 'sdks' => commands.keys, 'requests_per_sdk' => cohort.fetch('requests').length, 'skips' => 0, 'input' => options[:native] ? 'full_frozen_native' : 'test_subset', 'scientific_accuracy_claim' => false}
+if kotlin_sha256
+    tracked, error, status = Open3.capture3('git', 'status', '--porcelain', '--untracked-files=no', chdir: ROOT)
+    raise "cannot inspect tracked source state: #{error}" unless status.success?
+    untracked, error, status = Open3.capture3('git', 'ls-files', '--others', '--exclude-standard', '--', 'kotlin/src', 'kotlin/gradle', 'conformance/runners/kotlin/src', chdir: ROOT)
+    raise "cannot inspect untracked source state: #{error}" unless status.success?
+    report['source_dirty'] = !tracked.empty? || !untracked.empty?
+    report['kotlin_sdk_sha256'] = kotlin_sha256
+end
 File.write(options[:report], JSON.pretty_generate(report) + "\n") if options[:report]
 puts "GREEN: #{commands.length} SDKs (#{commands.keys.join(', ')}) agree with retained reference replies; fixed current-data binding PASS"
