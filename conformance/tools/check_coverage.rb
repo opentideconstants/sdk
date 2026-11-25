@@ -12,7 +12,7 @@ module Coverage
     SKIP_KEYS = %w[windows missing_features missing_roles runners scope].freeze
 
     def self.merge_kotlin_shards(root:, shards:, python:)
-        raise 'two shard reports are required' unless shards.length == 2
+        raise 'two or three shard reports are required' unless [2, 3].include?(shards.length)
         first = shards.first.fetch('metadata')
         raise 'shards must be scoped Kotlin runs' unless first['profile'] == 'kotlin' && first['scope'] == 'kotlin-non-mutating'
         spec = first.slice('profile', 'os_family', 'scope')
@@ -33,15 +33,15 @@ module Coverage
                 args.slice!(position, 2).last
             end
             index = extract.call('--shard-index')
-            raise 'invalid shard count' unless extract.call('--shard-count') == '2'
+            raise 'invalid shard count' unless extract.call('--shard-count') == shards.length.to_s
             extract.call('--report')
-            raise 'invalid shard index' unless %w[0 1].include?(index)
+            raise 'invalid shard index' unless (0...shards.length).map(&:to_s).include?(index)
             indices << index
             common_args ||= args
             raise 'shard arguments differ' unless args == common_args
             rows = shard.fetch('cases')
             ids = rows.map { |row| row.fetch('id') }
-            wanted = expected.keys.select { |id| Digest::SHA256.hexdigest(id).to_i(16) % 2 == index.to_i }
+            wanted = expected.keys.select { |id| Digest::SHA256.hexdigest(id).to_i(16) % shards.length == index.to_i }
             raise 'shard case inventory differs' unless ids.uniq.length == ids.length && ids.sort == wanted.sort
             counts = STATUSES.to_h { |status| [status, rows.count { |row| row['status'] == status }] }
             raise 'shard counts differ' unless shard.fetch('counts') == counts
@@ -58,7 +58,7 @@ module Coverage
             steps = shard.fetch('steps')
             raise 'shard had harness errors' unless steps.fetch('harness_errors') == 0 && !steps['abort'] && steps.fetch('steps_failed') == 0
         end
-        raise 'shard indices must be 0 and 1' unless indices.sort == %w[0 1]
+        raise 'shard indices are incomplete or duplicated' unless indices.sort == (0...shards.length).map(&:to_s)
         rows = shards.flat_map { |shard| shard.fetch('cases') }
         counts = STATUSES.to_h { |status| [status, rows.count { |row| row['status'] == status }] }
         steps = %w[steps_compared steps_failed harness_errors].to_h { |key| [key, shards.sum { |shard| shard.fetch('steps').fetch(key) }] }
