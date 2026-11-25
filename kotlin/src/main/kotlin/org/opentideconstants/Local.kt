@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.lang.reflect.InvocationTargetException
 import java.time.zone.ZoneRulesException
 import java.time.zone.ZoneRulesProvider
 import java.util.Locale
@@ -25,8 +26,14 @@ internal object Local {
             throw UnknownTimeZoneException("unknown time zone", mapOf("zone" to name), error)
         }
         val version = try {
-            ZoneRulesProvider.getVersions(name).keys.lastOrNull()?.takeIf { Regex("[0-9]{4}[a-z](?:-rearguard)?").matches(it) }
-        } catch (_: ZoneRulesException) { null }
+            val method = ZoneRulesProvider::class.java.getMethod("getVersions", String::class.java)
+            val versions = method.invoke(null, name) as? java.util.NavigableMap<*, *>
+            (versions?.keys?.lastOrNull() as? String)?.takeIf { Regex("[0-9]{4}[a-z](?:-rearguard)?").matches(it) }
+        } catch (_: NoSuchMethodException) { null }
+        catch (_: IllegalAccessException) { null }
+        catch (error: InvocationTargetException) {
+            if (error.cause is ZoneRulesException) null else throw error.cause ?: error
+        }
         return Zone(name, zone, version)
     }
 
