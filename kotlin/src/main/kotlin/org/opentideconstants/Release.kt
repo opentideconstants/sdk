@@ -3,6 +3,7 @@
 
 package org.opentideconstants
 
+import java.io.File
 import java.time.Instant
 import java.time.ZonedDateTime
 
@@ -10,7 +11,7 @@ class Release internal constructor(
     val datestamp: String,
     created: Instant?,
     val formatVersion: String,
-    val zenodoVersionDoi: String?,
+    zenodoVersionDoi: String?,
     val conceptDoi: String?,
     val sourceVersions: Map<String, String>,
     val buildCommit: String?,
@@ -22,7 +23,7 @@ class Release internal constructor(
     stats: Stats?,
     stationCount: Int,
     tombstoneCount: Int,
-    val citation: String,
+    citation: String,
     val historicalOffsetsPolicy: String,
     internal val commercialOnly: Boolean = false,
     internal val commercialBasis: String = "strict",
@@ -31,6 +32,22 @@ class Release internal constructor(
     internal val stationSource: StationSource? = null,
     internal val stationEntries: List<IndexEntry> = emptyList()
 ) {
+    @Volatile
+    private var storedVersionDoi = zenodoVersionDoi
+    val zenodoVersionDoi: String? get() = storedVersionDoi
+    private val originalCitation = citation
+    val citation: String
+        get() {
+            if (storedVersionDoi == zenodoVersionDoiAtOpen) return originalCitation
+            val link = conceptDoi?.takeIf { it.isNotEmpty() }?.let { "https://doi.org/$it" }
+                ?: "https://data.opentideconstants.org/OTC_$datestamp.json"
+            val version = storedVersionDoi?.takeIf { it.isNotEmpty() }?.let { " (version DOI: https://doi.org/$it)" } ?: ""
+            return "OpenTideConstants contributors (${datestamp.take(4)}). OpenTideConstants, release $datestamp [Data set]. $link$version"
+        }
+    private val zenodoVersionDoiAtOpen = zenodoVersionDoi
+    internal fun noteVersionDoi(doi: String?) { if (doi != null) storedVersionDoi = doi }
+    internal var openedFiles: List<File> = emptyList()
+
     @Volatile
     private var closed = false
     internal fun checkOpen() {
