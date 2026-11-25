@@ -43,6 +43,53 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 }
 
+// These fixtures are standalone main programs until the JUnit migration.
+// Make the standard test task execute them rather than merely compile them.
+val standaloneCases = mutableListOf<Pair<String, List<String>>>()
+for (name in listOf(
+    "ApiModels", "Discovery", "DiscoveryEligibility", "DiscoveryRead", "IndexJsonParser",
+    "JsonValueAccess", "LocalReader", "OpenPolicy", "ReleaseMetadata", "StationLinks",
+    "StationValidation", "StreamReader", "SurrogateEager", "UnitsDefaults"
+)) {
+    standaloneCases.add("${name}Test" to emptyList())
+}
+standaloneCases.add("ResourceBytesTest" to listOf(rootProject.projectDir.parent, tasks.jar.get().archiveFile.get().asFile.absolutePath))
+standaloneCases.add("StationMaterializerTest" to listOf("public"))
+for (arg in listOf("helpers", "public")) standaloneCases.add("NameFoldHistoricalTest" to listOf(arg))
+standaloneCases.add("IndexTest" to listOf("public"))
+for (arg in listOf("bad", "unicode", "control")) standaloneCases.add("SurrogateStreamTest" to listOf(arg))
+for (arg in listOf("common", "station", "search", "alias", "stations", "bbox", "near")) {
+    standaloneCases.add("DiscoveryIntegrationTest" to listOf(arg))
+}
+val standaloneFixtureTasks = standaloneCases.mapIndexed { index, (name, arguments) ->
+    tasks.register<JavaExec>("standaloneFixture${index + 1}$name") {
+        dependsOn(tasks.testClasses, tasks.jar)
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass.set("org.opentideconstants.${name}Kt")
+        args(arguments)
+        workingDir = projectDir
+        maxHeapSize = "256m"
+    }
+}
+val standaloneIndex = tasks.register<JavaExec>("standaloneFixtureIndexScratch") {
+    dependsOn(tasks.testClasses, tasks.jar)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("org.opentideconstants.IndexTestKt")
+    args(temporaryDir.absolutePath)
+    doFirst {
+        val scratch = temporaryDir
+        scratch.deleteRecursively()
+        check(scratch.mkdirs()) { "Unable to create fresh fixture directory" }
+    }
+    workingDir = projectDir
+    maxHeapSize = "256m"
+}
+tasks.test {
+    dependsOn(standaloneFixtureTasks, standaloneIndex)
+    // Every standalone fixture above runs as a real dependency of this task.
+    failOnNoDiscoveredTests = false
+}
+
 val api26Signature = configurations.create("api26Signature")
 dependencies {
     add(api26Signature.name, "net.sf.androidscents.signature:android-api-level-26:8.0.0_r2@signature")

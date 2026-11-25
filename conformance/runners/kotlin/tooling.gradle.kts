@@ -22,6 +22,9 @@ kotlin {
         jvmTarget.set(JvmTarget.JVM_11)
         allWarningsAsErrors.set(true)
         freeCompilerArgs.add("-Xsuppress-version-warnings")
+        // The conformance runner reads the SDK's existing internal JSON nodes;
+        // it is a test friend, not a new SDK API surface.
+        freeCompilerArgs.add("-Xfriend-paths=${project(":").tasks.named<Jar>("jar").get().archiveFile.get().asFile.absolutePath}")
     }
 }
 
@@ -35,4 +38,8 @@ dependencies {
     compileOnly(project(":"))
     implementation("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")
     implementation("com.google.code.gson:gson:2.11.0")
+}
+
+tasks.named("compileKotlin") {
+    dependsOn(project(":").tasks.named("jar"))
 }
