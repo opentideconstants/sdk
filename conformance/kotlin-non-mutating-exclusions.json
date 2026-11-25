@@ -1,0 +1,386 @@
+{
+  "schema_version": 1,
+  "excluded_actions": [
+    "chmod",
+    "corrupt",
+    "delete",
+    "json_set",
+    "write"
+  ],
+  "cases": [
+    {
+      "id": "cache/newest-bitrot-verify-on-open-network-error",
+      "reason": "Contains fixture-changing driver actions: corrupt."
+    },
+    {
+      "id": "cache/newest-corrupt-network-error",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "cache/newest-corrupt-offline",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "cache/newest-corrupt-undeletable-offline",
+      "reason": "Contains fixture-changing driver actions: chmod, write."
+    },
+    {
+      "id": "cache/newest-unparsable-offline-eager",
+      "reason": "Contains fixture-changing driver actions: corrupt."
+    },
+    {
+      "id": "cache/newest-verified-row-not-object-offline",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cache/no-sha256-offline-kept",
+      "reason": "Contains fixture-changing driver actions: delete."
+    },
+    {
+      "id": "cache/not-writable",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "cache/old-verified-bad-version-offline",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cache/only-cached-corrupt-network-error",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "cache/only-cached-corrupt-offline",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "cache/pinned-wrong-size-heals-online",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "cache/prune-partial-failure",
+      "reason": "Contains fixture-changing driver actions: chmod."
+    },
+    {
+      "id": "cache/prune-stale-lock",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "cache/releases-dir-unreadable-offline",
+      "reason": "Contains fixture-changing driver actions: chmod."
+    },
+    {
+      "id": "cache/require-checksum-no-sha256-network-error-kept",
+      "reason": "Contains fixture-changing driver actions: delete."
+    },
+    {
+      "id": "cache/require-checksum-no-sha256-offline-kept",
+      "reason": "Contains fixture-changing driver actions: delete."
+    },
+    {
+      "id": "cache/require-checksum-no-sha256-online-heals",
+      "reason": "Contains fixture-changing driver actions: delete."
+    },
+    {
+      "id": "cache/verified-row-not-object-pinned-online",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cache/verified-rows-absent-file-row-dropped",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cache/verified-rows-absent-size-offline",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "cache/verified-rows-absent-size-pinned-online",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "cache/verified-rows-null-sha-row-dropped",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cache/verified-rows-null-size-offline",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cache/verified-rows-null-size-pinned-online",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cache/verified-rows-sha256-row-dropped",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cache/verified-rows-stale-rows-dropped-stream",
+      "reason": "Contains fixture-changing driver actions: delete, json_set."
+    },
+    {
+      "id": "cache/verified-unreadable-offline",
+      "reason": "Contains fixture-changing driver actions: chmod."
+    },
+    {
+      "id": "cache/verify",
+      "reason": "Contains fixture-changing driver actions: corrupt."
+    },
+    {
+      "id": "download/cached-sha256-malformed",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "download/cached-sha256-malformed-offline",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "download/cached-sha256-not-the-pointers",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "download/cached-sha256-unreadable",
+      "reason": "Contains fixture-changing driver actions: chmod."
+    },
+    {
+      "id": "download/conflict-changes-nothing",
+      "reason": "Contains fixture-changing driver actions: corrupt, delete."
+    },
+    {
+      "id": "download/mismatch",
+      "reason": "Contains fixture-changing driver actions: corrupt."
+    },
+    {
+      "id": "download/rename-failure-restores",
+      "reason": "Contains fixture-changing driver actions: corrupt, delete."
+    },
+    {
+      "id": "format/latest-offline-cached-index",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "geo/qfilt-labelled-fallback",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "knc/qfilt-labelled-fallback-as_published_upstream",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "knc/qfilt-labelled-fallback-strict",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "load/file-json-gz-json-row-mismatch",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/file-not-json",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/file-sha256-no-row-json",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/file-sha256-no-row-json-gz",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/file-sha256-no-row-jsonl",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/file-sha256-no-row-jsonl-meta-json",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/jsonl-bad-line",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/sha256-blank-lines-crlf",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/sha256-malformed-bad-hex",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/sha256-malformed-junk",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/sha256-malformed-long-digest",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/sha256-malformed-no-name",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/sha256-malformed-no-separator",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/sha256-malformed-short-digest",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/verify-file",
+      "reason": "Contains fixture-changing driver actions: corrupt."
+    },
+    {
+      "id": "load/verify-file-json-gz",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "load/verify-file-json-gz-missing-file-no-row",
+      "reason": "Contains fixture-changing driver actions: delete, write."
+    },
+    {
+      "id": "load/verify-file-jsonl-missing-file-no-row",
+      "reason": "Contains fixture-changing driver actions: delete, write."
+    },
+    {
+      "id": "net/releases-offline-index-unreadable",
+      "reason": "Contains fixture-changing driver actions: chmod."
+    },
+    {
+      "id": "predict-routing/continuous-controls",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-routing/nontarget-defaults",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-routing/unprofiled-events",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "rules/pk04/prune-reports-only-removed",
+      "reason": "Contains fixture-changing driver actions: chmod."
+    },
+    {
+      "id": "rules/pk10/readonly-cache-is-cache-error",
+      "reason": "Contains fixture-changing driver actions: chmod."
+    },
+    {
+      "id": "rules/pk10/readonly-to-is-io",
+      "reason": "Contains fixture-changing driver actions: chmod."
+    },
+    {
+      "id": "rules/pk11/corrupt-same-size-heals-online",
+      "reason": "Contains fixture-changing driver actions: corrupt."
+    },
+    {
+      "id": "rules/pk11/verify-missing-data-file",
+      "reason": "Contains fixture-changing driver actions: delete."
+    },
+    {
+      "id": "rules/pk11/verify-missing-verified",
+      "reason": "Contains fixture-changing driver actions: corrupt, delete."
+    },
+    {
+      "id": "rules/pk25/verify-cached-missing-sha256-eager",
+      "reason": "Contains fixture-changing driver actions: delete."
+    },
+    {
+      "id": "rules/pk25/verify-cached-missing-sha256-stream",
+      "reason": "Contains fixture-changing driver actions: delete."
+    },
+    {
+      "id": "rules/pk26/verify-cached-sha256-no-pointer-digest",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "rules/pk26/verify-cached-sha256-not-the-pointers",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "rules/pk26/verify-missing-data-file-eager",
+      "reason": "Contains fixture-changing driver actions: delete."
+    },
+    {
+      "id": "rules/r2-pk07/index-line-qc-flags",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "rules/r2-pk07/index-line-unresolved-convention",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "rules/r2-pk07/index-named-from-file",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "search/qfilt-labelled-fallback",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "sets/fallback-python",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "stations/fallback-python",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "stations/qfilt-labelled-fallback",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    }
+  ],
+  "cross_cases": [
+    {
+      "id": "cross/index-constituent-dropped",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/index-datestamp-mismatch",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/index-entry-country-mismatch",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/index-float-ints",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/index-offset-past-eof",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/index-other-version",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/index-overlap",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/index-set-mismatch",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/index-shared",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/index-stale",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/index-station-id-swapped",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/verified-float-size",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
+      "id": "cross/verified-keys",
+      "reason": "Contains fixture-changing driver actions: write."
+    }
+  ]
+}
