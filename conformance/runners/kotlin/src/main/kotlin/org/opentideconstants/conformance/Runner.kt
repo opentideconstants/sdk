@@ -4,6 +4,10 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import org.opentideconstants.Mode
+import org.opentideconstants.Format
+import org.opentideconstants.ReleaseInfo
+import org.opentideconstants.Release
+import org.opentideconstants.OnNetworkError
 import org.opentideconstants.OpenTideConstants
 import org.opentideconstants.OpenTideConstantsException
 import org.opentideconstants.Station
@@ -49,7 +53,7 @@ private fun hello(): JsonObject {
         add("hello", JsonObject().apply {
             addProperty("runner", "kotlin")
             addProperty("version", version)
-            add("features", JsonArray())
+            add("features", JsonArray().apply { listOf("fs", "fetch", "stream", "json", "eager", "station_bbox").forEach { add(it) } })
             addProperty("sdk_sha256", sha256)
             addProperty("runtime", "jvm")
             addProperty("java_version", System.getProperty("java.version"))
@@ -60,6 +64,7 @@ private fun hello(): JsonObject {
 }
 
 private var client: OpenTideConstants? = null
+private val heldReleases = mutableMapOf<String, Release>()
 private class RunnerInputException(message: String) : IllegalArgumentException(message)
 private val gson = GsonBuilder().serializeNulls().create()
 
@@ -144,6 +149,22 @@ private fun errorField(value: Any?): com.google.gson.JsonElement = when (value) 
     is Map<*, *> -> JsonObject().apply { value.forEach { (key, child) -> add(key.toString(), errorField(child)) } }
     is Iterable<*> -> JsonArray().apply { value.forEach { add(errorField(it)) } }
     else -> gson.toJsonTree(value)
+}
+
+private fun releaseInfo(value: ReleaseInfo): JsonObject = JsonObject().apply {
+    addProperty("datestamp", value.datestamp)
+    addProperty("format_version", value.formatVersion)
+    addProperty("concept_doi", value.conceptDoi)
+    addProperty("zenodo_version_doi", value.zenodoVersionDoi)
+    addProperty("content_sha256", value.contentSha256)
+    add("files", JsonArray().apply {
+        value.files.forEach { file -> add(JsonObject().apply {
+            addProperty("name", file.name)
+            addProperty("url", file.url)
+            addProperty("size", file.size)
+            addProperty("sha256", file.sha256)
+        }) }
+    })
 }
 
 private fun convention(value: Convention?): com.google.gson.JsonElement {
@@ -244,6 +265,12 @@ private fun optionalString(args: JsonObject, name: String): String? {
     return value.asString
 }
 
+private fun releaseTarget(request: JsonObject): Release {
+    val name = optionalString(request, "on")
+    return if (name == null) requireNotNull(client) { "not open" }.release
+    else heldReleases[name] ?: throw RunnerInputException("held release not found")
+}
+
 private fun optionalBoolean(args: JsonObject, name: String): Boolean {
     val value = args.get(name) ?: return false
     if (value.isJsonNull) return false
@@ -310,15 +337,27 @@ private suspend fun handle(request: JsonObject): JsonObject {
     val args = request.getAsJsonObject("args") ?: JsonObject()
     val result = when (op.asString) {
         "open" -> {
-            // Refuse unsupported options instead of silently dropping their meaning.
-            require(args.keySet().all { it in setOf("file", "mode", "commercial_only", "commercial_basis", "historical_offsets_policy") }) { "additional open options are not implemented" }
-            val file = args.get("file")
-            require(file != null && file.isJsonPrimitive && file.asJsonPrimitive.isString) { "file must be a string" }
+            require(args.keySet().all { it in setOf("release", "file", "mode", "cache_dir", "offline", "base_url",
+                "timeout", "proxy", "ca_file", "user_agent", "on_network_error", "auto_update", "update_interval",
+                "verify_on_open", "commercial_only", "commercial_basis", "historical_offsets_policy") }) { "unknown open option" }
+            val file = optionalString(args, "file")
             val mode = args.get("mode")?.let { value ->
                 require(value.isJsonPrimitive && value.asJsonPrimitive.isString) { "mode must be a string" }
                 Mode.entries.firstOrNull { it.value == value.asString } ?: Mode.OTHER
             } ?: Mode.STREAM
-            val opened = OpenTideConstants.open(file = file.asString, mode = mode,
+            val networkPolicy = optionalString(args, "on_network_error")?.let { value ->
+                OnNetworkError.entries.firstOrNull { it.value == value } ?: OnNetworkError.OTHER
+            }
+            val timeout = args.get("timeout")?.takeUnless { it.isJsonNull }?.let { number(args, "timeout") }
+            val updateInterval = args.get("update_interval")?.takeUnless { it.isJsonNull }?.let { number(args, "update_interval") } ?: 86400.0
+            val offline = args.get("offline")?.takeUnless { it.isJsonNull }?.let { optionalBoolean(args, "offline") }
+            val opened = OpenTideConstants.open(release = optionalString(args, "release"), file = file, mode = mode,
+                offline = offline, baseUrl = optionalString(args, "base_url"), timeout = timeout,
+                proxy = optionalString(args, "proxy"), caFile = optionalString(args, "ca_file"),
+                userAgent = optionalString(args, "user_agent"), onNetworkError = networkPolicy,
+                autoUpdate = optionalBoolean(args, "auto_update"), updateInterval = updateInterval,
+                verifyOnOpen = optionalBoolean(args, "verify_on_open"),
+                cacheDir = optionalString(args, "cache_dir"),
                 commercialOnly = optionalBoolean(args, "commercial_only"),
                 commercialBasis = optionalString(args, "commercial_basis") ?: "strict",
                 historicalOffsetsPolicy = optionalString(args, "historical_offsets_policy") ?: "fallback")
@@ -330,11 +369,61 @@ private suspend fun handle(request: JsonObject): JsonObject {
                 addProperty("format_version", opened.release.formatVersion)
             }
         }
+        "download" -> {
+            val selected = optionalString(args, "release") ?: "latest"
+            val destination = optionalString(args, "to") ?: throw RunnerInputException("to must be a string")
+            val values = args.get("formats")
+            val formats = if (values == null || values.isJsonNull) listOf(Format.JSONL) else {
+                require(values.isJsonArray) { "formats must be an array" }
+                values.asJsonArray.map { value ->
+                    require(value.isJsonPrimitive && value.asJsonPrimitive.isString) { "format must be a string" }
+                    Format.entries.firstOrNull { it.value == value.asString } ?: Format.OTHER
+                }
+            }
+            val paths = requireNotNull(client) { "not open" }.download(selected, destination, formats, optionalBoolean(args, "overwrite"))
+            JsonObject().apply { add("paths", gson.toJsonTree(paths.map { File(it).name }.sorted())) }
+        }
+        "prune" -> JsonObject().apply {
+            add("removed", gson.toJsonTree(requireNotNull(client) { "not open" }.prune(optionalLong(args, "keep") ?: 3)))
+        }
+        "verify" -> JsonObject().apply {
+            addProperty("verified", requireNotNull(client) { "not open" }.verify())
+        }
+        "releases" -> JsonObject().apply {
+            add("releases", JsonArray().apply { requireNotNull(client) { "not open" }.releases().forEach { add(releaseInfo(it)) } })
+        }
+        "check_for_update" -> JsonObject().apply {
+            val value = requireNotNull(client) { "not open" }.checkForUpdate()
+            add("release", value?.let { releaseInfo(it) } ?: com.google.gson.JsonNull.INSTANCE)
+        }
+        "update" -> JsonObject().apply {
+            val value = requireNotNull(client) { "not open" }.update()
+            addProperty("updated", value.updated)
+            addProperty("from", value.from)
+            addProperty("to", value.to)
+        }
+        "latest" -> JsonObject().apply {
+            add("release", releaseInfo(requireNotNull(client) { "not open" }.latest()))
+        }
+        "hold_release" -> {
+            val name = optionalString(args, "name") ?: throw RunnerInputException("name must be a string")
+            heldReleases[name] = requireNotNull(client) { "not open" }.release
+            JsonObject()
+        }
+        "last_error" -> JsonObject().apply {
+            addProperty("code", requireNotNull(client) { "not open" }.lastError?.code)
+        }
+        "loaded_from" -> JsonObject().apply {
+            addProperty("loaded_from", requireNotNull(client) { "not open" }.loadedFrom.value)
+        }
+        "cached_releases" -> JsonObject().apply {
+            add("datestamps", gson.toJsonTree(requireNotNull(client) { "not open" }.cachedReleases()))
+        }
         "station_count" -> JsonObject().apply {
             addProperty("station_count", requireNotNull(client) { "not open" }.release.stationCount)
         }
         "release_metadata" -> {
-            val release = requireNotNull(client) { "not open" }.release
+            val release = releaseTarget(request)
             JsonObject().apply {
                 addProperty("datestamp", release.datestamp)
                 addProperty("created", release.created?.toString())
@@ -470,7 +559,17 @@ private suspend fun handle(request: JsonObject): JsonObject {
                     add("station_ids", stationIds(opened.iterStations(country, type, kind, source, sourceType, flagged, fallback).asSequence().asIterable()))
                 }
                 "bbox" -> JsonObject().apply {
-                    add("station_ids", stationIds(opened.bbox(number(args, "south"), number(args, "west"), number(args, "north"), number(args, "east"), optionalLong(args, "limit"), country, type, kind, source, sourceType, flagged, fallback)))
+                    val south = number(args, "south")
+                    val west = number(args, "west")
+                    val north = number(args, "north")
+                    val east = number(args, "east")
+                    val limit = optionalLong(args, "limit")
+                    val stations = if (optionalString(request, "on") == null) {
+                        opened.bbox(south, west, north, east, limit, country, type, kind, source, sourceType, flagged, fallback)
+                    } else {
+                        releaseTarget(request).bbox(south, west, north, east, limit, country, type, kind, source, sourceType, flagged, fallback)
+                    }
+                    add("station_ids", stationIds(stations))
                 }
                 "near" -> {
                     val values = opened.near(number(args, "lat"), number(args, "lon"), number(args, "radius_km"), optionalLong(args, "limit"), country, type, kind, source, sourceType, flagged, fallback)
@@ -490,9 +589,14 @@ private suspend fun handle(request: JsonObject): JsonObject {
             }
         }
         "station", "require_station" -> {
-            val opened = requireNotNull(client) { "not open" }
             val id = optionalString(args, "station_id") ?: ""
-            val value = if (op.asString == "station") opened.station(id) else opened.requireStation(id)
+            val value = if (optionalString(request, "on") == null) {
+                val opened = requireNotNull(client) { "not open" }
+                if (op.asString == "station") opened.station(id) else opened.requireStation(id)
+            } else {
+                val target = releaseTarget(request)
+                if (op.asString == "station") target.station(id) else target.requireStation(id)
+            }
             JsonObject().apply { add("station", station(value)) }
         }
         "search" -> {

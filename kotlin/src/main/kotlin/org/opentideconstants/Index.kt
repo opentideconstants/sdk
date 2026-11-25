@@ -135,7 +135,7 @@ internal object Index {
         return immutableList(entries)
     }
 
-    private fun validateRows(entries: List<IndexEntry>, fold: (String) -> String) {
+    internal fun validateRows(entries: List<IndexEntry>, fold: (String) -> String) {
         demand(entries.map { it.id }.distinct().size == entries.size)
         val allSets = entries.flatMap { it.sets }.map { it.objectValue() }
         val privateCounts = allSets.map { set -> privateKeys.count { it in set.values } }
