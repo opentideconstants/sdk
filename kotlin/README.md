@@ -1,3 +1,5 @@
+`DatumsResult.One.info` is null when the station has neither a selected constant set nor subordinate offsets; `DatumsResult.All.infos` remains a list of datum records.
+
 <!-- BEGIN GENERATED NATIVE NAMES -->
 | Canonical name | Kotlin name |
 | --- | --- |
@@ -630,6 +632,7 @@
 | DatumSources.declarations | declarations |
 | DatumSources.alternative_paths | alternativePaths |
 | DatumSources.to_h | (not applicable) |
+| DatumsResult.One.info | DatumInfo? |
 | filters.country | country |
 | filters.type | type |
 | filters.kind | kind |
