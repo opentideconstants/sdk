@@ -18,6 +18,7 @@ COMMANDS = {
     'python' => ['python3', 'conformance/runners/python/runner.py'],
     'ruby' => [RbConfig.ruby, 'conformance/runners/ruby/runner.rb'],
     'typescript' => ['node', 'conformance/runners/node/runner.mjs'],
+    'kotlin' => [RbConfig.ruby, 'conformance/runners/kotlin/run.rb', '--installed'],
     'swift' => ['swift', 'run', '--skip-build', '--configuration', 'release', '--package-path', 'conformance/runners/otc-swift', 'Runner']
 }.freeze
 
