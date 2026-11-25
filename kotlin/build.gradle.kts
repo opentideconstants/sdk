@@ -49,7 +49,8 @@ val standaloneCases = mutableListOf<Pair<String, List<String>>>()
 for (name in listOf(
     "ApiModels", "Discovery", "DiscoveryEligibility", "DiscoveryRead", "IndexJsonParser",
     "JsonValueAccess", "LocalReader", "OpenPolicy", "ReleaseMetadata", "StationLinks",
-    "StationValidation", "StreamReader", "SurrogateEager", "UnitsDefaults"
+    "StationValidation", "StreamReader", "SurrogateEager", "UnitsDefaults",
+    "HttpRangeRetry", "LocalIndexBoundary", "VerifyPublic"
 )) {
     standaloneCases.add("${name}Test" to emptyList())
 }
@@ -84,10 +85,42 @@ val standaloneIndex = tasks.register<JavaExec>("standaloneFixtureIndexScratch") 
     workingDir = projectDir
     maxHeapSize = "256m"
 }
+val standaloneCacheScratch = listOf("StationRecordCacheTest", "CacheLockTest").map { name ->
+    tasks.register<JavaExec>("standaloneFixture${name}Scratch") {
+        dependsOn(tasks.testClasses, tasks.jar)
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass.set("org.opentideconstants.${name}Kt")
+        args(temporaryDir.absolutePath)
+        doFirst {
+            val scratch = temporaryDir
+            scratch.deleteRecursively()
+            check(scratch.mkdirs()) { "Unable to create fresh fixture directory" }
+        }
+        workingDir = projectDir
+        maxHeapSize = "256m"
+    }
+}
+val standaloneLocalHttp = tasks.register<Exec>("standaloneFixtureLocalHttp") {
+    dependsOn(tasks.testClasses, tasks.jar)
+    workingDir = projectDir
+    doFirst {
+        commandLine("ruby", "local-http-fixtures.rb", sourceSets.test.get().runtimeClasspath.asPath,
+            File(System.getProperty("java.home"), "bin/java").absolutePath)
+    }
+}
 tasks.test {
-    dependsOn(standaloneFixtureTasks, standaloneIndex)
+    dependsOn(standaloneFixtureTasks, standaloneIndex, standaloneCacheScratch, standaloneLocalHttp)
     // Every standalone fixture above runs as a real dependency of this task.
     failOnNoDiscoveredTests = false
+    doLast {
+        val registered = standaloneCases.map { it.first }.toSet() + setOf(
+            "IndexTest", "StationRecordCacheTest", "CacheLockTest", "HttpTest",
+            "HttpPublicTest", "HttpBootstrapTest", "RemoteCatalogTest", "CatalogPublicTest"
+        )
+        val remaining = fileTree("src/test/kotlin") { include("**/*Test.kt") }.files
+            .map { it.nameWithoutExtension }.filterNot { it in registered }.sorted()
+        logger.lifecycle("Standalone fixtures not run (require specific inputs or setup): ${remaining.joinToString(", ")}")
+    }
 }
 
 val api26Signature = configurations.create("api26Signature")
