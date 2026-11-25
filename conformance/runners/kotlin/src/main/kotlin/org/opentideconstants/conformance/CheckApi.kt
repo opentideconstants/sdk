@@ -112,7 +112,10 @@ private fun expected(api: JsonObject): Map<String, Shape> {
         }
     }
     val usedTypes = result.values.flatMap { it.members }.flatMap { listOf(it.type) + (it.parameters?.map(Parameter::type) ?: emptyList()) }
-    if (usedTypes.any { Regex("\\bJsonValue\\b").containsMatchIn(it) }) put("JsonValue", Shape(sealed = true))
+    if (usedTypes.any { Regex("\\bJsonValue\\b").containsMatchIn(it) }) {
+        require(api.getAsJsonObject("naming")?.text("kotlin_json_value_string") != null) { "missing Kotlin JsonValue accessor contract" }
+        put("JsonValue", Shape(sealed = true)).members.add(Member("string", "String?", listOf(Parameter("key", "String"))))
+    }
     if (usedTypes.any { Regex("\\bDatumsResult\\b").containsMatchIn(it) }) {
         put("DatumsResult", Shape(sealed = true))
         put("DatumsResult.One", Shape(supers = setOf("DatumsResult"))).apply {
