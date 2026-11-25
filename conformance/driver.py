@@ -1533,8 +1533,8 @@ def coverage_fingerprint():
 
 def coverage_features(spec):
     profile = spec["profile"]
-    if profile not in PROFILES or profile in {"none", "kotlin", "kotlin-android"}:
-        raise ValueError(f"coverage profile is not an implemented five-library profile: {profile}")
+    if profile not in PROFILES or profile in {"none", "kotlin-android"}:
+        raise ValueError(f"coverage profile is not implemented for this runtime: {profile}")
     extra = spec.get("extra_features", [])
     if extra and not (profile == "c-no-localtime" and sorted(extra) == ["fetch", "https_proxy"]):
         raise ValueError("only the Windows fetch build adds features to c-no-localtime")
