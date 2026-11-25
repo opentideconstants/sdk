@@ -131,15 +131,18 @@ class OpenTideConstants internal constructor(
             val current = release
             val context = catalogContext
             Update.validate(current, pinnedForUpdate(), context.offline)
-            val latest = latest()
-            val plan = Update.plan(current, latest, pinnedForUpdate(), context.offline)
+            val target = try { CatalogOperations.latestTarget(cacheForUpdate(), context) }
+            catch (error: OpenTideConstantsException) {
+                if (error is UnsupportedFormatException || error is ReaderTooOldException) clearLastError()
+                throw error
+            }
+            clearLastError()
+            val plan = Update.plan(current, CatalogOperations.materialize(target), pinnedForUpdate(), context.offline)
             if (!plan.updated) { markUpdateChecked(); return@withLock plan }
-            val replacement = OpenTideConstants.open(release = "latest", baseUrl = context.baseUrl,
-                cacheDir = cacheRootForUpdate(), mode = modeForUpdate(), timeout = context.timeout,
-                userAgent = context.userAgent, onNetworkError = context.policy, proxy = context.proxy, caFile = context.caFile,
-                verifyOnOpen = context.verifyOnOpen,
-                historicalOffsetsPolicy = current.historicalOffsetsPolicy, commercialOnly = current.commercialOnly,
-                commercialBasis = current.commercialBasis)
+            val replacementContext = context.copy(autoUpdate = false, updateInterval = 86400.0, logger = null)
+            val replacement = RemoteClient.openRemoteJsonl("latest", context.policy, context.baseUrl, context.timeout,
+                context.userAgent, cacheRootForUpdate(), modeForUpdate(), current.historicalOffsetsPolicy,
+                current.commercialOnly, current.commercialBasis, replacementContext, target)
             installUpdate(current, plan, replacement)
             markUpdateChecked()
             plan
@@ -245,33 +248,51 @@ class OpenTideConstants internal constructor(
 
     companion object {
         suspend fun open(release: String? = null, file: String? = null, cacheDir: String? = null, offline: Boolean? = null, mode: Mode = Mode.STREAM, baseUrl: String? = null, timeout: Double? = null, proxy: String? = null, caFile: String? = null, userAgent: String? = null, onNetworkError: OnNetworkError? = null, autoUpdate: Boolean = false, updateInterval: Double = 86400.0, logger: ((String) -> Unit)? = null, verifyOnOpen: Boolean = false, commercialOnly: Boolean = false, commercialBasis: String = "strict", historicalOffsetsPolicy: String = "fallback"): OpenTideConstants {
+            if (userAgent?.any { it.code < 0x20 || it.code in 0x7f..0x9f || it.code > 0xff } == true) {
+                throw InvalidArgumentException("user_agent contains a control or non-Latin-1 character")
+            }
             if (mode == Mode.OTHER || commercialBasis !in listOf("strict", "as_published_upstream") ||
                 historicalOffsetsPolicy !in listOf("fallback", "exclude") ||
                 (timeout != null && (!timeout.isFinite() || timeout !in 0.001..1e6)) ||
                 !updateInterval.isFinite() || updateInterval <= 0 || onNetworkError == OnNetworkError.OTHER) {
                 throw InvalidArgumentException("invalid option")
             }
+            val effectiveCaFile = caFile ?: System.getenv("SSL_CERT_FILE")?.takeIf { it.isNotEmpty() }
+            if (effectiveCaFile != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                Http.validateCaFile(effectiveCaFile)
+            }
+            val effectiveOffline = offline == true || System.getenv("OPENTIDECONSTANTS_OFFLINE")
+                ?.trim()?.lowercase(java.util.Locale.ROOT) in listOf("1", "true", "yes", "on")
+            val effectiveBaseUrl = baseUrl?.takeIf { it.isNotEmpty() }
+                ?: System.getenv("OPENTIDECONSTANTS_BASE_URL")?.takeIf { it.isNotEmpty() }
+                ?: DEFAULT_BASE_URL
             if (file == null) {
 
-                if (offline == true) return RemoteClient.openOffline(release, cacheDir, mode, historicalOffsetsPolicy, commercialOnly, commercialBasis,
-                    CatalogContext(baseUrl ?: DEFAULT_BASE_URL, timeout ?: 60.0, userAgent, true, onNetworkError ?: OnNetworkError.USE_CACHE, proxy, caFile, autoUpdate, updateInterval, logger, verifyOnOpen))
-                return RemoteClient.openRemoteJsonl(release ?: "latest", onNetworkError ?: OnNetworkError.USE_CACHE, baseUrl ?: DEFAULT_BASE_URL, timeout ?: 60.0, userAgent, cacheDir,
+                if (effectiveOffline) return RemoteClient.openOffline(release, cacheDir, mode, historicalOffsetsPolicy, commercialOnly, commercialBasis,
+                    CatalogContext(effectiveBaseUrl, timeout ?: 60.0, userAgent, true, onNetworkError ?: OnNetworkError.USE_CACHE, proxy, effectiveCaFile, autoUpdate, updateInterval, logger, verifyOnOpen))
+                return RemoteClient.openRemoteJsonl(release ?: "latest", onNetworkError ?: OnNetworkError.USE_CACHE, effectiveBaseUrl, timeout ?: 60.0, userAgent, cacheDir,
                         mode, historicalOffsetsPolicy, commercialOnly, commercialBasis,
-                        CatalogContext(baseUrl ?: DEFAULT_BASE_URL, timeout ?: 60.0, userAgent, false, onNetworkError ?: OnNetworkError.USE_CACHE, proxy, caFile, autoUpdate, updateInterval, logger, verifyOnOpen))
+                        CatalogContext(effectiveBaseUrl, timeout ?: 60.0, userAgent, false, onNetworkError ?: OnNetworkError.USE_CACHE, proxy, effectiveCaFile, autoUpdate, updateInterval, logger, verifyOnOpen))
             }
             if ((release != null && release != "latest") || offline == true ||
                 (onNetworkError != null && onNetworkError != OnNetworkError.USE_CACHE)) {
                 throw InvalidArgumentException("file with release/offline/on_network_error")
             }
-            if (baseUrl != null || proxy != null || caFile != null || userAgent != null) {
+            if (proxy != null || caFile != null || userAgent != null) {
                 throw UnsupportedOperationException("Additional client options are not implemented")
+            }
+            val uri = try { java.net.URI(effectiveBaseUrl) } catch (error: java.net.URISyntaxException) {
+                throw InvalidArgumentException("invalid base URL", cause = error)
+            }
+            if (uri.scheme !in listOf("http", "https") || uri.host == null || uri.port > 65535) {
+                throw InvalidArgumentException("invalid base URL")
             }
             return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val client = Reader.openFile(file, mode, historicalOffsetsPolicy, commercialOnly, commercialBasis)
                 client.setCacheRoot(cacheDir)
                 client.configureUpdate(mode, true)
                 client.configureAutoUpdate(autoUpdate, updateInterval, logger)
-                client.catalogContext = CatalogContext(DEFAULT_BASE_URL, timeout ?: 60.0, userAgent, false, onNetworkError ?: OnNetworkError.USE_CACHE)
+                client.catalogContext = CatalogContext(effectiveBaseUrl, timeout ?: 60.0, userAgent, effectiveOffline, onNetworkError ?: OnNetworkError.USE_CACHE, caFile = effectiveCaFile)
                 client
             }
         }
@@ -483,6 +504,7 @@ internal object RemoteClient {
         val base = java.net.URI(if (baseUrl.endsWith('/')) baseUrl else "$baseUrl/")
         val manifestName = "OTC_$stamp.sha256"
         val manifestBytes = Http.get(base.resolve(manifestName).toString(), timeout, userAgent, maxBytes = 16 * 1024 * 1024, proxy = proxy, caFile = caFile)
+        RemoteBootstrap.requireChecksumRow(manifestBytes)
         val text = try { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(manifestBytes)).toString() }
         catch (error: java.nio.charset.CharacterCodingException) { throw InvalidReleaseException("checksum file not UTF8", cause = error) }
         val rows = linkedMapOf<String, String>()
@@ -583,7 +605,8 @@ internal object RemoteClient {
     }
 
     suspend fun openRemoteJsonl(selected: String, policy: OnNetworkError, baseUrl: String, timeout: Double, userAgent: String?, cacheDir: String?,
-        mode: Mode, historicalOffsetsPolicy: String, commercialOnly: Boolean, commercialBasis: String, context: CatalogContext): OpenTideConstants = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        mode: Mode, historicalOffsetsPolicy: String, commercialOnly: Boolean, commercialBasis: String, context: CatalogContext,
+        resolvedTarget: RemoteBootstrap.Target? = null): OpenTideConstants = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         if (selected != "latest" && Regex("[0-9]{8}(\\.[2-9]|\\.[1-9][0-9]{1,8})?").matches(selected)) {
             val cache = Cache(ClientOptions.cacheRoot(cacheDir))
             if (cache.verified(selected) != null) {
@@ -624,7 +647,7 @@ internal object RemoteClient {
                 }
             }
             val cache = Cache(ClientOptions.cacheRoot(cacheDir))
-            val target = CatalogOperations.latestTarget(cache, context)
+            val target = resolvedTarget ?: CatalogOperations.latestTarget(cache, context)
             val stamp = target.datestamp
             val dataName = "OTC_$stamp.${if (mode == Mode.EAGER) "json" else "jsonl"}"
             val gzipName = "OTC_$stamp.json.gz"
@@ -806,8 +829,9 @@ internal object CatalogOperations {
             if (readable(selected)) return selected
             val alternatives = fetch(cache, context, "OTC_index.json") ?: emptyList()
             alternatives.firstOrNull(::readable)?.let { return it }
-            if ((listOf(selected) + alternatives).any { it.formatVersion.substringBefore('.') == "1" }) {
-                throw ReaderTooOldException("release needs a newer reader")
+            val tooNew = (listOf(selected) + alternatives).firstOrNull { it.formatVersion.substringBefore('.') == "1" }
+            if (tooNew != null) {
+                throw RemoteBootstrap.readerTooOld(tooNew)
             }
             throw UnsupportedFormatException("unsupported pointer format")
         }
@@ -834,12 +858,12 @@ internal object CatalogOperations {
         val stored = cache.readPointer(name)
         val cached = stored?.let { try { parse(it.bytes) } catch (_: OpenTideConstantsException) { null } }
         val etag = if (cached != null) stored?.etag else null
-        var response = Http.response(url.toString(), context.timeout, context.userAgent, etag, maxBytes = 16 * 1024 * 1024, proxy = context.proxy, caFile = context.caFile)
-        if (response.status == 304 && cached == null) {
-            response = Http.response(url.toString(), context.timeout, context.userAgent, maxBytes = 16 * 1024 * 1024, proxy = context.proxy, caFile = context.caFile)
-        }
+        val response = Http.response(url.toString(), context.timeout, context.userAgent, etag, maxBytes = 16 * 1024 * 1024, proxy = context.proxy, caFile = context.caFile)
         if (response.status == 404) return null
-        if (response.status == 304) return cached
+        if (response.status == 304) {
+            if (etag == null) throw NetworkException("HTTP 304 without If-None-Match", mapOf("status" to 304))
+            return cached
+        }
         if (response.status != 200) throw NetworkException("HTTP ${response.status}", mapOf("status" to response.status))
         val parsed = parse(response.bytes)
         try { CachedCatalog.store(cache, name, response.bytes, response.etag, context.baseUrl) }
@@ -847,7 +871,7 @@ internal object CatalogOperations {
         return parsed
     }
 
-    private fun materialize(target: RemoteBootstrap.Target): ReleaseInfo {
+    internal fun materialize(target: RemoteBootstrap.Target): ReleaseInfo {
         val raw = target.raw
         val files = target.files.values.sortedWith(Comparator { left, right -> left.name.compareTo(right.name) }).map { row ->
             FileInfo(row.name, row.url.toString(), row.size, row.sha256)
@@ -903,6 +927,7 @@ internal object DownloadOperations {
             val url = pointer?.url?.toString() ?: base.resolve(name).toString()
             bytes = Http.get(url, context.timeout, context.userAgent, listed = pointer != null,
                 maxBytes = 16 * 1024 * 1024, proxy = context.proxy, caFile = context.caFile)
+            RemoteBootstrap.requireChecksumRow(bytes)
             rows = parseManifest(bytes)
             bind(target, name, bytes, rows)
         }

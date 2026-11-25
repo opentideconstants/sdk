@@ -26,6 +26,19 @@ internal object Http {
     private const val AGENT = "opentideconstants-kotlin/0.1.0 (+https://opentideconstants.org)"
     private val retryStatuses = setOf(408, 429, 500, 502, 503, 504)
 
+    fun validateCaFile(path: String) {
+        try {
+            val certificates = java.io.File(path).inputStream().use {
+                CertificateFactory.getInstance("X.509").generateCertificates(it)
+            }
+            if (certificates.isEmpty()) throw java.security.cert.CertificateException("empty CA file")
+        } catch (error: IOException) {
+            throw FileException("cannot load CA file", mapOf("path" to path), error)
+        } catch (error: java.security.cert.CertificateException) {
+            throw InvalidArgumentException("invalid CA file", cause = error)
+        }
+    }
+
     private fun pause(attempt: Int, retryAfter: String?) {
         val value = retryAfter?.trim()
         val integer = value?.toLongOrNull()?.takeIf { it >= 0 }?.coerceAtMost(60)
@@ -57,11 +70,28 @@ internal object Http {
     }
 
     private fun connection(url: URL, timeoutSeconds: Double, userAgent: String?, proxy: String?, caFile: String?): HttpURLConnection {
-        val proxyAddress = if (proxy == null) null else {
-            val uri = try { URI(proxy) } catch (error: Exception) { throw InvalidArgumentException("invalid proxy URL", cause = error) }
-            if (uri.scheme != "http" || uri.host == null || uri.userInfo != null || uri.query != null || uri.fragment != null ||
+        fun env(vararg names: String): String? = names.firstNotNullOfOrNull { System.getenv(it)?.takeIf(String::isNotEmpty) }
+        val environmentalProxy = if (url.protocol == "https") env("https_proxy", "HTTPS_PROXY")
+            else if (env("REQUEST_METHOD") != null) env("http_proxy") else env("http_proxy", "HTTP_PROXY")
+        val bypass = env("no_proxy", "NO_PROXY")?.split(',')?.any { entry ->
+            val host = entry.trim().lowercase(Locale.ROOT).trimStart('.')
+            val target = url.host.lowercase(Locale.ROOT)
+            val targetWithPort = if (url.port >= 0) "$target:${url.port}" else target
+            host == "*" || (host.isNotEmpty() && (target == host || targetWithPort == host ||
+                target.endsWith(".$host") || targetWithPort.endsWith(".$host")))
+        } == true
+        val selectedProxy = proxy ?: environmentalProxy?.takeUnless { bypass }
+        var proxyAuthorization: String? = null
+        val proxyAddress = if (selectedProxy == null) null else {
+            val address = if ("://" in selectedProxy) selectedProxy else "http://$selectedProxy"
+            val uri = try { URI(address) } catch (error: Exception) { throw InvalidArgumentException("invalid proxy URL", cause = error) }
+            if (uri.scheme != "http" || uri.host == null || uri.query != null || uri.fragment != null ||
                 uri.path?.let { it.isNotEmpty() && it != "/" } == true || uri.port > 65535) {
                 throw InvalidArgumentException("unsupported proxy URL")
+            }
+            uri.userInfo?.let { userInfo ->
+                val credentials = userInfo + if (':' in uri.rawUserInfo) "" else ":"
+                proxyAuthorization = "Basic " + java.util.Base64.getEncoder().encodeToString(credentials.toByteArray(Charsets.UTF_8))
             }
             Proxy(Proxy.Type.HTTP, InetSocketAddress(uri.host, if (uri.port == -1) 80 else uri.port))
         }
@@ -83,8 +113,39 @@ internal object Http {
         conn.connectTimeout = (timeoutSeconds * 1000).toInt().coerceAtLeast(1)
         conn.readTimeout = conn.connectTimeout
         conn.useCaches = false
+        conn.instanceFollowRedirects = false
         conn.setRequestProperty("User-Agent", AGENT + (userAgent?.let { " $it" } ?: ""))
+        if (proxyAuthorization != null) conn.setRequestProperty("Proxy-Authorization", proxyAuthorization)
         return conn
+    }
+
+    private fun follow(destination: URL, timeoutSeconds: Double, userAgent: String?, proxy: String?, caFile: String?,
+        headers: Map<String, String>): HttpURLConnection {
+        var current = destination
+        for (hop in 0..5) {
+            val conn = connection(current, timeoutSeconds, userAgent, proxy, caFile)
+            try {
+                for ((name, value) in headers) conn.setRequestProperty(name, value)
+                val status = conn.responseCode
+                if (status !in setOf(301, 302, 303, 307, 308)) return conn
+                val location = conn.getHeaderField("Location")
+                if (location.isNullOrEmpty()) throw NetworkException("redirect has no Location", mapOf("status" to status))
+                if (hop == 5) throw NetworkException("too many redirects", mapOf("status" to status))
+                val next = try { URL(current, location) } catch (error: Exception) {
+                    throw NetworkException("invalid redirect URL", mapOf("status" to status), error)
+                }
+                if (next.protocol !in listOf("http", "https") || next.host.isNullOrEmpty() ||
+                    (current.protocol == "https" && next.protocol != "https")) {
+                    throw NetworkException("invalid redirect target", mapOf("status" to status))
+                }
+                current = next
+            } catch (error: Exception) {
+                conn.disconnect()
+                throw error
+            }
+            conn.disconnect()
+        }
+        throw NetworkException("too many redirects")
     }
 
     private fun read(input: InputStream, limit: Int): ByteArray {
@@ -105,15 +166,17 @@ internal object Http {
         maxBytes: Int, proxy: String? = null, caFile: String? = null): Response {
         if (maxBytes < 0) throw InvalidArgumentException("invalid HTTP response limit")
         val destination = target(url, timeoutSeconds)
+        val safeUrl = URI(destination.protocol, if (destination.userInfo == null) null else "***", destination.host,
+            destination.port, destination.path, destination.query, destination.ref).toASCIIString()
+        val headers = mutableMapOf("Accept-Encoding" to if (destination.path.endsWith(".json") || destination.path.endsWith(".jsonl")) "gzip" else "identity")
+        if (etag != null) headers["If-None-Match"] = etag
         for (attempt in 0..2) {
-            val conn = try { connection(destination, timeoutSeconds, userAgent, proxy, caFile) } catch (error: IOException) {
-                if (attempt == 2) throw NetworkException("HTTP connection failed", cause = error)
+            val conn = try { follow(destination, timeoutSeconds, userAgent, proxy, caFile, headers) } catch (error: IOException) {
+                if (attempt == 2) throw NetworkException("HTTP connection failed", mapOf("url" to safeUrl), error)
                 pause(attempt, null)
                 continue
             }
             try {
-                conn.setRequestProperty("Accept-Encoding", if (destination.path.endsWith(".json") || destination.path.endsWith(".jsonl")) "gzip" else "identity")
-                if (etag != null) conn.setRequestProperty("If-None-Match", etag)
                 val status = conn.responseCode
                 if (status in retryStatuses && attempt < 2) {
                     val retryAfter = conn.getHeaderField("Retry-After")
@@ -129,7 +192,7 @@ internal object Http {
                 if (status != 304 && encoding == null && length != null && length != bytes.size.toLong()) throw NetworkException("short HTTP body")
                 return Response(bytes, status, conn.getHeaderField("ETag"))
             } catch (error: IOException) {
-                if (attempt == 2) throw NetworkException("HTTP request failed", cause = error)
+                if (attempt == 2) throw NetworkException("HTTP request failed", mapOf("url" to safeUrl), error)
                 pause(attempt, null)
             } finally {
                 conn.disconnect()
@@ -142,6 +205,7 @@ internal object Http {
         maxBytes: Int, proxy: String? = null, caFile: String? = null): ByteArray {
         val response = response(url, timeoutSeconds, userAgent, maxBytes = maxBytes, proxy = proxy, caFile = caFile)
         if (response.status == 404 && !listed) throw ReleaseNotFoundException("HTTP 404")
+        if (response.status == 404) throw NetworkException("HTTP 404: listed file is missing on the server", mapOf("status" to 404))
         if (response.status != 200) throw NetworkException("HTTP ${response.status}", mapOf("status" to response.status))
         return response.bytes
     }
@@ -150,14 +214,15 @@ internal object Http {
     fun download(url: String, timeoutSeconds: Double, userAgent: String?, size: Long?,
         expectedSha256: String, temporary: java.io.File, proxy: String? = null, caFile: String? = null): Long {
         val destination = target(url, timeoutSeconds)
+        val acceptGzip = destination.path.endsWith(".json") || destination.path.endsWith(".jsonl")
+        val headers = mapOf("Accept-Encoding" to if (acceptGzip) "gzip" else "identity")
         for (attempt in 0..2) {
-            val conn = try { connection(destination, timeoutSeconds, userAgent, proxy, caFile) } catch (error: IOException) {
+            val conn = try { follow(destination, timeoutSeconds, userAgent, proxy, caFile, headers) } catch (error: IOException) {
                 if (attempt == 2) throw NetworkException("HTTP connection failed", cause = error)
                 pause(attempt, null)
                 continue
             }
             try {
-                conn.setRequestProperty("Accept-Encoding", "identity")
                 val status = conn.responseCode
                 if (status in retryStatuses && attempt < 2) {
                     val retryAfter = conn.getHeaderField("Retry-After")
@@ -165,12 +230,28 @@ internal object Http {
                     pause(attempt, retryAfter)
                     continue
                 }
-                if (status != 200) throw NetworkException("HTTP $status", mapOf("status" to status))
-                val encoding = conn.getHeaderField("Content-Encoding")
-                if (encoding != null && !encoding.equals("identity", ignoreCase = true)) throw NetworkException("unexpected HTTP encoding")
+                if (status != 200) throw NetworkException(
+                    if (status == 404) "HTTP 404: listed file is missing on the server" else "HTTP $status", mapOf("status" to status))
+                val encoding = conn.getHeaderField("Content-Encoding")?.trim()?.lowercase(Locale.ROOT) ?: "identity"
+                if (encoding != "identity" && encoding != "gzip") throw NetworkException("unexpected HTTP encoding")
                 val digest = java.security.MessageDigest.getInstance("SHA-256")
                 var total = 0L
-                conn.inputStream.use { input ->
+                var wireBytes = 0L
+                val body = object : java.io.FilterInputStream(conn.inputStream) {
+                    override fun read(): Int {
+                        val value = super.read()
+                        if (value >= 0) wireBytes++
+                        return value
+                    }
+
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        val count = super.read(buffer, offset, length)
+                        if (count > 0) wireBytes += count
+                        return count
+                    }
+                }
+                val decoded = if (acceptGzip && encoding == "gzip") GZIPInputStream(body) else body
+                decoded.use { input ->
                     java.io.FileOutputStream(temporary).use { output ->
                         val buffer = ByteArray(65536)
                         while (true) {
@@ -185,8 +266,13 @@ internal object Http {
                         output.fd.sync()
                     }
                 }
+                val contentLength = conn.getHeaderField("Content-Length")?.toLongOrNull()
+                if (contentLength != null && wireBytes < contentLength) throw java.io.EOFException("short HTTP body")
                 val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                if ((size != null && total != size) || actual != expectedSha256) throw ChecksumException("download checksum mismatch")
+                if ((size != null && total != size) || actual != expectedSha256) {
+                    throw ChecksumException("download checksum mismatch", mapOf(
+                        "file" to java.io.File(destination.path).name, "expected" to expectedSha256, "actual" to actual))
+                }
                 return total
             } catch (error: IOException) {
                 if (attempt == 2) throw NetworkException("HTTP request failed", cause = error)
@@ -204,16 +290,15 @@ internal object Http {
             throw InvalidArgumentException("invalid HTTP range")
         }
         val destination = target(url, timeoutSeconds)
+        val end = start + length - 1
+        val headers = mapOf("Accept-Encoding" to "identity", "Range" to "bytes=$start-$end")
         for (attempt in 0..2) {
-            val conn = try { connection(destination, timeoutSeconds, userAgent, proxy, caFile) } catch (error: IOException) {
+            val conn = try { follow(destination, timeoutSeconds, userAgent, proxy, caFile, headers) } catch (error: IOException) {
                 if (attempt == 2) throw NetworkException("HTTP connection failed", cause = error)
                 pause(attempt, null)
                 continue
             }
             try {
-                val end = start + length - 1
-                conn.setRequestProperty("Accept-Encoding", "identity")
-                conn.setRequestProperty("Range", "bytes=$start-$end")
                 val status = conn.responseCode
                 if (status in retryStatuses && attempt < 2) {
                     val retryAfter = conn.getHeaderField("Retry-After")
@@ -246,6 +331,16 @@ internal object RemoteBootstrap {
     data class Target(val datestamp: String, val files: Map<String, FileRow>, val formatVersion: String, val minReaderVersion: String,
         val raw: JsonValue.Object)
     data class Manifest(val target: Target, val bytes: ByteArray, val rows: Map<String, String>)
+
+    fun requireChecksumRow(bytes: ByteArray) {
+        val row = Regex("^[a-fA-F0-9]{64}[ \\t]+\\*?\\S")
+        if (bytes.toString(Charsets.ISO_8859_1).lineSequence().none { row.containsMatchIn(it.trim()) }) {
+            throw NetworkException("HTTP 200 checksum body has no checksum row", mapOf("status" to 200))
+        }
+    }
+
+    fun readerTooOld(target: Target): ReaderTooOldException = ReaderTooOldException(
+        "release ${target.datestamp} needs a reader for format ${target.minReaderVersion}; this SDK reads format $SUPPORTED_FORMAT_VERSION")
 
     private fun document(bytes: ByteArray): JsonValue.Object = try {
         val text = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
@@ -291,13 +386,24 @@ internal object RemoteBootstrap {
             (version[0] < java.math.BigInteger.ONE || version[0] == java.math.BigInteger.ONE && version[1] == java.math.BigInteger.ZERO)
     }
 
-    fun parsePointer(bytes: ByteArray, source: URL): Target = entry(document(bytes), source)
+    fun parsePointer(bytes: ByteArray, source: URL): Target {
+        val document = document(bytes)
+        if (!document.values.containsKey("datestamp") || document["files"] !is JsonValue.Array) {
+            throw NetworkException("HTTP 200 pointer has the wrong shape", mapOf("status" to 200))
+        }
+        return entry(document, source)
+    }
 
-    fun parseCatalog(bytes: ByteArray, source: URL): List<Target> =
-        immutableList(document(bytes)["releases"].arrayValue().map { entry(it.objectValue(), source) }.sortedWith(Comparator { a, b ->
+    fun parseCatalog(bytes: ByteArray, source: URL): List<Target> {
+        val document = document(bytes)
+        if (document["releases"] !is JsonValue.Array) {
+            throw NetworkException("HTTP 200 index has the wrong shape", mapOf("status" to 200))
+        }
+        return immutableList(document["releases"].arrayValue().map { entry(it.objectValue(), source) }.sortedWith(Comparator { a, b ->
             val dates = b.datestamp.substringBefore('.').compareTo(a.datestamp.substringBefore('.'))
             if (dates != 0) dates else b.datestamp.substringAfter('.', "1").toLong().compareTo(a.datestamp.substringAfter('.', "1").toLong())
         }))
+    }
 
     fun catalog(baseUrl: String, timeout: Double, userAgent: String?, proxy: String? = null, caFile: String? = null): List<Target> {
         val source = base(baseUrl).resolve("OTC_index.json").toURL()
@@ -312,7 +418,7 @@ internal object RemoteBootstrap {
         val selected = catalog(baseUrl, timeout, userAgent, proxy, caFile).firstOrNull { it.datestamp == stamp }
             ?: throw ReleaseNotFoundException("release not found")
         if (selected.formatVersion.substringBefore('.') != "1") throw UnsupportedFormatException("unsupported pointer format")
-        if (!readable(selected)) throw ReaderTooOldException("release needs a newer reader")
+        if (!readable(selected)) throw readerTooOld(selected)
         return selected
     }
 
@@ -331,8 +437,9 @@ internal object RemoteBootstrap {
             if (readable(target)) return target
             val alternatives = try { catalog(baseUrl, timeout, userAgent, proxy, caFile) } catch (_: ReleaseNotFoundException) { emptyList() }
             alternatives.firstOrNull(::readable)?.let { return it }
-            if ((listOf(target) + alternatives).any { it.formatVersion.substringBefore('.') == "1" }) {
-                throw ReaderTooOldException("release needs a newer reader")
+            val tooNew = (listOf(target) + alternatives).firstOrNull { it.formatVersion.substringBefore('.') == "1" }
+            if (tooNew != null) {
+                throw readerTooOld(tooNew)
             }
             throw UnsupportedFormatException("unsupported pointer format")
         }
@@ -343,6 +450,7 @@ internal object RemoteBootstrap {
         val name = "OTC_${target.datestamp}.sha256"
         val pointer = target.files[name] ?: throw ChecksumException("checksum file not listed", mapOf("file" to name))
         val bytes = Http.get(pointer.url.toString(), timeout, userAgent, listed = true, maxBytes = 16 * 1024 * 1024, proxy = proxy, caFile = caFile)
+        requireChecksumRow(bytes)
         val actual = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         if (actual != pointer.sha256 || bytes.size.toLong() != pointer.size) throw ChecksumException("checksum file differs from pointer", mapOf("file" to name))
         val text = try { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString() }
