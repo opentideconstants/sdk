@@ -77,6 +77,14 @@ jobs:
         python -m venv python-no-tz
         python-no-tz/bin/pip install --no-deps ./python
         mkdir -p gems-no-tz
+    - name: Prepare installed Kotlin runner
+      run: |
+        export JAVA_HOME="${JAVA_HOME_17_X64:?JDK 17 is required}"
+        echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+        ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 publishAllPublicationsToTestRepository
+        ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 -PotcInstalledRunner=true :kotlin-conformance:writeInstalledRunnerClasspath
+        echo "OTC_KOTLIN_SDK_JAR=$PWD/kotlin/build/test-repository/org/opentideconstants/opentideconstants/$(cat VERSION)/opentideconstants-$(cat VERSION).jar" >> "$GITHUB_ENV"
+        echo "OTC_KOTLIN_RUNNER_CLASSPATH=$(cat kotlin/build/installed-runner-classpath.txt)" >> "$GITHUB_ENV"
     - name: Shared source and API gates
       run: |
         ruby conformance/tools/check_language_subsets.rb
@@ -114,6 +122,7 @@ jobs:
             'c' => 'c/build/otc_runner', 'c-fetch' => 'c/build-fetch/otc_runner',
             'c-no-localtime' => 'c/build-no-localtime/otc_runner',
             'c-no-predict' => 'c/build-no-predict/otc_runner',
+            'kotlin' => 'ruby conformance/runners/kotlin/run.rb',
             'swift' => ENV['OTC_SWIFT_RUNNER']
         }
         FileUtils.mkdir_p(%w[artifacts/recordings artifacts/profiles artifacts/vectors])
@@ -129,6 +138,7 @@ jobs:
                 abort "runner unavailable: #{profile}" if command.nil? || !File.executable?(Shellwords.split(command).first) && !system('which', Shellwords.split(command).first, out: File::NULL)
                 args.concat(['--runner', command, '--profile', profile])
             end
+            args.concat(['--scope', row.fetch('scope')]) if row['scope']
             metadata = ['--run-id', row.fetch('id'), '--event', ENV.fetch('OTC_EVENT'), '--job', job,
                 '--runtime-instance', row.fetch('runtime_instance'), '--build-variant', row.fetch('build_variant')]
             environment = case profile
@@ -138,10 +148,11 @@ jobs:
             end
             system(environment, *args, *metadata, '--all-steps', '--no-expected-failures', '--report', "artifacts/profiles/#{row.fetch('id')}.json", exception: true)
             if recording_sources.include?(row.fetch('id'))
+                scope = row['scope'] ? ['--scope', row.fetch('scope')] : []
                 system(environment, 'python', 'conformance/driver.py', '--record', profile, '--runner', commands.fetch(profile),
-                    '--calls', 'conformance/cross/predict.json', *metadata, '--out', "artifacts/recordings/#{profile}.json", exception: true)
+                    '--calls', 'conformance/cross/predict.json', *scope, *metadata, '--out', "artifacts/recordings/#{profile}.json", exception: true)
             end
-            if %w[python ruby typescript c-fetch swift].include?(profile)
+            if %w[python ruby typescript c-fetch swift kotlin].include?(profile)
                 system('python', 'conformance/tools/run_vectors.py', '--runner', commands.fetch(profile), '--no-expected-failures', '--report', "artifacts/vectors/#{profile}.json", exception: true)
             end
         end
@@ -160,7 +171,7 @@ jobs:
         require 'fileutils'
         require 'digest'
         FileUtils.mkdir_p('artifacts/current-data')
-        sdks = ENV.fetch('GITHUB_JOB') == 'linux' ? %w[python ruby typescript] : %w[swift]
+        sdks = ENV.fetch('GITHUB_JOB') == 'linux' ? %w[python ruby typescript kotlin] : %w[swift]
         %w[existing noaa-events].each do |group|
             path = "current-data/#{group}/cohort.json"
             abort "missing authenticated current-data inputs: #{group}" unless File.file?(path)
@@ -177,7 +188,7 @@ jobs:
         path: artifacts/
         if-no-files-found: error
   macos:
-    name: Swift 6.4.0 and all-five ordered cross-cache (manual FULL)
+    name: Swift 6.4.0 and all-six ordered cross-cache (manual FULL)
     if: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
     runs-on: macos-26
     timeout-minutes: 30
@@ -235,6 +246,18 @@ jobs:
         cmake --build c/build --parallel 1
         cmake -S c -B c/build-fetch -DCMAKE_BUILD_TYPE=Debug -DOTC_WITH_FETCH=ON -DOTC_BUILD_RUNNER=ON
         cmake --build c/build-fetch --parallel 1
+    - name: Prepare installed Kotlin runner on macOS
+      run: |
+        if [ "$RUNNER_ARCH" = ARM64 ]; then
+          export JAVA_HOME="${JAVA_HOME_17_ARM64:?JDK 17 is required}"
+        else
+          export JAVA_HOME="${JAVA_HOME_17_X64:?JDK 17 is required}"
+        fi
+        echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+        ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 publishAllPublicationsToTestRepository
+        ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 -PotcInstalledRunner=true :kotlin-conformance:writeInstalledRunnerClasspath
+        echo "OTC_KOTLIN_SDK_JAR=$PWD/kotlin/build/test-repository/org/opentideconstants/opentideconstants/$(cat VERSION)/opentideconstants-$(cat VERSION).jar" >> "$GITHUB_ENV"
+        echo "OTC_KOTLIN_RUNNER_CLASSPATH=$(cat kotlin/build/installed-runner-classpath.txt)" >> "$GITHUB_ENV"
     - name: Build the native Swift SDK and runner
       run: |
         swift build --configuration release --package-path swift -Xswiftc -warnings-as-errors
@@ -255,7 +278,7 @@ jobs:
         export OTC_SWIFT_SYMBOLGRAPH_EXTRACT="$resource/../../bin/swift-symbolgraph-extract"
         test -x "$OTC_SWIFT_SYMBOLGRAPH_EXTRACT"
         swift run --configuration release --skip-build --package-path conformance/runners/otc-swift CheckAPI
-    - name: Complete Swift and all 23 ordered cross-cache definitions
+    - name: Complete Swift and all ordered cross-cache definitions
       run: |
         require 'json'
         require 'fileutils'
@@ -279,6 +302,7 @@ jobs:
             'c' => 'c/build/otc_runner', 'c-fetch' => 'c/build-fetch/otc_runner',
             'c-no-localtime' => 'c/build-no-localtime/otc_runner',
             'c-no-predict' => 'c/build-no-predict/otc_runner',
+            'kotlin' => 'ruby conformance/runners/kotlin/run.rb',
             'swift' => ENV['OTC_SWIFT_RUNNER']
         }
         FileUtils.mkdir_p(%w[artifacts/recordings artifacts/profiles artifacts/vectors])
@@ -294,6 +318,7 @@ jobs:
                 abort "runner unavailable: #{profile}" if command.nil? || !File.executable?(Shellwords.split(command).first) && !system('which', Shellwords.split(command).first, out: File::NULL)
                 args.concat(['--runner', command, '--profile', profile])
             end
+            args.concat(['--scope', row.fetch('scope')]) if row['scope']
             metadata = ['--run-id', row.fetch('id'), '--event', ENV.fetch('OTC_EVENT'), '--job', job,
                 '--runtime-instance', row.fetch('runtime_instance'), '--build-variant', row.fetch('build_variant')]
             environment = case profile
@@ -353,12 +378,16 @@ jobs:
         name: parity-macos
         path: artifacts/
         if-no-files-found: error
+  kotlin-jvm:
+    if: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
+    uses: ./.github/workflows/kotlin.yml
   compare:
     name: Same-commit comparison and complete parity accounting (manual FULL)
     if: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
     needs:
     - linux
     - macos
+    - kotlin-jvm
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -377,6 +406,11 @@ jobs:
         pattern: parity-*
         path: artifacts
         merge-multiple: true
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        pattern: kotlin-jvm-profiles
+        path: artifacts
+        merge-multiple: true
     - name: Require FULL native and Chromium recordings with original identities
       run: |
         require 'json'
@@ -389,9 +423,9 @@ jobs:
         source_commit = source_commit.strip
         system('ruby', 'conformance/tools/compare_predictions.rb', '--runs', 'conformance/runs.json', '--recordings', 'artifacts',
             '--requirement', ENV.fetch('OTC_REQUIREMENT'), '--event', ENV.fetch('OTC_EVENT'), '--report', 'artifacts/comparison/prediction-report.json', exception: true)
-        # This local aggregate owns parity rows only. Other platform jobs remain separate required consumers.
+        # This aggregate owns parity and JVM rows. Other platform jobs remain separate consumers.
         runs = JSON.parse(File.read('conformance/runs.json'))
-        runs['runs'].select! { |row| row.fetch('job').start_with?('parity.yml/') }
+        runs['runs'].select! { |row| row.fetch('job').start_with?('parity.yml/') || row.fetch('job') == 'kotlin.yml/jvm' }
         File.write('artifacts/parity-runs.json', JSON.pretty_generate(runs) + "\n")
         # Only prescribed evidence enters Coverage; diagnostics remain in artifacts/.
         selected = RequirementSelection.select(runs.fetch('runs'), requirement: ENV.fetch('OTC_REQUIREMENT'), event: ENV.fetch('OTC_EVENT'))
@@ -417,7 +451,7 @@ jobs:
         groups = %w[existing noaa-events]
         # Required work in the established fixed cohorts, per SDK (not just equal leg counts).
         fixed_requests = {'existing' => 25, 'noaa-events' => 33}
-        expected = {'linux' => %w[python ruby typescript], 'macos' => %w[swift]}
+        expected = {'linux' => %w[python ruby typescript kotlin], 'macos' => %w[swift]}
         groups.each do |group|
             reports = expected.map do |leg, sdks|
                 report = JSON.parse(File.read("artifacts/current-data/#{group}-#{leg}.json"))
@@ -429,7 +463,7 @@ jobs:
                 abort "current-data inputs differ: #{group}/#{field}" unless reports.map { |report| report.fetch(field) }.uniq.length == 1
             end
         end
-        puts 'parity profiles, pair comparison and four current-data SDKs: PASS'
+        puts 'parity and JVM profiles, pair comparison and five current-data SDKs: PASS'
       shell: ruby {0}
     - name: Retain actual reports even on failure
       if: always()
@@ -444,6 +478,7 @@ jobs:
     needs:
     - linux
     - macos
+    - kotlin-jvm
     - compare
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -455,7 +490,7 @@ jobs:
       run: |
         require 'json'
         results = JSON.parse(ENV.fetch('RESULTS'))
-        %w[linux macos compare].each do |job|
+        %w[linux macos kotlin-jvm compare].each do |job|
             result = results.fetch(job).fetch('result')
             abort "Parity admission HELD or required leg failed: #{job}=#{result}" unless result == 'success'
         end

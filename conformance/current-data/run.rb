@@ -371,7 +371,8 @@ if commands.key?('kotlin')
     build = [File.join(ROOT, 'kotlin', 'gradlew'), '-p', File.join(ROOT, 'kotlin'), '--offline',
              '--dependency-verification', 'strict', '--no-daemon', '--max-workers=2', '--rerun-tasks',
              'publishAllPublicationsToTestRepository']
-    raise 'installed Kotlin artifact build failed' unless system(*build, chdir: ROOT, out: $stderr, err: $stderr)
+    gradle_env = ENV['OTC_GRADLE_JAVA_HOME'] ? {'JAVA_HOME' => ENV.fetch('OTC_GRADLE_JAVA_HOME')} : {}
+    raise 'installed Kotlin artifact build failed' unless system(gradle_env, *build, chdir: ROOT, out: $stderr, err: $stderr)
     version = File.read(File.join(ROOT, 'VERSION')).strip
     jar = File.join(ROOT, 'kotlin', 'build', 'test-repository', 'org', 'opentideconstants', 'opentideconstants', version, "opentideconstants-#{version}.jar")
     kotlin_sha256 = Digest::SHA256.file(jar).hexdigest
