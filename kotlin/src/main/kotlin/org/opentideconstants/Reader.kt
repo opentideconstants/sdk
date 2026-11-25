@@ -17,7 +17,8 @@ internal object Reader {
     private val stampPattern = Regex("[0-9]{8}(\\.[2-9]|\\.[1-9][0-9]{1,8})?")
     private val versionPattern = Regex("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)")
 
-    fun openFile(file: String, mode: Mode, historicalOffsetsPolicy: String, commercialOnly: Boolean, commercialBasis: String): OpenTideConstants {
+    fun openFile(file: String, mode: Mode, historicalOffsetsPolicy: String, commercialOnly: Boolean, commercialBasis: String,
+        indexPath: File? = null, fileInfoOverride: List<FileInfo>? = null, verifySidecar: Boolean = true): OpenTideConstants {
         val path = File(file)
         if (!Regex("OTC_${stampPattern.pattern}\\.(json|json.gz|jsonl|jsonl.gz)").matches(path.name)) {
             throw InvalidArgumentException("invalid filename")
@@ -27,7 +28,7 @@ internal object Reader {
         }
         if (path.name.endsWith(".jsonl.gz")) {
             if (mode != Mode.STREAM) throw InvalidArgumentException("BGZF FILE requires stream mode")
-            throw UnsupportedOperationException("Local BGZF reading is not implemented")
+            return openBgzf(path, historicalOffsetsPolicy, commercialOnly, commercialBasis)
         }
         val stamp = path.name.removePrefix("OTC_").substringBefore(".json")
         val directory = path.absoluteFile.parentFile
@@ -39,7 +40,7 @@ internal object Reader {
             if (!entry.exists()) throw FileException("cannot read ${entry.path}", mapOf("path" to entry.path))
         }
         val sidecar = File(directory, "OTC_$stamp.sha256")
-        val hashes = if (sidecar.exists()) checksums(decode(read(sidecar))) else null
+        val hashes = if (verifySidecar && sidecar.exists()) checksums(decode(read(sidecar))) else null
         val jsonPath = if (path.name.endsWith(".json.gz")) File(path.parentFile, path.name.removeSuffix(".gz")) else null
         if (hashes != null) {
             // Require all rows before hashing, including the decompressed JSON row.
@@ -51,18 +52,19 @@ internal object Reader {
         val contents = opened.filterNot { mode == Mode.STREAM && it == path }.associateWith { entry ->
             read(entry).also { bytes -> hashes?.get(entry.name)?.let { verifyDigest(entry, bytes, it) } }
         }
-        val files = (hashes?.keys ?: opened.map { it.name }).sorted().map { name ->
+        val files = fileInfoOverride ?: (hashes?.keys ?: opened.map { it.name }).sorted().map { name ->
             val entry = File(directory, name)
             FileInfo(name, null, if (entry.exists()) entry.length() else null, hashes?.get(name))
         }
         val release = if (metaPath != null) {
             val metadata = parse(contents.getValue(metaPath)).objectValue()
-            val indexFactory: (() -> StationIndex)? = if (mode == Mode.STREAM) {
+            val indexFactory: (() -> IndexedSource)? = if (mode == Mode.STREAM) {
                 {
-                    Index.prepare(path, NameFold::fold,
+                    val index = Index.prepare(path, NameFold::fold,
                         { row -> StationValidation.validate(row, metadata) },
                         { entries -> StationLinks.validate(metadata, entries, historicalOffsetsPolicy) },
-                        expectedSha256 = hashes?.get(path.name), projectSourceForValidation = true)
+                        indexPath = indexPath, expectedSha256 = hashes?.get(path.name), projectSourceForValidation = true)
+                    IndexedSource(index, index.entries)
                 }
             } else null
             materialize(metadata, files, historicalOffsetsPolicy, commercialOnly, commercialBasis, indexFactory) {
@@ -77,7 +79,80 @@ internal object Reader {
             }
             materialize(parse(documentBytes).objectValue(), files, historicalOffsetsPolicy, commercialOnly, commercialBasis)
         }
+        release.openedFiles = immutableList(opened)
         return OpenTideConstants(release, if (hashes == null) LoadedFrom.FILE_UNVERIFIED else LoadedFrom.FILE, null, null)
+    }
+
+    private data class IndexedSource(val source: StationSource, val entries: List<IndexEntry>)
+
+    private fun openBgzf(path: File, historicalOffsetsPolicy: String, commercialOnly: Boolean, commercialBasis: String): OpenTideConstants {
+        val stamp = path.name.removePrefix("OTC_").removeSuffix(".jsonl.gz")
+        val directory = path.absoluteFile.parentFile
+        val hashes = checksums(decode(read(File(directory, "OTC_$stamp.sha256"))))
+        val expected = hashes[path.name] ?: throw ChecksumException("not listed", mapOf("file" to path.path))
+        verifyFileDigest(path, expected)
+        val files = hashes.keys.sorted().map { name ->
+            val file = File(directory, name)
+            FileInfo(name, null, if (file.exists()) file.length() else null, hashes[name])
+        }
+        val release = materializeBgzf(path, files, historicalOffsetsPolicy, commercialOnly, commercialBasis)
+        release.openedFiles = immutableList(listOf(path) + bgzfBootstrapFiles(path, stamp))
+        return OpenTideConstants(release, LoadedFrom.FILE, null, null)
+    }
+
+    internal fun openRemoteBgzf(path: File, files: List<FileInfo>, historicalOffsetsPolicy: String,
+        commercialOnly: Boolean, commercialBasis: String, cache: Cache, stamp: String,
+        archiveUrl: String, timeout: Double, userAgent: String?, offline: Boolean, proxy: String? = null, caFile: String? = null): Release {
+        val bgzf = Bgzf(path, archiveUrl, timeout, userAgent, proxy, caFile)
+        return materializeBgzf(path, files, historicalOffsetsPolicy, commercialOnly, commercialBasis,
+            bgzf, cache, stamp, offline).also { it.openedFiles = immutableList(bgzfBootstrapFiles(path, stamp)) }
+    }
+
+    private fun bgzfBootstrapFiles(path: File, stamp: String): List<File> {
+        val parent = path.absoluteFile.parentFile
+        return listOf("OTC_$stamp.station-index.json.gz", "OTC_$stamp.index-v1.json.gz",
+            "OTC_$stamp.meta.json", "OTC_$stamp.jsonl.gz.gzi").map { File(parent, it) }
+    }
+
+    private fun materializeBgzf(path: File, files: List<FileInfo>, historicalOffsetsPolicy: String,
+        commercialOnly: Boolean, commercialBasis: String, bgzf: Bgzf = Bgzf(path),
+        cache: Cache? = null, stamp: String? = null, offline: Boolean = false): Release {
+        try {
+            val entries = bgzf.entries
+            Index.validateRows(entries, NameFold::fold)
+            val resolved = Index.resolveKinds(entries)
+            entries.zip(resolved).forEach { (entry, actual) ->
+                if (!indexValueMatches(entry.summary["kind"], actual.summary["kind"])) throw InvalidReleaseException("invalid BGZF station kind")
+            }
+            StationLinks.validate(bgzf.metadata, entries, historicalOffsetsPolicy)
+            val byId = entries.associateBy { it.id }
+            val source = object : StationSource {
+                override fun read(id: String): JsonValue {
+                    fun validate(row: JsonValue): JsonValue {
+                        if (row !== JsonValue.Null) {
+                            val station = row.objectValue()
+                            StationValidation.validate(station, bgzf.metadata)
+                            Index.compare(byId.getValue(id), station, entries, NameFold::fold)
+                        }
+                        return row
+                    }
+                    if (cache == null) return validate(bgzf.read(id))
+                    val info = bgzf.recordInfo(id) ?: return JsonValue.Null
+                    val bytes = cache.stationRecord(stamp!!, info.first, info.second, offline) {
+                        val acquired = bgzf.readBytes(id) ?: throw InvalidReleaseException("missing BGZF record")
+                        validate(Index.parse(acquired, streamFull = true))
+                        acquired
+                    }
+                    return validate(Index.parse(bytes, streamFull = true))
+                }
+                override fun close() = bgzf.close()
+            }
+            return materialize(bgzf.metadata, files, historicalOffsetsPolicy, commercialOnly, commercialBasis,
+                { IndexedSource(source, entries) }) { emptyList() }
+        } catch (error: Throwable) {
+            bgzf.close()
+            throw error
+        }
     }
 
     private fun verifyFileDigest(path: File, expected: String?) {
@@ -161,7 +236,7 @@ internal object Reader {
         historicalOffsetsPolicy: String,
         commercialOnly: Boolean,
         commercialBasis: String,
-        indexFactory: (() -> StationIndex)?,
+        indexFactory: (() -> IndexedSource)?,
         stationRows: () -> List<JsonValue>
     ): Release {
         val meta = document["release"].objectValue()
@@ -224,10 +299,10 @@ internal object Reader {
                 historicalOffsetsPolicy = historicalOffsetsPolicy,
                 commercialOnly = commercialOnly, commercialBasis = commercialBasis,
                 document = if (source == null) JsonValue.Object(document.values + ("stations" to JsonValue.Array(rows))) else document,
-                documents = immutableMap(documents), stationSource = source, stationEntries = entries
+                documents = immutableMap(documents), stationSource = source?.source, stationEntries = entries
             )
         } catch (error: Throwable) {
-            source?.close()
+            source?.source?.close()
             throw error
         }
     }

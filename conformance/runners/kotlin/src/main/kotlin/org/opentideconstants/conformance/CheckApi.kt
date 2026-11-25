@@ -312,7 +312,11 @@ private fun actual(artifact: Artifact): Map<String, Shape> {
                 require(java.name.startsWith("org.opentideconstants.")) { "extra public package ${java.name}" }
                 collect(java, metadata.kmPackage, result.getOrPut("<package>") { Shape() })
             }
-            is KotlinClassMetadata.SyntheticClass -> require(java.isSynthetic) { "${java.name}: unsupported synthetic metadata" }
+            is KotlinClassMetadata.SyntheticClass -> {
+                val coroutineLambda = !Modifier.isPublic(java.modifiers) && !Modifier.isProtected(java.modifiers) &&
+                    java.superclass?.name == "kotlin.coroutines.jvm.internal.SuspendLambda"
+                require(java.isSynthetic || coroutineLambda) { "${java.name}: unsupported synthetic metadata" }
+            }
             else -> error("${java.name}: unsupported Kotlin metadata kind")
         }
     }
