@@ -381,6 +381,8 @@ jobs:
   kotlin-jvm:
     if: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
     uses: ./.github/workflows/kotlin.yml
+    with:
+      mode: full
   compare:
     name: Same-commit comparison and complete parity accounting (manual FULL)
     if: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
