@@ -19,10 +19,12 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "opentideconstants"
-include(":transport", ":android-sample")
-include(":consumer")
+include(":transport")
 project(":transport").projectDir = file("../conformance/runners/kotlin")
-project(":android-sample").projectDir = file("samples/android")
+if (providers.gradleProperty("otcJvmOnly").orNull != "true") {
+    include(":android-sample", ":consumer")
+    project(":android-sample").projectDir = file("samples/android")
+}
 
 include(":kotlin-conformance")
 project(":kotlin-conformance").projectDir = file("../conformance/runners/kotlin")
