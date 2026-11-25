@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     kotlin("jvm") version "2.4.21"
+    `maven-publish`
     id("com.android.application") version "9.5.1" apply false
 }
 
@@ -37,6 +38,21 @@ kotlin {
 java {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
+    withSourcesJar()
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("sdk") {
+            from(components["java"])
+        }
+    }
+    repositories {
+        maven {
+            name = "Test"
+            url = layout.buildDirectory.dir("test-repository").get().asFile.toURI()
+        }
+    }
 }
 
 dependencies {
