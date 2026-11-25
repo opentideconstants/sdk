@@ -1962,8 +1962,8 @@ def main():
     ap.add_argument("--cases", help="the case directory (default conformance/cases, or conformance/cross with --cross)")
     ap.add_argument("--only", help="run only case ids matching this regular expression")
     ap.add_argument("--scope", choices=["kotlin-non-mutating"], help="explicit Kotlin scope with recorded exclusions")
-    ap.add_argument("--shard-index", type=int, choices=[0, 1], help="deterministic Kotlin profile half")
-    ap.add_argument("--shard-count", type=int, choices=[2], help="number of Kotlin profile halves")
+    ap.add_argument("--shard-index", type=int, choices=[0, 1, 2], help="deterministic Kotlin profile shard")
+    ap.add_argument("--shard-count", type=int, choices=[2, 3], help="number of Kotlin profile shards")
     ap.add_argument("--profile", choices=sorted(PROFILES),
                     help="the features the runner must claim (default: the hello's runner name if it is a profile, else none)")
     ap.add_argument("--all-steps", action="store_true", help="keep running a case's steps after a failure, to check every step")
@@ -1992,6 +1992,8 @@ def main():
         ap.error("--scope requires Kotlin or a cross run with canonical cases")
     if (a.shard_index is None) != (a.shard_count is None):
         ap.error("--shard-index and --shard-count must be supplied together")
+    if a.shard_count and a.shard_index >= a.shard_count:
+        ap.error("--shard-index must be less than --shard-count")
     if a.shard_count and (a.scope != "kotlin-non-mutating" or a.profile != "kotlin" or a.only or a.cases or a.cross or a.record):
         ap.error("sharding requires the canonical scoped Kotlin profile")
 
