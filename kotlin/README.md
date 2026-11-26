@@ -1,6 +1,6 @@
 # Kotlin SDK
 
-The Kotlin SDK reads OpenTideConstants releases and predicts tides and currents.
+The Kotlin SDK reads OpenTideConstants releases  and predicts tides and currents.
 It targets JVM 11 or later and Android API 26 or later.
 
 ## Install from this checkout
