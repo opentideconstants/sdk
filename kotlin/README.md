@@ -1,4 +1,87 @@
-`DatumsResult.One.info` is null when the station has neither a selected constant set nor subordinate offsets; `DatumsResult.All.infos` remains a list of datum records.
+# Kotlin SDK
+
+The Kotlin SDK reads OpenTideConstants releases and predicts tides and currents.
+It targets JVM 11 or later and Android API 26 or later.
+
+## Install from this checkout
+
+Use JDK 17 to build the SDK. From the repository root, run:
+
+```sh
+./kotlin/gradlew -p kotlin -PotcJvmOnly=true publishAllPublicationsToTestRepository
+```
+
+The command writes a Maven artifact to `kotlin/build/test-repository`.
+It does not publish a public release.
+
+For a JVM or Android Gradle project, add that directory to the dependency repositories.
+Replace the path with the absolute path to your checkout:
+
+```kotlin
+repositories {
+    maven { url = uri("/absolute/path/to/sdk/kotlin/build/test-repository") }
+    mavenCentral()
+}
+
+dependencies {
+    implementation("org.opentideconstants:opentideconstants:0.1.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+}
+```
+
+For Android, set `minSdk` to at least 26. To download releases, add `android.permission.INTERNET` to the app manifest.
+
+## Predict a tide
+
+This example reads the synthetic fixture in this checkout.
+Run it from the repository root, or replace the file path and station ID with your release and station.
+
+```kotlin
+import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.opentideconstants.Mode
+import org.opentideconstants.OpenTideConstants
+
+suspend fun predict(file: String) = withContext(Dispatchers.IO) {
+    OpenTideConstants.open(file = file, mode = Mode.STREAM).use { client ->
+        val station = client.release.requireStation("OTC-P-0001")
+        val result = client.release.heights(
+            station,
+            Instant.parse("2010-03-01T00:00:00Z"),
+            Instant.parse("2010-03-02T00:00:00Z")
+        )
+        result.items.forEach { point -> println("${point.time}: ${point.heightM} m") }
+    }
+}
+
+fun main() = runBlocking {
+    predict("conformance/fixtures/predict/OTC_20991231.7.jsonl")
+}
+```
+
+The fixture produces 144 points at ten-minute intervals.
+The first height is approximately `-0.986577` meters relative to the model mean.
+The fixture contains synthetic data. It does not forecast tides for a real location.
+
+On Android, call `predict` from a coroutine and pass a file path in app storage.
+Keep the JSONL metadata and checksum files beside the JSONL file.
+For a JSON release, use `Mode.EAGER` instead of `Mode.STREAM`.
+
+## Data and runtime notes
+
+Call `OpenTideConstants.open()` without `file` to use a remote release and a local cache.
+Set `cacheDir` to choose the cache directory. Set `offline = true` to use an existing cache without a network request.
+The `open` function is suspendable. Queries can perform disk or network work, so run them on `Dispatchers.IO`.
+
+Use a station ID and times covered by your release and its astronomy tables.
+Some stations have no usable constants, and some subordinate stations provide events but not a continuous height series.
+Prediction results include the selected method and datum metadata.
+
+Selected Android device cases passed. Full Android coverage remains unverified.
+`DatumsResult.One.info` is null when the station has neither a selected constant set nor subordinate offsets.
+`DatumsResult.All.infos` is always a list of datum records.
 
 <!-- BEGIN GENERATED NATIVE NAMES -->
 | Canonical name | Kotlin name |
