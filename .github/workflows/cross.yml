@@ -2,16 +2,7 @@ name: Cross-SDK cases
 
 'on':
   push:
-    paths:
-    - ".github/workflows/cross.yml"
-    - ".gitattributes"
-    - tests/**
-    - conformance/**
-    - c/**
-    - python/**
-    - ruby/**
-    - js/**
-    - swift/**
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -36,10 +27,27 @@ defaults:
   run:
     shell: bash
 concurrency:
-  group: "${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && github.event_name || 'automatic' }}"
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+  group: "${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.event_name, github.ref) }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      relevant: ${{ steps.filter.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - id: filter
+        run: ruby .github/scripts/ci_changes.rb cross
+
   quick:
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     name: Linux quick checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -295,6 +303,7 @@ jobs:
     name: Cross-SDK CI
     if: always()
     needs:
+    - changes
     - quick
     - suite
     - cross
@@ -305,6 +314,7 @@ jobs:
     - name: Require every applicable job
       env:
         RESULTS: "${{ toJSON(needs) }}"
+        RELEVANT: ${{ needs.changes.outputs.relevant }}
         QUICK_JOB: quick
         FULL: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
         FULL_JOBS: '["suite","cross","swift-cross"]'
@@ -315,7 +325,11 @@ jobs:
         require 'json'
         results = JSON.parse(ENV.fetch('RESULTS'))
         quick = ENV.fetch('QUICK_JOB')
-        abort "Required quick job failed: #{quick}" unless results.fetch(quick).fetch('result') == 'success'
+        abort 'Changes detector failed' unless results.fetch('changes').fetch('result') == 'success'
+        relevant = ENV.fetch('RELEVANT')
+        abort 'Invalid changes result' unless %w[true false].include?(relevant)
+        expected_quick = relevant == 'true' ? 'success' : 'skipped'
+        abort "Required quick job failed: #{quick}" unless results.fetch(quick).fetch('result') == expected_quick
         full = ENV.fetch('FULL') == 'true'
         selection = ENV.fetch('WINDOWS_SELECTION')
         selected = selection.empty? ? nil : JSON.parse(ENV.fetch('WINDOWS_MAP')).fetch(selection)
