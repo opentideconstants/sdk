@@ -4,11 +4,67 @@ require 'json'
 require 'open3'
 require 'optparse'
 require 'yaml'
+require 'digest'
 require_relative 'compare_predictions'
 
 module Coverage
     STATUSES = %w[PASS FAIL SKIP XFAIL XPASS].freeze
-    SKIP_KEYS = %w[windows missing_features missing_roles runners].freeze
+    SKIP_KEYS = %w[windows missing_features missing_roles runners scope].freeze
+
+    def self.merge_kotlin_shards(root:, shards:, python:)
+        raise 'two or three shard reports are required' unless [2, 3].include?(shards.length)
+        first = shards.first.fetch('metadata')
+        raise 'shards must be scoped Kotlin runs' unless first['profile'] == 'kotlin' && first['scope'] == 'kotlin-non-mutating'
+        spec = first.slice('profile', 'os_family', 'scope')
+        universe = universe(root, spec.merge('id' => first.fetch('run_id') || 'local'), python)
+        raise 'stale shard fingerprint' unless first['source_fingerprint'] == universe.fetch('source_fingerprint')
+        expected = universe.fetch('cases').to_h { |row| [row.fetch('id'), row] }
+        indices = []
+        common_args = nil
+        shards.each do |shard|
+            meta = shard.fetch('metadata')
+            raise 'shard identities differ' unless meta.reject { |k, _| k == 'driver_args' } == first.reject { |k, _| k == 'driver_args' }
+            raise 'shard runners differ' unless shard.fetch('runner') == shards.first.fetch('runner')
+            args = meta.fetch('driver_args').dup
+            raise 'filtered shard is not canonical' if args.any? { |arg| arg.match?(/\A--(?:only|cases)(?:=|$)/) }
+            extract = lambda do |flag|
+                position = args.index(flag)
+                raise "missing or duplicate #{flag}" unless position && args.count(flag) == 1 && args[position + 1]
+                args.slice!(position, 2).last
+            end
+            index = extract.call('--shard-index')
+            raise 'invalid shard count' unless extract.call('--shard-count') == shards.length.to_s
+            extract.call('--report')
+            raise 'invalid shard index' unless (0...shards.length).map(&:to_s).include?(index)
+            indices << index
+            common_args ||= args
+            raise 'shard arguments differ' unless args == common_args
+            rows = shard.fetch('cases')
+            ids = rows.map { |row| row.fetch('id') }
+            wanted = expected.keys.select { |id| Digest::SHA256.hexdigest(id).to_i(16) % shards.length == index.to_i }
+            raise 'shard case inventory differs' unless ids.uniq.length == ids.length && ids.sort == wanted.sort
+            counts = STATUSES.to_h { |status| [status, rows.count { |row| row['status'] == status }] }
+            raise 'shard counts differ' unless shard.fetch('counts') == counts
+            raise 'shard did not pass' unless counts.values_at('FAIL', 'XFAIL', 'XPASS').all?(&:zero?)
+            rows.each do |row|
+                allowed = expected.fetch(row.fetch('id'))
+                if row['status'] == 'SKIP'
+                    raise 'unallowlisted shard skip' unless allowed['skip'] && row.slice(*SKIP_KEYS) == allowed['skip'] && !allowed.fetch('allowance').empty?
+                else
+                    raise 'excluded case was run' if allowed.dig('skip', 'scope')
+                    raise 'invalid shard pass' unless row['status'] == 'PASS' && row.fetch('failures', []).empty?
+                end
+            end
+            steps = shard.fetch('steps')
+            raise 'shard had harness errors' unless steps.fetch('harness_errors') == 0 && !steps['abort'] && steps.fetch('steps_failed') == 0
+        end
+        raise 'shard indices are incomplete or duplicated' unless indices.sort == (0...shards.length).map(&:to_s)
+        rows = shards.flat_map { |shard| shard.fetch('cases') }
+        counts = STATUSES.to_h { |status| [status, rows.count { |row| row['status'] == status }] }
+        steps = %w[steps_compared steps_failed harness_errors].to_h { |key| [key, shards.sum { |shard| shard.fetch('steps').fetch(key) }] }
+        {'metadata' => first.merge('sharded' => true), 'runner' => shards.first.fetch('runner'), 'counts' => counts,
+         'steps' => steps, 'cases' => rows, 'shard_reports' => shards}
+    end
 
     def self.full_build_required?(expected)
         # A permanent platform/C omission remains inapplicable in the full build.
@@ -97,6 +153,7 @@ module Coverage
             end
             reports[id] = report
             expected_metadata = run.slice('profile', 'os_family', 'job', 'build_variant', 'runtime_instance').merge('event' => event, 'source_commit' => source_commit, 'schema_version' => 1)
+            expected_metadata['scope'] = run['scope'] if run['scope']
             expected_metadata.each do |key, value|
                 problems << "#{id}: report #{key} #{metadata[key].inspect} != #{value.inspect}" unless metadata[key] == value
             end
@@ -112,8 +169,13 @@ module Coverage
                 next
             end
             begin
+                sharded = metadata['sharded'] == true
+                if sharded
+                    rebuilt = merge_kotlin_shards(root: root, shards: report.fetch('shard_reports'), python: python)
+                    raise 'merged report differs from verified shard reports' unless rebuilt == report
+                end
                 universe = universe(root, run.merge('driver_args' => args), python)
-                problems << "#{id}: report driver used --only or --cases" unless universe.fetch('canonical_source')
+                problems << "#{id}: report driver used a partial source" unless universe.fetch('canonical_source') || sharded
 
                 problems << "#{id}: stale source fingerprint" unless metadata['source_fingerprint'] == universe.fetch('source_fingerprint')
                 expected_cases = universe.fetch('cases').to_h { |row| [row.fetch('id'), row] }

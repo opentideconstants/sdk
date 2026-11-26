@@ -316,7 +316,15 @@ private fun actual(artifact: Artifact): Map<String, Shape> {
             is KotlinClassMetadata.SyntheticClass -> {
                 val coroutineLambda = !Modifier.isPublic(java.modifiers) && !Modifier.isProtected(java.modifiers) &&
                     java.superclass?.name == "kotlin.coroutines.jvm.internal.SuspendLambda"
-                require(java.isSynthetic || coroutineLambda) { "${java.name}: unsupported synthetic metadata" }
+                val enclosing = java.enclosingMethod
+                val continuation = !Modifier.isPublic(java.modifiers) && !Modifier.isProtected(java.modifiers) &&
+                    Modifier.isFinal(java.modifiers) && java.superclass?.name == "kotlin.coroutines.jvm.internal.ContinuationImpl" &&
+                    enclosing != null && classes[enclosing.declaringClass.name]?.functions?.any { function ->
+                        val signature = function.signature
+                        function.isSuspend && signature != null && signature.name == enclosing.name &&
+                            signature.descriptor == methodDescriptor(enclosing.parameterTypes.toList(), enclosing.returnType)
+                    } == true
+                require(java.isSynthetic || coroutineLambda || continuation) { "${java.name}: unsupported synthetic metadata" }
             }
             else -> error("${java.name}: unsupported Kotlin metadata kind")
         }
