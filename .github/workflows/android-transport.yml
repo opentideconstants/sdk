@@ -143,16 +143,16 @@ jobs:
                             'conformance/runners/kotlin/build.gradle.kts' => '759d31d8538b8abc41a098b48c8a9164c5560208ecc63c5ce81152821936cc90',
                             'conformance/runners/kotlin/src/main/kotlin/org/opentideconstants/conformance/Transport.kt' => '1396aad331a3759b3b8c9ecbb95de63fb7eec5ec42e02760824f7077107c8aa5',
                             'conformance/runners/kotlin/transport_probe.rb' => '3676f9783685753a36359795eb049c9d697499cbd35778fcd81ce966bd401d6c',
-                            'kotlin/build.gradle.kts' => 'f601edbe3e4385e3ad8ab926d451fde28bd08805876377213d055b7909d48140',
+                            'kotlin/build.gradle.kts' => '5e1cf8282544a7aa2e3b6db992366d609f12f257bb62868adf3539eb98ba044b',
                             'kotlin/gradle.properties' => '0ef1d3b781f66ed1d8b1abb844eccb7030c2f3fcf54c9fe83a65e6c0b7a23eab',
-                            'kotlin/gradle/verification-metadata.xml' => 'c222bd5c933ad5e0ca2216013c19dadff059eacaa71564df6b93687d98396bf2',
+                            'kotlin/gradle/verification-metadata.xml' => '55e212fc6bb3f2f2cf68d9dddc8bd5f928b6db4edfa23e2e1622252e4c6fb7f4',
                             'kotlin/gradle/wrapper/gradle-wrapper.jar' => '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8',
                             'kotlin/gradle/wrapper/gradle-wrapper.properties' => 'adf232c9285776c3f1c647fb178f0ad0ded13e3b2485341982de110708c36e70',
                             'kotlin/gradlew' => 'a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59',
                             'kotlin/gradlew.bat' => '31ec098bd961c460b62875950c3eff5c8213bcb0bbde38d769b88512877fd21f',
                             'kotlin/samples/android/build.gradle.kts' => '4afcdce79a43fb2f63b536c789550b6f6c533abda9288c58aec5511efbb94508',
                             'kotlin/samples/android/src/main/AndroidManifest.xml' => 'af49aeda4f2f10bfa9e8c712a13ced0984f2592a05df0dbc16484b069f9c2eeb',
-                            'kotlin/settings.gradle.kts' => 'ed9a4c6dfacc8942f4cde6ab18b01e04b1151653aa1d83dbea697c09a3e12b50'
+                            'kotlin/settings.gradle.kts' => 'a350d0e4cd3c643e7d4b00ff2f969e252b620262305f9cc29ad1165fbec3e693'
                         }
                         bindings.each do |path, expected|
                             raise "source drift: #{path}" unless Digest::SHA256.file(path).hexdigest == expected

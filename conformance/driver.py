@@ -1437,10 +1437,23 @@ def run_case(case, runners, srv, proxy, keep_tmp, all_steps, stats, recording=No
             for role, _, _ in plan:
                 cur = {"step": i, "op": st.get("op"), **({"as": role} if role != "main" else {})}
                 role_msg = msg
-                if (st["op"] == "open" and runner_names.get(role) == "swift"
+                if st["op"] == "open" and runner_names.get(role) == "kotlin":
+                    cache_dir = msg["args"].get("cache_dir")
+                    if cache_dir is None:
+                        cache_dir = env_extra.get("OPENTIDECONSTANTS_CACHE_DIR")
+                    if cache_dir is None:
+                        cache_dir = str(tmp / "xdg-cache" / "opentideconstants")
+                        role_msg = dict(msg, args=dict(msg["args"], cache_dir=cache_dir))
+                    try:
+                        safe_cache = isinstance(cache_dir, str) and bool(cache_dir) and Path(cache_dir).resolve().is_relative_to(tmp.resolve())
+                    except (OSError, RuntimeError, ValueError):
+                        safe_cache = False
+                    if not safe_cache:
+                        live[role].proc.terminate()
+                        raise CaseError("Kotlin cache is outside the driver-owned case directory")
+                elif (st["op"] == "open" and runner_names.get(role) == "swift"
                         and "cache_dir" not in msg["args"] and "OPENTIDECONSTANTS_CACHE_DIR" not in env_extra):
-                    # Foundation resolves the actual user's cache on macOS even with HOME changed.
-                    # Pass the case's isolated native cache option; explicit options/env still win.
+                    # Swift Foundation can use the real user's macOS home.
                     role_msg = dict(msg, args=dict(msg["args"], cache_dir=str(tmp / "xdg-cache" / "opentideconstants")))
                 messages[role] = role_msg
                 live[role].send(role_msg)
@@ -1524,11 +1537,27 @@ def expand_cross(cases, hellos):
 def coverage_fingerprint():
     """Bind reports to the actual expansion, case definitions and frozen skip policy."""
     digest = hashlib.sha256()
-    paths = [HERE / "driver.py", HERE / "api.json", HERE / "subsets-allowlist.json"]
+    paths = [HERE / "driver.py", HERE / "api.json", HERE / "subsets-allowlist.json", HERE / "kotlin-non-mutating-exclusions.json"]
     paths += sorted(CASES_DIR.glob("*.json")) + sorted(CROSS_DIR.glob("*.json"))
     for path in paths:
         digest.update(str(path.relative_to(HERE)).encode() + b"\0" + path.read_bytes() + b"\0")
     return digest.hexdigest()
+
+
+def kotlin_non_mutating_exclusions(cross=False):
+    document = json.loads((HERE / "kotlin-non-mutating-exclusions.json").read_text())
+    excluded_actions = {"corrupt", "json_set", "delete", "chmod", "write"}
+    if document.get("schema_version") != 1 or set(document.get("excluded_actions", [])) != excluded_actions:
+        raise ValueError("invalid Kotlin non-mutating exclusion inventory")
+    entries = document.get("cross_cases" if cross else "cases", [])
+    reasons = {entry["id"]: entry["reason"] for entry in entries}
+    if len(reasons) != len(entries) or any(not isinstance(reason, str) or not reason.strip() for reason in reasons.values()):
+        raise ValueError("invalid Kotlin non-mutating exclusion reasons")
+    expected = {case["id"] for case in load_cases(CROSS_DIR if cross else CASES_DIR)
+                if any(step.get("driver") in excluded_actions for step in case.get("steps", []))}
+    if set(reasons) != expected:
+        raise ValueError("Kotlin non-mutating exclusion inventory differs from case actions")
+    return reasons
 
 
 def coverage_features(spec):
@@ -1555,6 +1584,12 @@ def coverage_universe(spec):
     if spec.get("kind") == "prediction-comparison":
         return comparison_universe(spec)
     family = spec["os_family"]
+    scope = spec.get("scope")
+    if scope not in (None, "kotlin-non-mutating") or scope and spec.get("profile") not in {"kotlin", "cross"}:
+        raise ValueError("invalid coverage scope")
+    if scope and spec.get("profile") == "cross" and not any(member.get("profile") == "kotlin" for member in spec.get("members", {}).values()):
+        raise ValueError("Kotlin non-mutating cross scope requires Kotlin")
+    exclusions = kotlin_non_mutating_exclusions(spec.get("profile") == "cross") if scope else {}
     if family not in {"linux", "macos", "windows"}:
         raise ValueError(f"unknown OS family: {family}")
     entries = json.loads((HERE / "subsets-allowlist.json").read_text())["entries"]
@@ -1580,6 +1615,12 @@ def coverage_universe(spec):
     rows = []
     for case in cases:
         row = {"id": case["id"], "skip": None, "allowance": []}
+        exclusion = exclusions.get(case["id"].split("@", 1)[0].split("[", 1)[0])
+        if exclusion:
+            row["skip"] = {"scope": exclusion}
+            row["allowance"] = [{"surface": f"kotlin-non-mutating/{case['id']}", "category": "user-exclusion", "reason": exclusion}]
+            rows.append(row)
+            continue
         reason = windows_skip(case, "nt" if family == "windows" else "posix")
         if reason:
             # The frozen inventory owns the classification; windows_skip owns the actual cases/reason.
@@ -1614,6 +1655,7 @@ def coverage_universe(spec):
 def coverage_metadata(args, profile, hellos):
     source_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip()
     return {"schema_version": 1, "source_commit": source_commit, "source_fingerprint": coverage_fingerprint(),
+            **({"scope": args.scope} if getattr(args, "scope", None) else {}),
             "event": args.event, "os_family": "windows" if os.name == "nt" else ("macos" if sys.platform == "darwin" else "linux"),
             "run_id": args.run_id, "job": args.job, "profile": profile, "build_variant": args.build_variant or profile,
             "runtime_instance": args.runtime_instance, "driver_args": sys.argv[1:],
@@ -1724,10 +1766,11 @@ def record_predictions(args):
     if problem or hello["runner"] != profile_runner(profile, features):
         raise ValueError(problem or "record profile differs from runner hello")
     family = "windows" if os.name == "nt" else ("macos" if sys.platform == "darwin" else "linux")
-    universe = coverage_universe({"profile": profile, "os_family": family})
+    scope = {"scope": args.scope} if args.scope else {}
+    universe = coverage_universe({"profile": profile, "os_family": family, **scope})
     by_case = {row["id"]: row for row in universe["cases"]}
     canonical = {row["id"]: {key: value for key, value in row.items() if key != "classification"}
-                 for row in prediction_universe({"profile": profile, "os_family": family})["calls"]}
+                 for row in prediction_universe({"profile": profile, "os_family": family, **scope})["calls"]}
     groups = {}
     for row in document["calls"]:
         if canonical.get(row["id"]) != row:
@@ -1918,6 +1961,9 @@ def main():
                          "once per ordered pair of distinct runners")
     ap.add_argument("--cases", help="the case directory (default conformance/cases, or conformance/cross with --cross)")
     ap.add_argument("--only", help="run only case ids matching this regular expression")
+    ap.add_argument("--scope", choices=["kotlin-non-mutating"], help="explicit Kotlin scope with recorded exclusions")
+    ap.add_argument("--shard-index", type=int, choices=[0, 1, 2], help="deterministic Kotlin profile shard")
+    ap.add_argument("--shard-count", type=int, choices=[2, 3], help="number of Kotlin profile shards")
     ap.add_argument("--profile", choices=sorted(PROFILES),
                     help="the features the runner must claim (default: the hello's runner name if it is a profile, else none)")
     ap.add_argument("--all-steps", action="store_true", help="keep running a case's steps after a failure, to check every step")
@@ -1941,6 +1987,15 @@ def main():
     ap.add_argument("--api", default=str(API), help="the API manifest that --check-cases checks error codes against "
                                                      "(default conformance/api.json)")
     a = ap.parse_args()
+
+    if a.scope and (a.cases or not (a.profile == "kotlin" or a.record == "kotlin" or a.cross)):
+        ap.error("--scope requires Kotlin or a cross run with canonical cases")
+    if (a.shard_index is None) != (a.shard_count is None):
+        ap.error("--shard-index and --shard-count must be supplied together")
+    if a.shard_count and a.shard_index >= a.shard_count:
+        ap.error("--shard-index must be less than --shard-count")
+    if a.shard_count and (a.scope != "kotlin-non-mutating" or a.profile != "kotlin" or a.only or a.cases or a.cross or a.record):
+        ap.error("sharding requires the canonical scoped Kotlin profile")
 
     if a.record:
         if not a.runner or not a.calls or not a.out or a.cross or a.only or a.cases:
@@ -1971,7 +2026,7 @@ def main():
             recorded = ap.parse_args(spec.pop("driver_args")) if "driver_args" in spec else None
             universe = coverage_universe(spec)
             if recorded is not None:
-                universe["canonical_source"] = recorded.cases is None and recorded.only is None
+                universe["canonical_source"] = recorded.cases is None and recorded.only is None and recorded.shard_count is None and recorded.scope == spec.get("scope")
             print(json.dumps(universe, sort_keys=True))
         except (OSError, ValueError, KeyError, TypeError) as error:
             print(f"coverage universe: {error}", file=sys.stderr)
@@ -2009,6 +2064,13 @@ def main():
             return 2
         if not a.cross:
             cases = [c for c in cases if only.search(c["id"])]
+    if a.shard_count:
+        cases = [c for c in cases if int(hashlib.sha256(c["id"].encode()).hexdigest(), 16) % a.shard_count == a.shard_index]
+    try:
+        scope_exclusions = kotlin_non_mutating_exclusions(bool(a.cross)) if a.scope else {}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"scope inventory: {error}", file=sys.stderr)
+        return 2
     if a.check_cases:
         if not a.cases:
             try:
@@ -2061,6 +2123,8 @@ def main():
         named[name] = command
     if a.cross and len(named) < 2:
         ap.error("--cross needs two or more runners")
+    if a.scope and a.cross and "kotlin" not in named:
+        ap.error("--scope cross run requires a Kotlin runner")
     hellos = {}
     for name, command in (named.items() if a.cross else [("main", a.runner)]):
         try:
@@ -2124,6 +2188,12 @@ def main():
     t0 = time.monotonic()
     try:
         for c in cases:
+            exclusion = scope_exclusions.get(c["id"].split("@", 1)[0].split("[", 1)[0])
+            if exclusion:
+                counts["SKIP"] += 1
+                report.append({"id": c["id"], "status": "SKIP", "scope": exclusion})
+                print(f"SKIP  {c['id']}  (scope: {exclusion})")
+                continue
             windows_reason = windows_skip(c)
             if windows_reason:
                 counts["SKIP"] += 1

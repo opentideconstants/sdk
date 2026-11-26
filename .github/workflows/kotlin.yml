@@ -1,0 +1,197 @@
+name: Kotlin JVM checks
+
+'on':
+  push:
+    paths:
+      - '.github/workflows/kotlin.yml'
+      - '.gitattributes'
+      - 'kotlin/**'
+      - 'conformance/**'
+      - 'VERSION'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [quick, full]
+        default: quick
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        default: quick
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  jvm:
+    name: Installed JVM (JDK ${{ matrix.java }}, shard ${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.mode == 'full' && '["11","17","21"]' || '["17"]') }}
+        shard: ['0', '1', '2']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with: { python-version: '3.12' }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+        with: { ruby-version: '3.3' }
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java == '17' && '17.0.21+9' || matrix.java }}
+      - name: Save the tested runtime
+        run: echo "OTC_TEST_JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - name: Build and test with the selected runtime
+        run: |
+          echo "OTC_GRADLE_JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 \
+            "-PotcTestJavaHome=$OTC_TEST_JAVA_HOME" -PotcJvmOnly=true :test :checkApi :animalSniffer :publishAllPublicationsToTestRepository
+          ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 \
+            -PotcJvmOnly=true -PotcInstalledRunner=true :kotlin-conformance:writeInstalledRunnerClasspath
+          echo "OTC_KOTLIN_SDK_JAR=$PWD/kotlin/build/test-repository/org/opentideconstants/opentideconstants/$(cat VERSION)/opentideconstants-$(cat VERSION).jar" >> "$GITHUB_ENV"
+          echo "OTC_KOTLIN_RUNNER_CLASSPATH=$(cat kotlin/build/installed-runner-classpath.txt)" >> "$GITHUB_ENV"
+      - name: Installed profile and vectors
+        env:
+          JAVA_HOME: ${{ env.OTC_TEST_JAVA_HOME }}
+        run: |
+          mkdir -p artifacts/shards artifacts/vectors
+          python conformance/driver.py --runner 'ruby conformance/runners/kotlin/run.rb' --profile kotlin \
+            --scope kotlin-non-mutating --shard-count 3 --shard-index '${{ matrix.shard }}' --all-steps --no-expected-failures --event '${{ github.event_name }}' --job kotlin.yml/jvm \
+            --run-id 'kotlin-jvm-linux-kotlin-jdk${{ matrix.java }}' --runtime-instance 'jdk${{ matrix.java }}' \
+            --build-variant installed-jvm --report 'artifacts/shards/kotlin-jdk${{ matrix.java }}-shard${{ matrix.shard }}.part'
+          ruby -rjson -e 'report = JSON.parse(File.read(ARGV.fetch(0))); version = report.fetch("runner").fetch("java_version"); abort "wrong JVM runtime: #{version}" unless version.split(".").first == ARGV.fetch(1)' \
+            'artifacts/shards/kotlin-jdk${{ matrix.java }}-shard${{ matrix.shard }}.part' '${{ matrix.java }}'
+      - name: Prediction vectors
+        if: matrix.shard == '0'
+        env:
+          JAVA_HOME: ${{ env.OTC_TEST_JAVA_HOME }}
+        run: |
+          python conformance/tools/run_vectors.py --runner 'ruby conformance/runners/kotlin/run.rb' \
+            --no-expected-failures --report 'artifacts/vectors/kotlin-jdk${{ matrix.java }}.json'
+      - name: Disclose pending real-data qualification
+        run: echo 'Authenticated current-data qualification is pending an approved automated intake.'
+      - name: Retain reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kotlin-jvm-jdk${{ matrix.java }}-shard${{ matrix.shard }}
+          path: artifacts/
+          if-no-files-found: error
+  smoke:
+    name: Installed JVM smoke (JDK ${{ matrix.java }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['11', '21']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with: { python-version: '3.12' }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+        with: { ruby-version: '3.3' }
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Save the tested runtime
+        run: echo "OTC_TEST_JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - name: Build installed SDK
+        run: |
+          echo "OTC_GRADLE_JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 \
+            "-PotcTestJavaHome=$OTC_TEST_JAVA_HOME" -PotcJvmOnly=true :test :checkApi :animalSniffer :publishAllPublicationsToTestRepository
+          ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 \
+            -PotcJvmOnly=true -PotcInstalledRunner=true :kotlin-conformance:writeInstalledRunnerClasspath
+          echo "OTC_KOTLIN_SDK_JAR=$PWD/kotlin/build/test-repository/org/opentideconstants/opentideconstants/$(cat VERSION)/opentideconstants-$(cat VERSION).jar" >> "$GITHUB_ENV"
+          echo "OTC_KOTLIN_RUNNER_CLASSPATH=$(cat kotlin/build/installed-runner-classpath.txt)" >> "$GITHUB_ENV"
+      - name: Run fixed smoke cases and prediction vectors
+        env:
+          JAVA_HOME: ${{ env.OTC_TEST_JAVA_HOME }}
+        run: |
+          mkdir -p artifacts/smoke
+          ruby conformance/tools/kotlin_smoke.rb run '${{ matrix.java }}' '${{ github.event_name }}' \
+            'artifacts/smoke/jdk${{ matrix.java }}-cases.part' 'artifacts/smoke/jdk${{ matrix.java }}-vectors.part'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: kotlin-jvm-smoke-jdk${{ matrix.java }}
+          path: artifacts/smoke/
+          if-no-files-found: error
+  ci:
+    name: Kotlin CI
+    if: always()
+    needs: [jvm, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the JVM matrix
+        env:
+          JVM_RESULT: ${{ needs.jvm.result }}
+          SMOKE_RESULT: ${{ needs.smoke.result }}
+        run: test "$JVM_RESULT" = success && test "$SMOKE_RESULT" = success
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with: { python-version: '3.12' }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+        with: { ruby-version: '3.3' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: kotlin-jvm-jdk*
+          path: artifacts
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: kotlin-jvm-smoke-jdk*
+          path: artifacts/smoke
+          merge-multiple: true
+      - name: Verify and merge complete runtime profiles
+        env:
+          FULL_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}
+        run: |
+          mkdir -p artifacts/profiles
+          versions='17'
+          if [ "$FULL_MODE" = true ]; then versions='11 17 21'; fi
+          for java in $versions; do
+            ruby conformance/tools/merge_kotlin_shards.rb \
+              "artifacts/shards/kotlin-jdk${java}-shard0.part" "artifacts/shards/kotlin-jdk${java}-shard1.part" "artifacts/shards/kotlin-jdk${java}-shard2.part" \
+              "artifacts/profiles/kotlin-jvm-linux-kotlin-jdk${java}.json"
+          done
+          for java in 11 21; do
+            ruby conformance/tools/kotlin_smoke.rb check "$java" '${{ github.event_name }}' \
+              "artifacts/smoke/jdk${java}-cases.part" "artifacts/smoke/jdk${java}-vectors.part"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kotlin-jvm-profiles
+          path: |
+            artifacts/profiles/
+            artifacts/vectors/
+          if-no-files-found: error
