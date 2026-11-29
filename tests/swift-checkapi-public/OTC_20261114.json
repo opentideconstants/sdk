@@ -1,0 +1,625 @@
+{
+  "format_version": "1.0",
+  "release": {
+    "datestamp": "20261114",
+    "created": "2026-11-14T00:00:00Z",
+    "source_versions": {
+      "synthetic-japan": "1",
+      "synthetic-tide": "1",
+      "synthetic-current": "1",
+      "consumer-test-control": "20991231"
+    },
+    "min_reader_version": "1.0",
+    "fit_min_good_hours": 360,
+    "concept_doi": null
+  },
+  "conventions": [
+    {
+      "convention_id": "public-checkapi-greenwich-v1",
+      "phase_reference": "greenwich_utc",
+      "v0_model": "schureman_tcd",
+      "nodal_handling": "f_u_at_prediction",
+      "constituent_table_version": "public-congen-1.7-r2-1969-2021",
+      "tables_sha256": "f0f0c81e1bc834886cc7f03052129f9dd0a31cc6c48f7b57caca43eed7ac351a",
+      "astro_table_id": "public-congen-1969-2021"
+    }
+  ],
+  "constituents": [
+    {
+      "name": "K1",
+      "speed_deg_per_hour": 15.0410686,
+      "constituent_table_version": "public-congen-1.7-r2-1969-2021"
+    },
+    {
+      "name": "M2",
+      "speed_deg_per_hour": 28.9841042,
+      "constituent_table_version": "public-congen-1.7-r2-1969-2021"
+    }
+  ],
+  "astro_tables": [
+    {
+      "astro_table_id": "public-congen-1969-2021",
+      "v0_model": "schureman_tcd",
+      "tables_sha256": "f0f0c81e1bc834886cc7f03052129f9dd0a31cc6c48f7b57caca43eed7ac351a",
+      "generator": "congen 1.7-r2 (XTide, David Flater), unchanged upstream catalog, after Schureman, Manual of Harmonic Analysis and Prediction of Tides, US C&GS Special Publication 98",
+      "first_year": 1969,
+      "last_year": 2021,
+      "constituents": {
+        "K1": {
+          "speed_deg_per_hour": 15.0410686,
+          "v0u_deg": [
+            11.15,
+            13.44,
+            15.49,
+            17.1,
+            19.05,
+            19.16,
+            18.22,
+            16.17,
+            14.11,
+            10.46,
+            6.78,
+            3.66,
+            2.49,
+            1.46,
+            1.47,
+            2.36,
+            4.91,
+            6.93,
+            9.21,
+            11.55,
+            14.76,
+            16.66,
+            18.05,
+            18.71,
+            19.41,
+            18.04,
+            15.58,
+            12.24,
+            9.48,
+            5.96,
+            3.18,
+            1.46,
+            1.83,
+            2.21,
+            3.38,
+            5.15,
+            8.28,
+            10.6,
+            12.92,
+            15.04,
+            17.76,
+            18.89,
+            19.2,
+            18.51,
+            17.7,
+            14.86,
+            11.3,
+            7.56,
+            5.26,
+            2.87,
+            1.58,
+            1.37,
+            3.07
+          ],
+          "f": [
+            1.1125,
+            1.1052,
+            1.0884,
+            1.0628,
+            1.0294,
+            0.991,
+            0.9514,
+            0.9161,
+            0.8912,
+            0.8817,
+            0.8897,
+            0.9133,
+            0.9479,
+            0.9873,
+            1.026,
+            1.06,
+            1.0864,
+            1.104,
+            1.1122,
+            1.1108,
+            1.0998,
+            1.0795,
+            1.0507,
+            1.015,
+            0.9755,
+            0.9369,
+            0.905,
+            0.8855,
+            0.8827,
+            0.8972,
+            0.9257,
+            0.9629,
+            1.0027,
+            1.0399,
+            1.0712,
+            1.0943,
+            1.1083,
+            1.1128,
+            1.1077,
+            1.093,
+            1.0693,
+            1.0375,
+            1.0,
+            0.9602,
+            0.9234,
+            0.8957,
+            0.8824,
+            0.8864,
+            0.9068,
+            0.9394,
+            0.9782,
+            1.0176,
+            1.0529
+          ]
+        },
+        "M2": {
+          "speed_deg_per_hour": 28.9841042,
+          "v0u_deg": [
+            63.98,
+            165.43,
+            266.78,
+            7.96,
+            84.54,
+            185.26,
+            285.75,
+            26.03,
+            101.78,
+            201.84,
+            301.89,
+            42.01,
+            117.89,
+            218.36,
+            319.06,
+            60.0,
+            136.78,
+            238.11,
+            339.56,
+            81.04,
+            158.08,
+            259.37,
+            0.47,
+            101.34,
+            177.58,
+            277.98,
+            18.2,
+            118.3,
+            193.96,
+            294.03,
+            34.2,
+            134.54,
+            210.71,
+            311.5,
+            52.53,
+            153.76,
+            230.77,
+            332.24,
+            73.7,
+            175.08,
+            251.92,
+            352.94,
+            93.71,
+            194.25,
+            270.19,
+            10.35,
+            110.42,
+            210.46,
+            286.18,
+            26.41,
+            126.83,
+            227.47,
+            303.97
+          ],
+          "f": [
+            0.9634,
+            0.9665,
+            0.9734,
+            0.9833,
+            0.9953,
+            1.0078,
+            1.0195,
+            1.0291,
+            1.0355,
+            1.0378,
+            1.0359,
+            1.0299,
+            1.0205,
+            1.0089,
+            0.9964,
+            0.9844,
+            0.9742,
+            0.967,
+            0.9635,
+            0.9641,
+            0.9687,
+            0.9769,
+            0.9878,
+            1.0001,
+            1.0125,
+            1.0236,
+            1.032,
+            1.0369,
+            1.0376,
+            1.034,
+            1.0266,
+            1.0162,
+            1.0041,
+            0.9916,
+            0.9802,
+            0.971,
+            0.9651,
+            0.9632,
+            0.9654,
+            0.9715,
+            0.9809,
+            0.9925,
+            1.005,
+            1.017,
+            1.0272,
+            1.0344,
+            1.0377,
+            1.0367,
+            1.0315,
+            1.0229,
+            1.0117,
+            0.9992,
+            0.987
+          ]
+        }
+      }
+    }
+  ],
+  "licences": [
+    {
+      "licence_id": "cc0-consumer-control",
+      "spdx": "CC0-1.0",
+      "provider": "OpenTideConstants conformance fixtures",
+      "attribution": "Existing synthetic EMPTY no_constants metadata control from conformance/fixtures/good/OTC_20991231.2.json; no agency measurements or analysis findings.",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "commercial_use": true
+    }
+  ],
+  "stations": [
+    {
+      "station_id": "OTC-SYNTHETIC-JAPAN",
+      "status": "active",
+      "name": "Sample Japan",
+      "country": "JPN",
+      "lat": 35.1,
+      "lon": 140.1,
+      "timezone": "Asia/Tokyo",
+      "type": "reference",
+      "recommended_set_id": "OTC-SYNTHETIC-JAPAN/model",
+      "constant_sets": [
+        {
+          "set_id": "OTC-SYNTHETIC-JAPAN/model",
+          "source": "synthetic-japan",
+          "source_type": "model",
+          "quantity": "water_level",
+          "source_record_id": "synthetic-japan",
+          "source_version": "1",
+          "convention_id": "public-checkapi-greenwich-v1",
+          "licence_id": "cc0-consumer-control",
+          "qc_status": "ok",
+          "constituents": [
+            {
+              "name": "M2",
+              "amplitude_m": 0.37,
+              "phase_deg": 43.0,
+              "speed_deg_per_hour": 28.9841042
+            },
+            {
+              "name": "K1",
+              "amplitude_m": 0.13,
+              "phase_deg": 101.0,
+              "speed_deg_per_hour": 15.0410686
+            }
+          ],
+          "datum": {
+            "zero": "chart_datum",
+            "zero_name": "Synthetic datum",
+            "chart_datum": "tide_table_datum",
+            "msl_offset_m": 0.9,
+            "named": {
+              "tide_table_datum": 0.0,
+              "msl": 0.9
+            },
+            "basis": {
+              "tide_table_datum": {
+                "kind": "published",
+                "method": "source",
+                "source_name": "Synthetic tide table datum"
+              },
+              "msl": {
+                "kind": "published",
+                "method": "source",
+                "source_name": "Synthetic MSL"
+              }
+            }
+          },
+          "provenance": {
+            "adapter_version": "1.0.0",
+            "input_sha256": [
+              "01d702ab6ed089fc106bcc64b958f304006239812506bf0f67d4fcc0499134f3"
+            ],
+            "selection_reason": "Fictional Japanese-style station and harmonics for SDK tests; no agency measurements.",
+            "build": {
+              "build_commit": "7a09f2ed72b0ee1e4c0a41484af3a080285d1b40"
+            }
+          }
+        }
+      ],
+      "source_records": [
+        {
+          "source": "synthetic-japan",
+          "source_version": "1",
+          "source_record_id": "synthetic-japan",
+          "role": "reference",
+          "disposition": "retained",
+          "detail": "Fictional Japanese-style station and harmonics for SDK tests; no agency measurements.",
+          "licence_id": "cc0-consumer-control",
+          "published_set_ids": [
+            "OTC-SYNTHETIC-JAPAN/model"
+          ],
+          "provenance": {
+            "input_sha256": [
+              "01d702ab6ed089fc106bcc64b958f304006239812506bf0f67d4fcc0499134f3"
+            ],
+            "inventory_sha256": "23d29281530f23499463e449cd2fb282ecc0d457ec311f709184b2fc5fb57515"
+          }
+        }
+      ]
+    },
+    {
+      "station_id": "OTC-SYNTHETIC-TIDE",
+      "status": "active",
+      "name": "Sample Tide",
+      "country": "USA",
+      "lat": 30.0,
+      "lon": -50.0,
+      "timezone": "America/Los_Angeles",
+      "type": "reference",
+      "recommended_set_id": "OTC-SYNTHETIC-TIDE/model",
+      "constant_sets": [
+        {
+          "set_id": "OTC-SYNTHETIC-TIDE/model",
+          "source": "synthetic-tide",
+          "source_type": "model",
+          "quantity": "water_level",
+          "source_record_id": "synthetic-tide",
+          "source_version": "1",
+          "convention_id": "public-checkapi-greenwich-v1",
+          "licence_id": "cc0-consumer-control",
+          "qc_status": "ok",
+          "constituents": [
+            {
+              "name": "M2",
+              "amplitude_m": 0.72,
+              "phase_deg": 31.0,
+              "speed_deg_per_hour": 28.9841042
+            },
+            {
+              "name": "K1",
+              "amplitude_m": 0.17,
+              "phase_deg": 87.0,
+              "speed_deg_per_hour": 15.0410686
+            }
+          ],
+          "datum": {
+            "zero": "chart_datum",
+            "zero_name": "Synthetic datum",
+            "chart_datum": "mllw",
+            "msl_offset_m": 1.1,
+            "named": {
+              "mllw": 0.0,
+              "msl": 1.1,
+              "mhw": 1.8
+            },
+            "basis": {
+              "mllw": {
+                "kind": "published",
+                "method": "source",
+                "source_name": "Synthetic MLLW"
+              },
+              "msl": {
+                "kind": "published",
+                "method": "source",
+                "source_name": "Synthetic MSL"
+              },
+              "mhw": {
+                "kind": "published",
+                "method": "source",
+                "source_name": "Synthetic MHW"
+              }
+            }
+          },
+          "provenance": {
+            "adapter_version": "1.0.0",
+            "input_sha256": [
+              "6ea9550a0fd56d9518220d3e656a536cbb9af9f492485f0d0aaca010a88b2bc6"
+            ],
+            "selection_reason": "Fictional SDK consumer fixture; no agency observations or predictions.",
+            "build": {
+              "build_commit": "7a09f2ed72b0ee1e4c0a41484af3a080285d1b40"
+            }
+          }
+        },
+        {
+          "constituents": [],
+          "convention_id": "public-checkapi-greenwich-v1",
+          "licence_id": "cc0-consumer-control",
+          "no_constants_reason": "fit_unusable",
+          "provenance": {
+            "adapter_version": "1.0.0",
+            "input_sha256": [
+              "d3b95f6739b42d31b645ea20b756273ddd757bc3f426b43422e897c762d1f726"
+            ],
+            "selection_reason": "Synthetic EMPTY metadata control; no agency record or finding.",
+            "build": {
+              "build_commit": "7a09f2ed72b0ee1e4c0a41484af3a080285d1b40"
+            }
+          },
+          "qc_flags": [
+            {
+              "flag": "broken_record",
+              "reason": "Synthetic consumer test control only: no segment gives a usable fit",
+              "values": {
+                "step_m": 0.4
+              }
+            }
+          ],
+          "qc_status": "no_constants",
+          "quantity": "water_level",
+          "record_issues": [
+            {
+              "issue": "datum_step",
+              "reason": "Synthetic consumer test control only: a 0.4 m datum step",
+              "start": "2095-06-01T00:00:00Z",
+              "values": {
+                "step_m": 0.4
+              }
+            }
+          ],
+          "record_span": {
+            "end": "2098-12-31T23:00:00Z",
+            "good_hours": 9000.0,
+            "start": "2090-01-01T00:00:00Z"
+          },
+          "set_id": "OTC-SYNTHETIC-TIDE/consumer-test-control",
+          "source": "consumer-test-control",
+          "source_record_id": "cc0-empty-control",
+          "source_type": "gauge",
+          "source_version": "20991231",
+          "time_base": {
+            "code": "verified",
+            "decided_build_commit": "0123456",
+            "decided_in": "20991231",
+            "declared": "utc_instant",
+            "evidence": [
+              {
+                "comparator_id": "noaa:9900001",
+                "comparator_kind": "official_constants",
+                "detail": "M2 phase lag against the official constants",
+                "distance_km": 0.0,
+                "lag_min": 0.5
+              }
+            ],
+            "published": "utc_instant",
+            "reason": "test: time base verified"
+          }
+        }
+      ],
+      "source_records": [
+        {
+          "source": "synthetic-tide",
+          "source_version": "1",
+          "source_record_id": "synthetic-tide",
+          "role": "reference",
+          "disposition": "retained",
+          "detail": "Fictional SDK consumer fixture; no agency observations or predictions.",
+          "licence_id": "cc0-consumer-control",
+          "published_set_ids": [
+            "OTC-SYNTHETIC-TIDE/model"
+          ],
+          "provenance": {
+            "input_sha256": [
+              "6ea9550a0fd56d9518220d3e656a536cbb9af9f492485f0d0aaca010a88b2bc6"
+            ],
+            "inventory_sha256": "23d29281530f23499463e449cd2fb282ecc0d457ec311f709184b2fc5fb57515"
+          }
+        }
+      ]
+    },
+    {
+      "station_id": "OTC-SYNTHETIC-CURRENT",
+      "status": "active",
+      "name": "Sample Current",
+      "country": "USA",
+      "lat": 31.0,
+      "lon": -51.0,
+      "timezone": "America/New_York",
+      "type": "reference",
+      "default_current_bin": 1,
+      "recommended_set_id": "OTC-SYNTHETIC-CURRENT/model",
+      "constant_sets": [
+        {
+          "set_id": "OTC-SYNTHETIC-CURRENT/model",
+          "source": "synthetic-current",
+          "source_type": "model",
+          "quantity": "current",
+          "source_record_id": "synthetic-current",
+          "source_version": "1",
+          "convention_id": "public-checkapi-greenwich-v1",
+          "licence_id": "cc0-consumer-control",
+          "qc_status": "ok",
+          "constituents": [],
+          "current_bins": [
+            {
+              "bin": 1,
+              "depth_m": 3.0,
+              "depth_type": "below_surface",
+              "azimuth_deg": 45.0,
+              "mean_major_ms": 0.02,
+              "mean_minor_ms": 0.01,
+              "constituents": [
+                {
+                  "name": "M2",
+                  "major_amplitude_ms": 0.44,
+                  "major_phase_deg": 29.0,
+                  "minor_amplitude_ms": 0.08,
+                  "minor_phase_deg": 73.0,
+                  "source_name": "M2",
+                  "speed_deg_per_hour": 28.9841042
+                },
+                {
+                  "name": "K1",
+                  "major_amplitude_ms": 0.11,
+                  "major_phase_deg": 113.0,
+                  "minor_amplitude_ms": 0.03,
+                  "minor_phase_deg": 149.0,
+                  "source_name": "K1",
+                  "speed_deg_per_hour": 15.0410686
+                }
+              ]
+            }
+          ],
+          "provenance": {
+            "adapter_version": "1.0.0",
+            "input_sha256": [
+              "6ea9550a0fd56d9518220d3e656a536cbb9af9f492485f0d0aaca010a88b2bc6"
+            ],
+            "selection_reason": "Fictional SDK consumer fixture; no agency observations or predictions.",
+            "build": {
+              "build_commit": "7a09f2ed72b0ee1e4c0a41484af3a080285d1b40"
+            }
+          }
+        }
+      ],
+      "source_records": [
+        {
+          "source": "synthetic-current",
+          "source_version": "1",
+          "source_record_id": "synthetic-current",
+          "role": "reference",
+          "disposition": "retained",
+          "detail": "Fictional SDK consumer fixture; no agency observations or predictions.",
+          "licence_id": "cc0-consumer-control",
+          "published_set_ids": [
+            "OTC-SYNTHETIC-CURRENT/model"
+          ],
+          "provenance": {
+            "input_sha256": [
+              "6ea9550a0fd56d9518220d3e656a536cbb9af9f492485f0d0aaca010a88b2bc6"
+            ],
+            "inventory_sha256": "23d29281530f23499463e449cd2fb282ecc0d457ec311f709184b2fc5fb57515"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -306,8 +306,8 @@ import OpenTideConstants
         check(ordinary.map(\.stationId) == (try client.stations(country: nil, type: nil, kind: nil, source: nil, sourceType: nil, includeFlagged: false, includeFallback: false)).map(\.stationId), "Client.stations.filterDefaults")
         try require(!ordinary.isEmpty && !complete.isEmpty, "native fixture has no eligible stations")
         for station in ordinary { check(try client.station(stationId: station.stationId)?.raw == station.raw && release.requireStation(stationId: station.stationId).raw == station.raw, "Station.lookup.\(station.stationId)") }
-        guard let otaru = try client.search(name: "Otaru", includeFallback: true).first else { throw Failure(description: "actual Otaru absent") }
-        check(otaru.sourceRecords.contains { $0.licence != nil } && otaru.sourceRecords.allSatisfy { $0.raw["source_record_id"].string == $0.sourceRecordId }, "SourceRecord.actualValues/licence")
+        guard let japan = try client.search(name: "Sample Japan", includeFallback: true).first else { throw Failure(description: "synthetic Japan station absent") }
+        check(japan.sourceRecords.contains { $0.licence != nil } && japan.sourceRecords.allSatisfy { $0.raw["source_record_id"].string == $0.sourceRecordId }, "SourceRecord.actualValues/licence")
         let found = try client.search(name: "Sample")
         check(found.map(\.stationId) == (try client.search(name: "Sample", limit: nil, match: nil, includeFlagged: false, includeFallback: false)).map(\.stationId), "Client.search.defaults")
         let iterate = try client.iterStations()
@@ -320,6 +320,9 @@ import OpenTideConstants
         try require(discriminating.constantSets(includeNoConstants: true).count > selected.count, "constant_sets probe does not discriminate")
         guard let tide = ordinary.first(where: { $0.isTide && $0.recommendedSet?.source == "synthetic-tide" }) else { throw Failure(description: "native fixture must contain the synthetic tide model for Date/prediction default proof") }
         let start = Date(timeIntervalSince1970: 1577836800.75), stop = Date(timeIntervalSince1970: 1577838600.75)
+        // Independent two-term harmonic sum for the synthetic Japan station at the start of 2020.
+        let japanHeight = try client.heightsAt(station: japan, times: [start])
+        check(japanHeight.items.count == 1 && abs(japanHeight.items[0].heightM - (-0.390709260047)) < 1e-9, "HeightSeries.syntheticJapanNumericValue")
         let heights = try client.heights(station: tide, start: start, stop: stop)
         inspect(owner: "HeightSeries", value: try native(heights), path: "HeightSeries")
         let step = try client.heights(station: tide, start: start, stop: stop, stepS: 600, datum: nil, setId: nil, offsetId: nil)

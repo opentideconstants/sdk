@@ -1,0 +1,7 @@
+{
+    "description": "Fictional Japanese-style station and harmonics for SDK consumer tests.",
+    "constituents": [
+        {"name": "M2", "amplitude_m": 0.37, "phase_deg": 43.0},
+        {"name": "K1", "amplitude_m": 0.13, "phase_deg": 101.0}
+    ]
+}
