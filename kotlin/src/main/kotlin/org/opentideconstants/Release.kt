@@ -228,6 +228,13 @@ class Release internal constructor(
         val licencesById = storedLicences.associateBy { it.licenceId }
         val ids = mutableSetOf<String>()
         fun alternative(offset: JsonValue) {
+            if (commercialOnly && commercialBasis == "strict") {
+                val (_, selected) = try { referenceForOffset(offset, Quantity.WATER_LEVEL) }
+                catch (_: ReferenceUnavailableException) { return }
+                ids.add(selected.licence.licenceId)
+                offset["licence_id"].optionalText()?.let(ids::add)
+                return
+            }
             val reference = entriesById[offset["reference_station_id"].optionalText()] ?: return
             val selected = reference.sets.firstOrNull {
                 it["source"].optionalText() == "noaa" && it["quantity"].optionalText() == "water_level" &&
@@ -247,6 +254,19 @@ class Release internal constructor(
             for (station in stations) {
                 var entry = entriesById.getValue(station.stationId)
                 if (commercialOnly) {
+                    if (commercialBasis == "strict" && (station.isTide || station.isCurrent || station.isSubordinate)) {
+                        val route = try {
+                            if (station.isCurrent || station.raw["current_offsets"].optionalArray().isNotEmpty()) currentPrediction(station, null, null, null)
+                            else tidePrediction(station, null, null, null, true)
+                        }
+                        catch (_: NoConstantsException) { null }
+                        catch (_: ReferenceUnavailableException) { null }
+                        if (route != null) {
+                            ids.add(route.constants.licence.licenceId)
+                            route.offsets?.get("licence_id")?.optionalText()?.let(ids::add)
+                        }
+                        continue
+                    }
                     val selectedId = discoveryEligibility.recommended(entry)
                     val selected = entry.sets.firstOrNull { it["set_id"].optionalText() == selectedId }
                     val licenceId = selected?.get("licence_id")?.optionalText()
@@ -311,11 +331,9 @@ class Release internal constructor(
         val referenceBin = (offsets["reference_bin"] as? JsonValue.Integer)?.value
         val constants = reference.constantSets(includeNoConstants = true).firstOrNull { set ->
             set.quantity == quantity && set.qcStatus in listOf(QcStatus.OK, QcStatus.FLAGGED) &&
-                if (quantity == Quantity.WATER_LEVEL) set.source == "noaa" else set.raw["current_bins"].optionalArray().any { (it["bin"] as? JsonValue.Integer)?.value == referenceBin }
+                (if (quantity == Quantity.WATER_LEVEL) set.source == "noaa" else set.raw["current_bins"].optionalArray().any { (it["bin"] as? JsonValue.Integer)?.value == referenceBin }) &&
+                (!commercialOnly || commercialBasis != "strict" || (set.licence.commercialUse && !licenceReadingDisallowed(set)))
         } ?: throw ReferenceUnavailableException("reference $id has no usable set", mapOf("reference_station_id" to id))
-        if (licenceReadingDisallowed(constants)) {
-            throw ReferenceUnavailableException("commercial_only refuses reference set ${constants.setId}", mapOf("reference_station_id" to id))
-        }
         if (commercialOnly) {
             for (licenceId in listOfNotNull(offsets["licence_id"].optionalText(), constants.licence.licenceId)) {
                 if (licence(licenceId)?.commercialUse != true) throw ReferenceUnavailableException("commercial_only refuses reference licence $licenceId", mapOf("reference_station_id" to id))
@@ -327,9 +345,13 @@ class Release internal constructor(
     private fun tidePrediction(station: Station, setId: String?, offsetId: String?, profile: String?, eventDefaults: Boolean): PredictionRoute {
         own(station)
         val actual = requireStation(station.stationId)
-        val selection = DatumFoundation.profileSelection(profile, actual, setId, offsetId)
+        var selection = DatumFoundation.profileSelection(profile, actual, setId, offsetId)
         var routeSelection = selection
-        val selected = chosenPredictionSet(actual, selection.setId)
+        val selected = chosenPredictionSet(actual, selection.setId, profile == null && setId == null && offsetId == null)
+        if (selection.setId != null && selected != null && selection.setId != selected.setId) {
+            selection = selection.copy(setId = selected.setId, requested = null, effective = null, selectionStatus = null, selectionEvidence = null)
+            routeSelection = selection
+        }
         var offsets: JsonValue? = null
         var explicit = selection.offsetId != null
         if (selection.offsetId != null) {
@@ -435,10 +457,13 @@ class Release internal constructor(
     private fun currentPrediction(station: Station, setId: String?, binNumber: Long?, profile: String?): PredictionRoute {
         own(station)
         val actual = requireStation(station.stationId)
-        val selection = DatumFoundation.profileSelection(profile, actual, setId, null)
+        var selection = DatumFoundation.profileSelection(profile, actual, setId, null)
         if (binNumber != null && binNumber !in 1L..9007199254740991L) throw InvalidArgumentException("bin_number must be an integer from 1 to 2^53 - 1")
         if (selection.offsetId != null) throw UnsupportedException("named current offset profiles are not implemented")
-        val selected = chosenPredictionSet(actual, selection.setId)
+        val selected = chosenPredictionSet(actual, selection.setId, profile == null && setId == null)
+        if (selection.setId != null && selected != null && selection.setId != selected.setId) {
+            selection = selection.copy(setId = selected.setId, requested = null, effective = null, selectionStatus = null, selectionEvidence = null)
+        }
         val usable = selected != null && selected.qcStatus in listOf(QcStatus.OK, QcStatus.FLAGGED)
         val offsets = actual.raw["current_offsets"].optionalArray()
         if (selection.setId == null && !usable && actual.isSubordinate && actual.raw["subordinate_offsets"] !== JsonValue.Null) {
@@ -488,10 +513,11 @@ class Release internal constructor(
     private fun licenceReadingDisallowed(constants: ConstantSet): Boolean =
         commercialOnly && commercialBasis == "strict" && constants.raw["fallback"]["reason"].optionalText() == "licence_reading"
 
-    private fun chosenPredictionSet(station: Station, setId: String?): ConstantSet? {
-        if (setId == null) {
-            val recommended = station.recommendedSet ?: return null
-            if (!licenceReadingDisallowed(recommended)) return recommended
+    private fun chosenPredictionSet(station: Station, setId: String?, implicit: Boolean = false): ConstantSet? {
+        val recommended = (if (setId == null) station.recommendedSet else station.constantSet(setId))
+            ?: if (setId != null) throw InvalidArgumentException("set_id $setId is not a set of ${station.stationId}") else return null
+        if (setId == null || implicit) {
+            if (!commercialOnly || (recommended.licence.commercialUse && !licenceReadingDisallowed(recommended))) return recommended
             for (status in listOf(QcStatus.OK, QcStatus.FLAGGED)) {
                 station.constantSets(includeNoConstants = true).firstOrNull {
                     it.quantity == recommended.quantity && it.qcStatus == status && it.licence.commercialUse && !licenceReadingDisallowed(it)
@@ -499,7 +525,7 @@ class Release internal constructor(
             }
             return null
         }
-        val selected = station.constantSet(setId) ?: throw InvalidArgumentException("set_id $setId is not a set of ${station.stationId}")
+        val selected = recommended
         if (commercialOnly && (!selected.licence.commercialUse || licenceReadingDisallowed(selected))) {
             throw InvalidArgumentException("commercial_only refuses set_id $setId")
         }
