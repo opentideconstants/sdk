@@ -332,11 +332,17 @@ class Release internal constructor(
         val id = offsets["reference_station_id"].optionalText() ?: ""
         val reference = station(id) ?: throw ReferenceUnavailableException("reference $id has no usable set", mapOf("reference_station_id" to id))
         val referenceBin = (offsets["reference_bin"] as? JsonValue.Integer)?.value
-        val constants = reference.constantSets(includeNoConstants = true).firstOrNull { set ->
+        val candidates = reference.constantSets(includeNoConstants = true).filter { set ->
             set.quantity == quantity && set.qcStatus in listOf(QcStatus.OK, QcStatus.FLAGGED) &&
-                (if (quantity == Quantity.WATER_LEVEL) set.source == "noaa" else set.raw["current_bins"].optionalArray().any { (it["bin"] as? JsonValue.Integer)?.value == referenceBin }) &&
-                (!commercialOnly || commercialBasis != "strict" || (set.licence.commercialUse && !licenceReadingDisallowed(set)))
-        } ?: throw ReferenceUnavailableException("reference $id has no usable set", mapOf("reference_station_id" to id))
+                (if (quantity == Quantity.WATER_LEVEL) set.source == "noaa" else set.raw["current_bins"].optionalArray().any { (it["bin"] as? JsonValue.Integer)?.value == referenceBin })
+        }
+        val constants = candidates.firstOrNull { set ->
+            !commercialOnly || commercialBasis != "strict" || (set.licence.commercialUse && !licenceReadingDisallowed(set))
+        } ?: run {
+            val blocked = candidates.firstOrNull { commercialOnly && !it.licence.commercialUse }
+            if (blocked != null) throw ReferenceUnavailableException("commercial_only refuses reference licence ${blocked.licence.licenceId}", mapOf("reference_station_id" to id))
+            throw ReferenceUnavailableException("reference $id has no usable set", mapOf("reference_station_id" to id))
+        }
         if (commercialOnly) {
             for (licenceId in listOfNotNull(offsets["licence_id"].optionalText(), constants.licence.licenceId)) {
                 if (licence(licenceId)?.commercialUse != true) throw ReferenceUnavailableException("commercial_only refuses reference licence $licenceId", mapOf("reference_station_id" to id))
