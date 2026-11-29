@@ -255,15 +255,18 @@ class Release internal constructor(
                 var entry = entriesById.getValue(station.stationId)
                 if (commercialOnly) {
                     if (commercialBasis == "strict" && (station.isTide || station.isCurrent || station.isSubordinate)) {
-                        val route = try {
-                            if (station.isCurrent || station.raw["current_offsets"].optionalArray().isNotEmpty()) currentPrediction(station, null, null, null)
-                            else tidePrediction(station, null, null, null, true)
-                        }
-                        catch (_: NoConstantsException) { null }
-                        catch (_: ReferenceUnavailableException) { null }
-                        if (route != null) {
-                            ids.add(route.constants.licence.licenceId)
-                            route.offsets?.get("licence_id")?.optionalText()?.let(ids::add)
+                        val current = station.isCurrent || station.raw["current_offsets"].optionalArray().isNotEmpty()
+                        for (eventDefaults in if (current) listOf(true) else listOf(true, false)) {
+                            val route = try {
+                                if (current) currentPrediction(station, null, null, null)
+                                else tidePrediction(station, null, null, null, eventDefaults)
+                            }
+                            catch (_: NoConstantsException) { null }
+                            catch (_: ReferenceUnavailableException) { null }
+                            if (route != null) {
+                                ids.add(route.constants.licence.licenceId)
+                                route.offsets?.get("licence_id")?.optionalText()?.let(ids::add)
+                            }
                         }
                         continue
                     }
@@ -516,7 +519,7 @@ class Release internal constructor(
     private fun chosenPredictionSet(station: Station, setId: String?, implicit: Boolean = false): ConstantSet? {
         val recommended = (if (setId == null) station.recommendedSet else station.constantSet(setId))
             ?: if (setId != null) throw InvalidArgumentException("set_id $setId is not a set of ${station.stationId}") else return null
-        if (setId == null || implicit) {
+        if (setId == null || (implicit && commercialOnly && commercialBasis == "strict")) {
             if (!commercialOnly || (recommended.licence.commercialUse && !licenceReadingDisallowed(recommended))) return recommended
             for (status in listOf(QcStatus.OK, QcStatus.FLAGGED)) {
                 station.constantSets(includeNoConstants = true).firstOrNull {
