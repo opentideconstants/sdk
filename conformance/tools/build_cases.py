@@ -4438,8 +4438,10 @@ def group_predict_commercial_only():
                 if kind == "profile" and select_alternate:
                     without_profile = copy.deepcopy(row)
                     without_profile.update(requested_profile=None, resolved_profile=None, selection_status=None, selection_evidence=None)
+                    unresolved_profile = copy.deepcopy(row)
+                    unresolved_profile.update(resolved_profile=None, selection_status="unmeasured", selection_evidence=None)
                     common = {k: v for k, v in row.items() if k not in ("requested_profile", "resolved_profile", "selection_status", "selection_evidence", "source")}
-                    steps.append(step(op, {"prediction": {"$any_of": [row, without_profile, common]}}, station_id=station, **args))
+                    steps.append(step(op, {"prediction": {"$any_of": [row, without_profile, unresolved_profile, common]}}, station_id=station, **args))
                 else:
                     steps.append(prediction(op, station, row, args))
             if kind == "profile":
