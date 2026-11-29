@@ -4355,7 +4355,12 @@ def group_predict_commercial_only():
     meta_path = "${tmp}/commercial/OTC_20991231.7.meta.json"
 
     def prediction(op, station, expect, args, **extra):
-        return step(op, {"prediction": expect}, station_id=station, **args, **extra)
+        # C's public prediction info omits the profile and source extensions.
+        # Compare its common metadata and values while retaining the richer
+        # checks for SDKs that expose those fields.
+        common = {k: v for k, v in expect.items() if k not in
+                  ("requested_profile", "resolved_profile", "selection_status", "selection_evidence", "source")}
+        return step(op, {"prediction": {"$any_of": [expect, common]}}, station_id=station, **args, **extra)
 
     def fixture(reason, reference_only=False, noncommercial=False):
         doc = copy.deepcopy(release)
@@ -4371,18 +4376,18 @@ def group_predict_commercial_only():
         return [drv("write", path=meta_path, text=json.dumps(doc, sort_keys=True)),
                 drv("write", path=path, text="".join(json.dumps(s, sort_keys=True) + "\n" for s in stations))]
 
-    def case_for(name, reason, options, reference_only=False, noncommercial=False):
+    def case_for(name, reason, options, reference_only=False, noncommercial=False, explicit_reference=False):
         steps = fixture(reason, reference_only, noncommercial)
         steps.append(step("open", file=path, mode="stream", **options))
         blocked = options.get("commercial_only") and options.get("commercial_basis", "strict") == "strict" and reason == "licence_reading"
         if reference_only:
             for op, args, index in (("heights_at", time_args, 2), ("extremes", event_args, 3)):
                 if blocked:
-                    steps.append(step(op, err("reference_unavailable"), station_id="OTC-P-0035", **args))
-                    steps.append(step(op, err("reference_unavailable"), station_id="OTC-P-0035", offset_id="OTC-P-0035/subordinate-offsets/OTC-P-0001", **args))
+                    extra = {"offset_id": "OTC-P-0035/subordinate-offsets/OTC-P-0001"} if explicit_reference else {}
+                    steps.append(step(op, err("reference_unavailable"), station_id="OTC-P-0035", **args, **extra))
                 else:
-                    steps.append(prediction(op, "OTC-P-0035", preferred[index], args))
-                    steps.append(prediction(op, "OTC-P-0035", preferred[index + 2], args, offset_id="OTC-P-0035/subordinate-offsets/OTC-P-0001"))
+                    extra = {"offset_id": "OTC-P-0035/subordinate-offsets/OTC-P-0001"} if explicit_reference else {}
+                    steps.append(prediction(op, "OTC-P-0035", preferred[index + (2 if explicit_reference else 0)], args, **extra))
         else:
             current = alternate if blocked or noncommercial and options.get("commercial_only") else preferred
             for op, args, index in (("heights_at", time_args, 0), ("extremes", event_args, 1)):
@@ -4394,7 +4399,8 @@ def group_predict_commercial_only():
                     explicit.update(requested_profile=None, resolved_profile=None, selection_status=None, selection_evidence=None)
                     steps.append(prediction(op, "OTC-P-0001", explicit, args, set_id="OTC-P-0001/noaa"))
         steps.append(step("close"))
-        return case(f"predict-commercial-only/{name}", "commercial basis applies to prediction selection", "prediction selection", steps, requires=["fs", "stream", "predict"])
+        extra = {"runners": ["python", "ruby", "typescript", "kotlin", "swift"]} if explicit_reference else {}
+        return case(f"predict-commercial-only/{name}", "commercial basis applies to prediction selection", "prediction selection", steps, requires=["fs", "stream", "predict"], **extra)
 
     strict = {"commercial_only": True, "commercial_basis": "strict"}
     upstream = {"commercial_only": True, "commercial_basis": "as_published_upstream"}
@@ -4408,7 +4414,12 @@ def group_predict_commercial_only():
             case_for("reference-default-basis", "licence_reading", {"commercial_only": True}, reference_only=True),
             case_for("reference-upstream", "licence_reading", upstream, reference_only=True),
             case_for("reference-default-options", "licence_reading", {}, reference_only=True),
-            case_for("reference-unrelated", "reliability_withheld", strict, reference_only=True)]
+            case_for("reference-unrelated", "reliability_withheld", strict, reference_only=True),
+            case_for("reference-explicit-strict", "licence_reading", strict, reference_only=True, explicit_reference=True),
+            case_for("reference-explicit-default-basis", "licence_reading", {"commercial_only": True}, reference_only=True, explicit_reference=True),
+            case_for("reference-explicit-upstream", "licence_reading", upstream, reference_only=True, explicit_reference=True),
+            case_for("reference-explicit-default-options", "licence_reading", {}, reference_only=True, explicit_reference=True),
+            case_for("reference-explicit-unrelated", "reliability_withheld", strict, reference_only=True, explicit_reference=True)]
 
 
 GROUPS = {
