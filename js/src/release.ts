@@ -1,3 +1,4 @@
+import {historicalProjection, historicalSha256} from './historical-hash.js';
 import type * as prediction from './predict/engine.js';
 import {retainedDatum,subordinateOffsetId} from './predict/datum.js';
 import type * as C from './canonical-types.js';
@@ -1953,7 +1954,10 @@ const SOURCE_ROLES = ["gauge_station","published_harmonic_record","model","refer
 
 const SOURCE_DISPOSITIONS = ["metadata_only","not_fitted","licence_restricted","unavailable","retained"] as const;
 
-const HISTORICAL_PROFILES: Readonly<Record<string, JsonObject>> = {};
+const HISTORICAL_PROFILES: Readonly<Record<string, string>> = {
+    'noaa-2020-atlantic-table2-2513': 'b1e50c3627bc23655796779d408e5e6a64118ad067c8a1b7aaf3bac4aadcd160',
+    'noaa-2020-pacific-table2-517': 'd852f7cc264fd813be51c05fabf7d1981b2db4965a3648da94c0a2dedc5ec185',
+};
 /** @internal */
 export function fallbackOf(d: JsonObject | null): Fallback | null {
     if (!d) return null;
@@ -2018,32 +2022,23 @@ function checkHistoricalOffsets(d: JsonObject): void {
     const text = (v: Json | undefined) => typeof v === 'string' && v.trim().length > 0;
     const digest = (v: Json | undefined) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
     const hashes = (v: Json | undefined) => Array.isArray(v) && v.length > 0 && v.every(digest) && new Set(v).size === v.length;
-    for (const [key,value] of Object.entries(expected ?? {})) {
-        if (key === 'vintage' || key === 'provenance' || key === 'qc_flags' || key === 'fallback') continue;
-        if (canonicalJson(d[key]) !== canonicalJson(value)) fail(key);
-    }
+    try { if (historicalSha256(historicalProjection(d)) !== expected) fail('profile'); } catch { fail('profile'); }
     if (!text(d['licence_id'])) fail('licence_id');
     const flags = objects(d,'qc_flags');
     if (flags.length !== 1 || flags[0]?.['flag'] !== 'fallback:historical_offsets' || (Object.hasOwn(flags[0] ?? {},'reason') && !text(flags[0]?.['reason']))) fail('qc_flags');
     const f = obj(d,'fallback');
     if (!f || f['reason'] !== 'historical_offsets' || (Object.hasOwn(f,'basis') && !text(f['basis'])) || (Object.hasOwn(f,'otc_finding') && !text(f['otc_finding'])) || Object.hasOwn(f,'preferred_set_id')) fail('fallback');
-    const v = obj(d,'vintage'), ev = obj(expected,'vintage');
-    if (!v || !ev) fail('vintage');
-    for (const key of ['publication_year','source_lifecycle','removal_events','current_validity','current_accuracy']) {
-        if (canonicalJson(v?.[key]) !== canonicalJson(ev?.[key])) fail(`vintage.${key}`);
-    }
+    const v = obj(d,'vintage');
+    if (!v) fail('vintage');
     const equivalence = v?.['reference_2020_equivalence'];
     if (!['not_checked','matched_at_publisher_precision','disagrees'].includes(String(equivalence))) fail('reference_2020_equivalence');
     if (equivalence === 'not_checked' ? Object.hasOwn(v ?? {},'reference_2020_equivalence_sha256') : !digest(v?.['reference_2020_equivalence_sha256'])) fail('reference_2020_equivalence_sha256');
-    const p = obj(d,'provenance'), ep = obj(expected,'provenance');
-    if (!p || !ep) fail('provenance');
-    for (const key of ['source_manifest_sha256','book','annual_table_row','printed_page','pdf_page','raw_row_text']) {
-        if (p?.[key] !== ep?.[key]) fail(`provenance.${key}`);
-    }
+    const p = obj(d,'provenance');
+    if (!p) fail('provenance');
     if (!hashes(p?.['input_sha256']) || (Object.hasOwn(p ?? {},'acceptance_report_sha256') && !digest(p?.['acceptance_report_sha256']))) fail('provenance evidence');
-    for (const [key,fields] of [['id_crosswalk',['legacy_id','status','modern_alias_verified']],['reference_binding',['noaa_id','station_id','mapping_status']]] as const) {
-        const actual = obj(p,key), baseline = obj(ep,key);
-        if (!actual || !baseline || !hashes(actual['evidence_sha256']) || fields.some(k => actual[k] !== baseline[k])) fail(`provenance.${key}`);
+    for (const key of ['id_crosswalk','reference_binding']) {
+        const actual = obj(p,key);
+        if (!actual || !hashes(actual['evidence_sha256'])) fail(`provenance.${key}`);
     }
     try { if (!text(p?.['raw_values_json']) || !isObject(JSON.parse(String(p?.['raw_values_json'])))) fail('raw_values_json'); }
     catch { fail('raw_values_json'); }

@@ -17,18 +17,6 @@ internal object HistoricalOffsets {
     private fun JsonValue.hashes(): Boolean = this is JsonValue.Array && values.isNotEmpty() &&
         values.all { it.digest() } && values.map { it.text() }.distinct().size == values.size
 
-    private fun same(left: JsonValue, right: JsonValue): Boolean = when {
-        left === right -> true
-        left is JsonValue.Object && right is JsonValue.Object -> left.values.keys == right.values.keys &&
-            left.values.all { (key, value) -> same(value, right[key]) }
-        left is JsonValue.Array && right is JsonValue.Array -> left.values.size == right.values.size &&
-            left.values.zip(right.values).all { (a, b) -> same(a, b) }
-        left is JsonValue.Text && right is JsonValue.Text -> left.value == right.value
-        left is JsonValue.Bool && right is JsonValue.Bool -> left.value == right.value
-        left.number() != null && right.number() != null -> left.number() == right.number()
-        else -> false
-    }
-
     /** Validate the own historical record before applying policy or inspecting its reference. */
     fun validate(offsets: JsonValue) {
         if (offsets === JsonValue.Null) return
@@ -56,24 +44,13 @@ internal object HistoricalOffsets {
             }
             return
         }
-        val atlantic = d["offset_id"].text() == "noaa-2020-atlantic-table2-2513"; demand(false, "historical facts redacted")
-        demand(atlantic || d["offset_id"].text() == "noaa-2020-pacific-table2-517", "offset_id")
-        val book = if (atlantic) "atlantic" else "pacific"
-        val row = if (atlantic) 1 else 2
-        val reference = if (atlantic) "OTC-00000001" else "OTC-00000002"
-        val expected = linkedMapOf(
-            "source" to "noaa", "source_type" to "official", "source_version" to "redacted-source",
-            "source_record_id" to "redacted-source/$book/Table2/$row", "qc_status" to "flagged",
-            "reference_station_id" to reference, "height_adjusted_type" to if (atlantic) "R" else "A"
-        )
-        for ((key, value) in expected) demand(d[key].text() == value, key)
-        val numbers = linkedMapOf(
-            "time_offset_high_min" to if (atlantic) 0.0 else 0.0,
-            "time_offset_low_min" to if (atlantic) 0.0 else 0.0,
-            "height_offset_high" to if (atlantic) 0.0 else 0.0,
-            "height_offset_low" to if (atlantic) 0.0 else 0.0
-        )
-        for ((key, value) in numbers) demand(d[key].number() == value, key)
+val expected = when (d["offset_id"].text()) {
+    "noaa-2020-atlantic-table2-2513" -> "b1e50c3627bc23655796779d408e5e6a64118ad067c8a1b7aaf3bac4aadcd160"
+    "noaa-2020-pacific-table2-517" -> "d852f7cc264fd813be51c05fabf7d1981b2db4965a3648da94c0a2dedc5ec185"
+    else -> invalid("offset_id")
+}
+val actual = try { HistoricalHash.sha256(HistoricalHash.projection(d)) } catch (_: IllegalArgumentException) { invalid("profile") }
+demand(actual == expected, "profile")
         demand(d["licence_id"].nonemptyText(), "licence_id")
         demand(flags.size == 1 && flags[0]["flag"].text() == "fallback:historical_offsets" &&
             (!flags[0].has("reason") || flags[0]["reason"].nonemptyText()), "qc_flags")
@@ -81,44 +58,18 @@ internal object HistoricalOffsets {
         demand(fallback["reason"].text() == "historical_offsets" &&
             listOf("basis", "otc_finding").all { !fallback.has(it) || fallback[it].nonemptyText() } &&
             !fallback.has("preferred_set_id"), "fallback")
-        val datum = JsonParser.parse("""{"zero":"chart_datum","chart_datum":"mllw","named":{"mllw":0},"basis":{"mllw":{"kind":"published","method":"source","source_name":"MLLW"}}}""")
-        demand(same(d["datum"], datum), "datum")
         val vintage = d["vintage"]
-        demand(vintage["publication_year"].number() == 2000.0 && vintage["source_lifecycle"].text() == "retired" &&
-            vintage["current_validity"].text() == "unestablished" && vintage["current_accuracy"].text() == "unverified", "vintage")
-        val removals = if (atlantic) listOf("2000-01-01T00:00:00" to "REDACTED-A") else
-            listOf("2000-01-01T00:00:00" to "REDACTED-B", "2000-01-01T00:00:00" to "REDACTED-B")
-        val removalRows = JsonValue.Array(removals.map { (time, name) ->
-            JsonValue.Object(linkedMapOf(
-                "source_clock_timestamp" to JsonValue.Text(time), "name" to JsonValue.Text(name),
-                "operation" to JsonValue.Text("Removed"), "source_timezone" to JsonValue.Null,
-                "evidence_sha256" to JsonValue.Text("0000000000000000000000000000000000000000000000000000000000000000")
-            ))
-        })
-        demand(same(vintage["removal_events"], removalRows), "removal_events")
         val equivalence = vintage["reference_2020_equivalence"].text()
         demand(equivalence in listOf("not_checked", "matched_at_publisher_precision", "disagrees"), "equivalence")
         demand(if (equivalence == "not_checked") !vintage.has("reference_2020_equivalence_sha256") else
             vintage["reference_2020_equivalence_sha256"].digest(), "equivalence digest")
         val provenance = d["provenance"]
-        demand(provenance["source_manifest_sha256"].text() == "0000000000000000000000000000000000000000000000000000000000000000" &&
-            provenance["book"].text() == book && provenance["annual_table_row"].number() == row.toDouble() &&
-            provenance["printed_page"].number() == (if (atlantic) 0.0 else 0.0) &&
-            provenance["pdf_page"].number() == (if (atlantic) 0.0 else 0.0), "source binding")
-        val rawRow = if (atlantic)
-            "REDACTED_HISTORICAL_ROW"
-        else
-            "REDACTED_HISTORICAL_ROW"
-        demand(provenance["raw_row_text"].text() == rawRow && provenance["input_sha256"].hashes() &&
-            (!provenance.has("acceptance_report_sha256") || provenance["acceptance_report_sha256"].digest()), "source hashes/row")
+        demand(provenance["input_sha256"].hashes() &&
+            (!provenance.has("acceptance_report_sha256") || provenance["acceptance_report_sha256"].digest()), "source hashes")
         val crosswalk = provenance["id_crosswalk"]
-        demand(crosswalk["legacy_id"].text() == (if (atlantic) "REDACTED-A" else "REDACTED-B") &&
-            crosswalk["status"].text() == "inferred" && (crosswalk["modern_alias_verified"] as? JsonValue.Bool)?.value == false &&
-            crosswalk["evidence_sha256"].hashes(), "crosswalk")
+        demand(crosswalk["evidence_sha256"].hashes(), "crosswalk")
         val binding = provenance["reference_binding"]
-        demand(binding["noaa_id"].text() == (if (atlantic) "0000001" else "0000002") &&
-            binding["station_id"].text() == reference && binding["mapping_status"].text() == "primary_name_position" &&
-            binding["evidence_sha256"].hashes(), "reference binding")
+        demand(binding["evidence_sha256"].hashes(), "reference binding")
         val rawValues = provenance["raw_values_json"].text() ?: invalid("raw_values_json")
         val parsed = try { JsonParser.parse(rawValues) } catch (_: IllegalArgumentException) { invalid("raw_values_json") }
         demand(parsed is JsonValue.Object, "raw_values_json")
