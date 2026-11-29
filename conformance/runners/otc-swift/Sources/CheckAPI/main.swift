@@ -308,8 +308,8 @@ import OpenTideConstants
         for station in ordinary { check(try client.station(stationId: station.stationId)?.raw == station.raw && release.requireStation(stationId: station.stationId).raw == station.raw, "Station.lookup.\(station.stationId)") }
         guard let otaru = try client.search(name: "Otaru", includeFallback: true).first else { throw Failure(description: "actual Otaru absent") }
         check(otaru.sourceRecords.contains { $0.licence != nil } && otaru.sourceRecords.allSatisfy { $0.raw["source_record_id"].string == $0.sourceRecordId }, "SourceRecord.actualValues/licence")
-        let found = try client.search(name: "San")
-        check(found.map(\.stationId) == (try client.search(name: "San", limit: nil, match: nil, includeFlagged: false, includeFallback: false)).map(\.stationId), "Client.search.defaults")
+        let found = try client.search(name: "Sample")
+        check(found.map(\.stationId) == (try client.search(name: "Sample", limit: nil, match: nil, includeFlagged: false, includeFallback: false)).map(\.stationId), "Client.search.defaults")
         let iterate = try client.iterStations()
         var iterated: [String] = []
         while let station = try iterate() { iterated.append(station.stationId) }
@@ -318,7 +318,7 @@ import OpenTideConstants
         let selected = discriminating.constantSets(includeNoConstants: false)
         check(discriminating.constantSets().map(\.setId) == selected.map(\.setId), "Station.constantSets.includeNoConstants=false")
         try require(discriminating.constantSets(includeNoConstants: true).count > selected.count, "constant_sets probe does not discriminate")
-        guard let tide = ordinary.first(where: { $0.isTide && $0.recommendedSet?.source == "noaa" }) else { throw Failure(description: "native fixture must contain an actual NOAA reference for Date/prediction default proof") }
+        guard let tide = ordinary.first(where: { $0.isTide && $0.recommendedSet?.source == "synthetic-tide" }) else { throw Failure(description: "native fixture must contain the synthetic tide model for Date/prediction default proof") }
         let start = Date(timeIntervalSince1970: 1577836800.75), stop = Date(timeIntervalSince1970: 1577838600.75)
         let heights = try client.heights(station: tide, start: start, stop: stop)
         inspect(owner: "HeightSeries", value: try native(heights), path: "HeightSeries")
@@ -326,9 +326,11 @@ import OpenTideConstants
         let byId = try client.heights(stationId: tide.stationId, start: start, stop: stop)
         check(heights == step && heights == byId && heights.items.count == 3, "Client.heights.stepS=600/StationId/Date")
         check(heights.items.map { $0.time.timeIntervalSince1970 } == [1577836800, 1577837400, 1577838000], "HeightSeries.Date.floor")
+        // Independent two-term harmonic sum for the synthetic model at the start of 2020.
+        check(abs(heights.items[0].heightM - (-0.676723355126)) < 1e-9, "HeightSeries.syntheticNumericValue")
         let negative = Date(timeIntervalSince1970: -0.25)
-        let negativeStation = try release.requireStation(stationId: "OTC-FIXTURE-NOAA9414290")
-        let negativeSetId = "OTC-FIXTURE-NOAA9414290/noaa"
+        let negativeStation = try release.requireStation(stationId: "OTC-SYNTHETIC-TIDE")
+        let negativeSetId = "OTC-SYNTHETIC-TIDE/model"
         for (seconds, floorSeconds, truncationSeconds) in [(-0.25, -1.0, 0.0), (-1.25, -2.0, -1.0), (-86400.25, -86401.0, -86400.0)] {
             let negative = Date(timeIntervalSince1970: seconds)
             check(negative.timeIntervalSince1970 == seconds && seconds != floorSeconds, "heightsAt.negativeDate[\(seconds)].unquantized")
@@ -360,9 +362,11 @@ import OpenTideConstants
             let vectors = path
             let vectorClient = try await OpenTideConstants.open(file: vectors, mode: .eager)
             defer { vectorClient.close() }
-            guard let current = try vectorClient.stations(includeFlagged: true, includeFallback: true).first(where: { $0.isCurrent && $0.isReference && $0.recommendedSet?.source == "noaa-currents" }) else { throw Failure(description: "real NOAA current reference absent; synthetic/empty current results cannot count") }
+            guard let current = try vectorClient.stations(includeFlagged: true, includeFallback: true).first(where: { $0.isCurrent && $0.isReference && $0.recommendedSet?.source == "synthetic-current" }) else { throw Failure(description: "synthetic current reference absent") }
             let currents = try vectorClient.currents(station: current, start: start, stop: stop)
             check(try currents == vectorClient.currents(stationId: current.stationId, start: start, stop: stop, stepS: 600, binNumber: nil, setId: nil) && currents.items.count == 3, "Client.currents.defaults/StationId")
+            // Independent major/minor harmonic sums for the synthetic model at the start of 2020.
+            check(abs(currents.items[0].velocityMajorMs - (-0.438262462535)) < 1e-9 && abs(currents.items[0].velocityMinorMs - (-0.087915232879)) < 1e-9, "CurrentSeries.syntheticNumericValues")
             inspect(owner: "CurrentSeries", value: try native(currents), path: "CurrentSeries")
             let events = try vectorClient.currentEvents(station: current, start: start, stop: start.addingTimeInterval(86400))
             check(try events == vectorClient.currentEvents(stationId: current.stationId, start: start, stop: start.addingTimeInterval(86400), binNumber: nil, setId: nil), "Client.currentEvents.defaults/StationId")

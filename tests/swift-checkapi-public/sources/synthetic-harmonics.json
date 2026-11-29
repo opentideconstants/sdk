@@ -1,0 +1,11 @@
+{
+    "description": "Fictional harmonic values for SDK consumer tests; not agency measurements.",
+    "tide": [
+        {"name": "M2", "amplitude_m": 0.72, "phase_deg": 31.0},
+        {"name": "K1", "amplitude_m": 0.17, "phase_deg": 87.0}
+    ],
+    "current": [
+        {"name": "M2", "major_amplitude_ms": 0.44, "major_phase_deg": 29.0, "minor_amplitude_ms": 0.08, "minor_phase_deg": 73.0},
+        {"name": "K1", "major_amplitude_ms": 0.11, "major_phase_deg": 113.0, "minor_amplitude_ms": 0.03, "minor_phase_deg": 149.0}
+    ]
+}
