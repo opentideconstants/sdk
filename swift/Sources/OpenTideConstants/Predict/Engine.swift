@@ -140,6 +140,9 @@ internal enum Predict {
             : candidates.first
         guard let constants = selected else { throw OpenTideConstantsError.referenceUnavailable("reference \(id) has no usable set", ["reference_station_id": .string(id)]) }
         if !release.commerciallyEligible(constants.raw) {
+            if release.commercialBasis == "strict" && !constants.licence.commercialUse {
+                throw OpenTideConstantsError.referenceUnavailable("commercial_only refuses reference licence \(constants.licence.licenceId)", ["reference_station_id": .string(id)])
+            }
             throw OpenTideConstantsError.referenceUnavailable("commercial_only refuses reference set", ["reference_station_id": .string(id)])
         }
         if release.commercialOnly {
