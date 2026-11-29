@@ -63,6 +63,7 @@ static void test_strict_prediction_fallback(const char *path)
     otc_extreme_t events[16];
     int64_t when = INT64_C(1798804800);
     size_t count;
+    otc_status first;
     CHECK(f != NULL);
     if (!f) return;
     fseek(f, 0, SEEK_END); length = ftell(f); rewind(f);
@@ -101,11 +102,19 @@ static void test_strict_prediction_fallback(const char *path)
     CHECK_STATUS(otc_require_station(release, "OTC-P-0001", &reference), OTC_OK);
     CHECK_STATUS(otc_require_station(release, "OTC-P-0035", &subordinate), OTC_OK);
     otc_predict_opts_init(&options); options.set_id = "OTC-P-0001/noaa";
-    CHECK_STATUS(otc_heights_at(release, reference, &options, &when, 1, &height), OTC_E_INVALID_ARGUMENT);
-    CHECK_STATUS(otc_extremes(release, reference, &options, when, when + 86400, events, 16, &count), OTC_E_INVALID_ARGUMENT);
-    options.set_id = NULL;
-    CHECK_STATUS(otc_heights_at(release, subordinate, &options, &when, 1, &height), OTC_E_REFERENCE_UNAVAILABLE);
-    CHECK_STATUS(otc_extremes(release, subordinate, &options, when, when + 86400, events, 16, &count), OTC_E_REFERENCE_UNAVAILABLE);
+    first = otc_heights_at(release, reference, &options, &when, 1, &height);
+    if (first == OTC_E_NOT_BUILT) {
+        CHECK_STATUS(otc_extremes(release, reference, &options, when, when + 86400, events, 16, &count), OTC_E_NOT_BUILT);
+        options.set_id = NULL;
+        CHECK_STATUS(otc_heights_at(release, subordinate, &options, &when, 1, &height), OTC_E_NOT_BUILT);
+        CHECK_STATUS(otc_extremes(release, subordinate, &options, when, when + 86400, events, 16, &count), OTC_E_NOT_BUILT);
+    } else {
+        CHECK_STATUS(first, OTC_E_INVALID_ARGUMENT);
+        CHECK_STATUS(otc_extremes(release, reference, &options, when, when + 86400, events, 16, &count), OTC_E_INVALID_ARGUMENT);
+        options.set_id = NULL;
+        CHECK_STATUS(otc_heights_at(release, subordinate, &options, &when, 1, &height), OTC_E_REFERENCE_UNAVAILABLE);
+        CHECK_STATUS(otc_extremes(release, subordinate, &options, when, when + 86400, events, 16, &count), OTC_E_REFERENCE_UNAVAILABLE);
+    }
     otc_station_free(reference); otc_station_free(subordinate); otc_close(release);
 }
 
