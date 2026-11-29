@@ -264,9 +264,14 @@ class OpenTideConstants
         def reference(release, offsets, quantity, bin_number = nil)
             ident = offsets["reference_station_id"]
             station = release.station(ident)
+            first_candidate = nil
             constants = station&.constant_sets(include_no_constants: true)&.find do |s|
-                s.quantity == quantity.to_sym && %i[ok flagged].include?(s.qc_status) && (quantity == "water_level" ? s.source == "noaa" : Array(s.raw["current_bins"]).any? { |b| b["bin"] == bin_number }) &&
-                    (!release.instance_variable_get(:@commercial_only) || release.instance_variable_get(:@commercial_basis) != "strict" || release.send(:commercial_set?, s.raw))
+                next false unless s.quantity == quantity.to_sym && %i[ok flagged].include?(s.qc_status) && (quantity == "water_level" ? s.source == "noaa" : Array(s.raw["current_bins"]).any? { |b| b["bin"] == bin_number })
+                first_candidate ||= s
+                !release.instance_variable_get(:@commercial_only) || release.instance_variable_get(:@commercial_basis) != "strict" || release.send(:commercial_set?, s.raw)
+            end
+            if constants.nil? && release.instance_variable_get(:@commercial_only) && first_candidate && first_candidate.licence.commercial_use != true
+                raise ReferenceUnavailableError.new("commercial_only refuses reference licence #{first_candidate.licence.licence_id}", reference_station_id: ident)
             end
             raise ReferenceUnavailableError.new("reference #{ident} has no usable set", reference_station_id: ident) unless constants
             if release.instance_variable_get(:@commercial_only)
