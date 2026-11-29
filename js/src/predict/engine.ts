@@ -56,7 +56,7 @@ function profileContext(release:Release,input:Station|string,quantity:string,opt
     if(profile!==undefined&&profile!=='observed-best'&&profile!=='official')throw new X.InvalidArgumentError('profile must be observed-best or official');
     const station=stationFor(release,input), profiles=station.raw['prediction_profiles'];
     const requested=profile??(opts.setId==null&&opts.offsetId==null?'observed-best':null);
-    let selected=opts.setId, selectedOffset=opts.offsetId, status:'measured'|'unmeasured'|null=null, evidence:string|null=null;
+    let selected=opts.setId, selectedOffset=opts.offsetId, status:'measured'|'unmeasured'|null=null, evidence:string|null=null, policyAlternative=false;
     if(requested!==null){
         if(profiles!==undefined){
             if(!isObject(profiles))throw new X.InvalidReleaseError('invalid prediction profile binding');
@@ -66,6 +66,10 @@ function profileContext(release:Release,input:Station|string,quantity:string,opt
             if(opts.setId!=null&&opts.setId!==id)throw new X.InvalidArgumentError('setId conflicts with profile');
             if(opts.offsetId!=null&&opts.offsetId!==offset)throw new X.InvalidArgumentError('offsetId conflicts with profile');
             selected=opts.setId??id;selectedOffset=opts.offsetId??offset;status=value;evidence=str(binding,'selection_evidence');
+            const bound=id===null?null:station.constantSet(id);
+            if(profile===undefined&&opts.setId==null&&opts.offsetId==null&&release._commercialOnly&&release._commercialBasis==='strict'&&bound&&(!bound.licence.commercial_use||bound.fallback?.reason==='licence_reading')){
+                selected=station.recommendedSet?.set_id??null;status=null;evidence=null;policyAlternative=true;
+            }
         } else {
             if(opts.setId!=null&&opts.setId!==station.recommendedSet?.set_id)throw new X.InvalidArgumentError('setId conflicts with profile');
             if(opts.offsetId!=null)throw new X.InvalidArgumentError('offsetId conflicts with profile');
@@ -79,7 +83,7 @@ function profileContext(release:Release,input:Station|string,quantity:string,opt
     }
     const result=context(release,station,quantity,selected,opts.datum,opts.binNumber,series,selectedOffset);
     result.defaultEventOffsets=eventDefault&&opts.offsetId==null&&selectedOffset!=null&&profiles===undefined;
-    if(requested!==null&&(!result.offsets&&station.constantSet(result.constants.set_id)||result.selectedOffsetId!==null&&subordinateOffsetModels(station.raw).has(result.selectedOffsetId))){result.requestedProfile=requested;result.resolvedProfile=requested;result.selectionStatus=status;result.selectionEvidence=evidence;}
+    if(!policyAlternative&&requested!==null&&(!result.offsets&&station.constantSet(result.constants.set_id)||result.selectedOffsetId!==null&&subordinateOffsetModels(station.raw).has(result.selectedOffsetId))){result.requestedProfile=requested;result.resolvedProfile=requested;result.selectionStatus=status;result.selectionEvidence=evidence;}
     return result;
 }
 function unavailable(missing:string):never {throw new X.DatumUnavailableError(`datum is missing ${missing}`,{missing});}
@@ -106,7 +110,8 @@ function subordinateDatum(offsets:JsonObject,datum:string|null|undefined,context
 }
 function reference(release:Release,offsets:JsonObject,quantity:string,binNumber:number|null=null):readonly[Station,ConstantSet] {
     const id=str(offsets,'reference_station_id'),station=id===null?null:release.station(id);
-    const constants=station?.constantSets({includeNoConstants:true}).find(s=>s.quantity===quantity&&(s.qc_status==='ok'||s.qc_status==='flagged')&&(!release._commercialOnly||release._commercialBasis!=='strict'||s.fallback?.reason!=='licence_reading')&&(quantity==='water_level'?s.source==='noaa':objects(s.raw,'current_bins').some(b=>b['bin']===binNumber)));
+    const candidates=station?.constantSets({includeNoConstants:true}).filter(s=>s.quantity===quantity&&(s.qc_status==='ok'||s.qc_status==='flagged')&&(!release._commercialOnly||release._commercialBasis!=='strict'||s.fallback?.reason!=='licence_reading')&&(quantity==='water_level'?s.source==='noaa':objects(s.raw,'current_bins').some(b=>b['bin']===binNumber)))??[];
+    const constants=release._commercialOnly&&release._commercialBasis==='strict'?candidates.find(s=>s.licence.commercial_use)??candidates[0]:candidates[0];
     if(!station||!constants)throw new X.ReferenceUnavailableError(`reference ${id} has no usable set`,{reference_station_id:id});
     if(release._commercialOnly)for(const licenceId of [str(offsets,'licence_id'),constants.licence.licence_id])if(licenceId!==null&&!release.licence(licenceId)?.commercial_use)throw new X.ReferenceUnavailableError(`commercial_only refuses reference licence ${licenceId}`,{reference_station_id:id});return [station,constants];
 }
