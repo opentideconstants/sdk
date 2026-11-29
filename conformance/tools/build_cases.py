@@ -4402,6 +4402,56 @@ def group_predict_commercial_only():
         extra = {"runners": ["python", "ruby", "typescript", "kotlin", "swift"]} if explicit_reference else {}
         return case(f"predict-commercial-only/{name}", "commercial basis applies to prediction selection", "prediction selection", steps, requires=["fs", "stream", "predict"], **extra)
 
+    def followup_fixture(kind):
+        doc = load_release("profile", "20991231.7") if kind == "profile" else copy.deepcopy(release)
+        doc["stations"] = [s for s in doc["stations"] if s["station_id"] in ("OTC-P-0001", "OTC-P-0035")]
+        station = next(s for s in doc["stations"] if s["station_id"] == "OTC-P-0001")
+        first = next(s for s in station["constant_sets"] if s["set_id"] == "OTC-P-0001/noaa")
+        if kind == "profile":
+            first["fallback"] = {"reason": "licence_reading", "basis": "Synthetic test control"}
+        else:
+            later = copy.deepcopy(first)
+            later["set_id"] = "OTC-P-0001/noaa-z"
+            later["constituents"][0]["amplitude_m"] *= 0.5
+            if kind != "no-alternative":
+                station["constant_sets"].append(later)
+            station["recommended_set_id"] = "OTC-P-0001/gesla-fit"
+            if kind in ("noncommercial", "no-alternative"):
+                doc["licences"].append({"licence_id": "synthetic-nc", "provider": "Synthetic provider", "attribution": "Synthetic control", "spdx": "LicenseRef-Test", "commercial_use": False, "restriction": "Synthetic noncommercial restriction", "terms_url": "https://example.org/noncommercial"})
+                first["licence_id"] = "synthetic-nc"
+            else:
+                first["fallback"] = {"reason": "licence_reading", "basis": "Synthetic test control"}
+        stations = doc.pop("stations")
+        return [drv("write", path=meta_path, text=json.dumps(doc, sort_keys=True)),
+                drv("write", path=path, text="".join(json.dumps(s, sort_keys=True) + "\n" for s in stations))]
+
+    def followup(name, kind, options, select_alternate=False, unavailable=False):
+        steps = followup_fixture(kind)
+        steps.append(step("open", file=path, mode="stream", **options))
+        station = "OTC-P-0001" if kind == "profile" else "OTC-P-0035"
+        for op, args, index in (("heights_at", time_args, 0), ("extremes", event_args, 1)):
+            if unavailable:
+                steps.append(step(op, err("reference_unavailable"), station_id=station, **args))
+            else:
+                rows = (expected["profile_alternate"] if kind == "profile" else expected["reference_later"]) if select_alternate else preferred
+                row = rows[index if kind == "profile" or select_alternate else index + 2]
+                if kind == "profile" and select_alternate:
+                    without_profile = copy.deepcopy(row)
+                    without_profile.update(requested_profile=None, resolved_profile=None, selection_status=None, selection_evidence=None)
+                    common = {k: v for k, v in row.items() if k not in ("requested_profile", "resolved_profile", "selection_status", "selection_evidence", "source")}
+                    steps.append(step(op, {"prediction": {"$any_of": [row, without_profile, common]}}, station_id=station, **args))
+                else:
+                    steps.append(prediction(op, station, row, args))
+            if kind == "profile":
+                if select_alternate:
+                    steps.append(step(op, err("invalid_argument"), station_id=station, set_id="OTC-P-0001/noaa", **args))
+                else:
+                    explicit = copy.deepcopy(preferred[index])
+                    explicit.update(requested_profile=None, resolved_profile=None, selection_status=None, selection_evidence=None)
+                    steps.append(prediction(op, station, explicit, args, set_id="OTC-P-0001/noaa"))
+        steps.append(step("close"))
+        return case(f"predict-commercial-only/followup-{name}", "commercial policy selects an eligible prediction path", "prediction selection", steps, requires=["fs", "stream", "predict"])
+
     strict = {"commercial_only": True, "commercial_basis": "strict"}
     upstream = {"commercial_only": True, "commercial_basis": "as_published_upstream"}
     return [case_for("direct-strict", "licence_reading", strict),
@@ -4419,7 +4469,18 @@ def group_predict_commercial_only():
             case_for("reference-explicit-default-basis", "licence_reading", {"commercial_only": True}, reference_only=True, explicit_reference=True),
             case_for("reference-explicit-upstream", "licence_reading", upstream, reference_only=True, explicit_reference=True),
             case_for("reference-explicit-default-options", "licence_reading", {}, reference_only=True, explicit_reference=True),
-            case_for("reference-explicit-unrelated", "reliability_withheld", strict, reference_only=True, explicit_reference=True)]
+            case_for("reference-explicit-unrelated", "reliability_withheld", strict, reference_only=True, explicit_reference=True),
+            followup("profile-strict", "profile", strict, select_alternate=True),
+            followup("profile-upstream", "profile", upstream),
+            followup("profile-default", "profile", {}),
+            followup("reference-nc-strict", "noncommercial", strict, select_alternate=True),
+            # Preserve the existing upstream-policy behavior for this separate case.
+            followup("reference-nc-upstream", "noncommercial", upstream, unavailable=True),
+            followup("reference-nc-default", "noncommercial", {}),
+            followup("reference-nc-no-alternative", "no-alternative", strict, unavailable=True),
+            followup("reference-fallback-strict", "fallback", strict, select_alternate=True),
+            followup("reference-fallback-upstream", "fallback", upstream),
+            followup("reference-fallback-default", "fallback", {})]
 
 
 GROUPS = {
