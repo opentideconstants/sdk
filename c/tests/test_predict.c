@@ -18,7 +18,7 @@ int main(void)
     const char *path = getenv("OTC_PREDICT_NATIVE_JSONL");
     if (!path) { fputs("OTC_PREDICT_NATIVE_JSONL is required\n",stderr); return 1; }
     assert(otc_open_file(path,NULL,&rel) == OTC_OK);
-    assert(otc_require_station(rel,"OTC-V-NOAA-1820000",&station) == OTC_OK);
+    assert(otc_require_station(rel,"OTC-V-SYNTHETIC-01",&station) == OTC_OK);
     otc_predict_opts_init(&opts); otc_prediction_info_init(&prediction); opts.info=&prediction;
     {
         otc_status first=otc_heights_at(rel,station,&opts,times,3,h);
@@ -39,8 +39,8 @@ int main(void)
     }
 
     assert(h[0].t == times[0] && h[1].t == times[1] && h[2].height_m == h[0].height_m);
-    assert(fabs(h[0].height_m - 0.2713156) < 1e-6);
-    assert(!strcmp(prediction.station_id,"OTC-V-NOAA-1820000"));
+    assert(fabs(h[0].height_m - (-0.0073223)) < 1e-6);
+    assert(!strcmp(prediction.station_id,"OTC-V-SYNTHETIC-01"));
     assert(otc_heights(rel,station,&opts,0,0,NULL,0,&n) == OTC_OK && n==0);
     opts.step_s=0; n=99;
     assert(otc_heights(rel,station,&opts,0,1,NULL,0,&n) == OTC_E_INVALID_ARGUMENT && n==0);
@@ -56,7 +56,7 @@ int main(void)
     free(levels);
     otc_station_free(station); otc_close(rel);
     /* Owned prediction metadata remains readable after both source owners close. */
-    assert(!strcmp(prediction.station_id,"OTC-V-NOAA-1820000"));
+    assert(!strcmp(prediction.station_id,"OTC-V-SYNTHETIC-01"));
     otc_prediction_info_clear(&prediction);
     puts("native prediction actual ordered-repeat/value/empty/error/datum/metadata-lifetime controls PASS");
     return 0;

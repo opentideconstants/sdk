@@ -1,0 +1,42 @@
+{
+  "origin": "synthetic",
+  "oracle": {
+    "name": "WebCalTides strict reference",
+    "commit": "7fb382e946155fc2097c6c5a570627e8bd4a3199",
+    "source_sha256": "cd195a46e158561932c229a9b056bd1477ee847e01f76efb9b9e4a7550189bd8"
+  },
+  "generator_sha256": "4cecde4de35d4fb3529fe78aed3e25517d7749c305bf5596a2e240178cbdb8fd",
+  "schema_sha256": "07b1aa6736abe24824cb32aac479fda65e29e266af0f5092ddfe7fd907380e22",
+  "own_tcd_provenance": {
+    "otc_tcd": {
+      "added": [
+        "MA2",
+        "MB2"
+      ],
+      "id": "otc-tcd-20251228-ma2mb2",
+      "last_modified": "2026-10-11 00:00 UTC",
+      "source_tcd": {
+        "sha256": "33f97cb73ac25a0fec273950c0b85ff55ddbe7edf4448e80ea8d5b3d59b0aeb1"
+      }
+    },
+    "tool": {
+      "congen": {
+        "sha256": "1dbae015e338e5780a505ebf233058f5e91628319a11bfbc465cb556cfb4b0d7",
+        "url": "https://flaterco.com/files/xtide/congen-1.7-r2.tar.xz"
+      },
+      "libtcd": {
+        "sha256": "e1dde9aafb771eab57c676a99b4b79d61c6800990a0e72782bc20057a8a2d877",
+        "url": "https://flaterco.com/files/xtide/libtcd-2.2.7-r3.tar.xz"
+      }
+    },
+    "years": [
+      1700,
+      2100
+    ]
+  },
+  "artifacts": {
+    "vectors.json": "10c936ac6b94858788d307fa86e4cf013c54531af1104f5aab7a9d560dbb1835",
+    "vectors-release.json": "69c427d23768b0e4bfd5b4ae43272bfe2d25eb6b1ff29fac1c7fc3315ffd1fbb"
+  },
+  "science": "Tier A SDK behavior on synthetic inputs; no measured accuracy or agency prediction claim."
+}

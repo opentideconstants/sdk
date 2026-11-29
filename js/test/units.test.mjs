@@ -31,11 +31,11 @@ const cases=actualRelease?[
     ['currents','OTC-00bdf4b5',{start,stop,stepS:600,binNumber:14},'knots',{velocity_major:'velocity_major_ms',velocity_minor:'velocity_minor_ms',speed:'speed_ms'}],
     ['currentEvents','OTC-00bdf4b5',{start,stop,binNumber:14},'knots',{velocity:'velocity_ms'}],
 ]:[
-    ['heights','OTC-V-NOAA-1820000',{start,stop,stepS:600,datum:'zero'},'feet',{height:'height_m'}],
-    ['heightsAt','OTC-V-NOAA-1820000',{datum:'zero'},'feet',{height:'height_m'}],
-    ['extremes','OTC-V-NOAA-1820000',{start,stop,datum:'zero'},'feet',{height:'height_m'}],
-    ['currents','OTC-V-NOAA-ACT1616',{start,stop,stepS:600,binNumber:1},'knots',{velocity_major:'velocity_major_ms',velocity_minor:'velocity_minor_ms',speed:'speed_ms'}],
-    ['currentEvents','OTC-V-NOAA-ACT1591',{start,stop,binNumber:1},'knots',{velocity:'velocity_ms'}],
+    ['heights','OTC-V-SYNTHETIC-01',{start,stop,stepS:600,datum:'zero'},'feet',{height:'height_m'}],
+    ['heightsAt','OTC-V-SYNTHETIC-01',{datum:'zero'},'feet',{height:'height_m'}],
+    ['extremes','OTC-V-SYNTHETIC-01',{start,stop,datum:'zero'},'feet',{height:'height_m'}],
+    ['currents','OTC-V-SYNTHETIC-10',{start,stop,stepS:600,binNumber:1},'knots',{velocity_major:'velocity_major_ms',velocity_minor:'velocity_minor_ms',speed:'speed_ms'}],
+    ['currentEvents','OTC-V-SYNTHETIC-09',{start,stop,binNumber:1},'knots',{velocity:'velocity_ms'}],
 ];
 const predict=(target,method,station,options)=>method==='heightsAt'?target.heightsAt(station,times,options):target[method](station,options);
 

@@ -19,8 +19,8 @@ fun main() = runBlocking {
         File(root, "vectors-release.json").copyTo(path)
         OpenTideConstants.open(file = path.path, mode = Mode.EAGER).use { client ->
             val release = client.release
-            val ids = setOf("OTC-V-NOAA-8443838", "OTC-V-NOAA-8444351", "OTC-V-NOAA-9413878",
-                "OTC-V-NOAA-9447110", "OTC-V-NOAA-TPT2705", "OTC-V-NOAA-ACT1591")
+            val ids = setOf("OTC-V-SYNTHETIC-02", "OTC-V-SYNTHETIC-04", "OTC-V-SYNTHETIC-05",
+                "OTC-V-SYNTHETIC-07", "OTC-V-SYNTHETIC-13", "OTC-V-SYNTHETIC-09")
             val vectors = JsonParser.parse(File(root, "vectors.json").readText())["vectors"].arrayValue()
             var checked = 0
             var values = 0

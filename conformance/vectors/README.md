@@ -1,13 +1,17 @@
 # Prediction reference vectors
 
-The `1.0` bundle contains 60 Tier A vectors for 14 stations.
-It contains 13 real NOAA stations and one labelled synthetic Boston station.
-The synthetic station includes MA2 and MB2.
+The `1.0` bundle contains 60 Tier A vectors for 14 synthetic stations.
+It covers water levels, current ellipses, multiple bins, and subordinate offsets.
+One set includes MA2 and MB2.
 
-The vectors come from the independent strict engine.
-The input release uses OTC's own `otc-tcd-20251228-ma2mb2` table.
-The bundle retains the original vectors, input release, source provenance, and SHA-256 checksums.
-The bundle uses normalized publication metadata and preserves the original scientific values.
+The Ruby generator defines the stations and their constants.
+The independent WebCalTides strict engine calculates the expected predictions.
+Its numerical checks use separate harmonic sums and event search bands.
+These vectors check SDK behavior on synthetic signals.
+
+The input release uses OTC's `otc-tcd-20251228-ma2mb2` astronomy table.
+Four synthetic parent sets use the `noaa` routing token required by the tide subordinate resolver.
+Each parent set has a synthetic record ID, version, and fixture license.
 
 ## Check the bundle
 
@@ -66,32 +70,21 @@ Exit status 1 reports FAIL or XPASS results.
 Exit status 2 reports invalid input, configuration, or runner protocol failures.
 An XFAIL result does not prove prediction accuracy.
 
-The input release passes the current SDK's format-1.0 schema.
-When the schema pin changes, check this release against the new schema before acceptance.
-The bundle records the public commit that introduced its normalized vector input.
-`source_sha256` hashes `conformance/vectors/1.0/vectors.json` at `code_commit`, before the release binding was added.
-It identifies payload bytes.
-Publication metadata is normalized; scientific values are unchanged from the original producer.
-The following public digest check proves byte equality between that input and the vectors without their release binding.
-The input commit must be an ancestor of the checked public history.
-A schema pin update is a separate change.
+## Regenerate offline
+
+The generator uses the astronomy table from the committed vector release.
+It requires Ruby, the `tcd` and `tzinfo` gems, and an existing local copy of the independent oracle.
+The generator checks the oracle file hashes against WebCalTides commit `7fb382e946155fc2097c6c5a570627e8bd4a3199`.
+
+Set `ORACLE_ROOT` to the directory that contains that copy of the oracle.
+Run the generator from the repository root.
 
 ```sh
-ruby -rjson -rdigest -ropen3 <<'RUBY'
-    path = 'conformance/vectors/1.0/vectors.json'
-    provenance = JSON.parse(File.binread('conformance/vectors/1.0/provenance.json'))
-    commit = provenance.fetch('code_commit')
-    abort 'invalid public input commit' unless commit.match?(/\A[0-9a-f]{40}\z/)
-    input, status = Open3.capture2('git', 'show', "#{commit}:#{path}", binmode: true)
-    abort 'public input commit does not resolve' unless status.success?
-    digest = provenance.fetch('source_sha256').fetch(path)
-    abort 'public input digest differs' unless Digest::SHA256.hexdigest(input) == digest
-    vectors = File.binread(path)
-    pin = /^  "release_sha256": "[0-9a-f]{64}",\n/
-    abort 'expected one release binding' unless vectors.scan(pin).length == 1
-    abort 'normalized vector payload differs' unless vectors.sub(pin, '') == input
-    _, status = Open3.capture2('git', 'merge-base', '--is-ancestor', commit, 'HEAD')
-    abort 'public input commit is not an ancestor' unless status.success?
-    puts "OK: normalized public payload SHA-256 #{digest}"
-RUBY
+ruby conformance/vectors/1.0/generate_synthetic.rb "$ORACLE_ROOT" /tmp/otc-synthetic-vectors
+cmp conformance/vectors/1.0/vectors-release.json /tmp/otc-synthetic-vectors/vectors-release.json
+cmp conformance/vectors/1.0/vectors.json /tmp/otc-synthetic-vectors/vectors.json
 ```
+
+`1.0/provenance.json` records the generator, oracle, schema, and artifact hashes.
+When the schema pin changes, check the input release against the new schema.
+The mirror under `tests/vectors/1.0` contains the same input release, vectors, provenance, and checksums.

@@ -19,7 +19,7 @@ sys.path.insert(0, str(CONF))
 import driver  # noqa: E402
 
 BUNDLE = CONF / "vectors" / "1.0"
-CHECKSUMS_SHA256 = "7c8780105e51c9a4105c2e02bc7fbb6c0cb2eca5b0cdd14139ca90bdb0a800ac"
+CHECKSUMS_SHA256 = "c5a4cbe1fb7ad94e9e7cb920581f0f12243ec75363dd332929d94be8e310fc36"
 TOLERANCES = {"height_m": 1e-5, "time_s": 1, "velocity_ms": 1e-5,
               "direction_deg": 0.01, "direction_min_speed_ms": 0.01}
 METADATA = {"station_id", "timezone", "method", "set_id", "convention_id", "astro_table_id",
