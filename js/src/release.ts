@@ -1213,7 +1213,7 @@ export function prepareReleaseFields(header: ReleaseHeader, entries: IndexEntry[
     const prepared_conventions = Object.freeze(header.conventions.map(conventionOf));
     const prepared_licences = Object.freeze(header.licences.map(licenceOf));
     const policy: ReleasePolicyContext = { header: prepared_header, source: prepared_source, pos: prepared_pos, datestamp: prepared_datestamp, licences: prepared_licences };
-    const prepared_effective = commercialOnly ? new Map(prepared_active.map((e) => [e.station_id, releaseEffectiveSet(policy, e)])) : null;
+    const prepared_effective = commercialOnly ? new Map(prepared_active.map((e) => [e.station_id, releaseEffectiveSet(policy, e, commercialBasis)])) : null;
 
     return { authenticHeader: header, entries, eager, cache, header: prepared_header, commercialOnly: prepared_commercialOnly, commercialBasis: prepared_commercialBasis, historicalPolicy: prepared_historicalPolicy, source: prepared_source, lru: prepared_lru, datestamp: prepared_datestamp, created: prepared_created, format_version: prepared_format_version, concept_doi: prepared_concept_doi, zenodo_version_doi: prepared_zenodo_version_doi, source_versions: prepared_source_versions, build_commit: prepared_build_commit, changelog_url: prepared_changelog_url, files: prepared_files, pos: prepared_pos, active: prepared_active, byId: prepared_byId, tombById: prepared_tombById, alias: prepared_alias, subs: prepared_subs, conventions: prepared_conventions, licences: prepared_licences, effective: prepared_effective };
 }
@@ -1246,16 +1246,17 @@ function releaseCommercial(licences: readonly Licence[], licenceId: string | nul
     return licenceId !== null && licences.find((l) => l.licence_id === licenceId)?.commercial_use === true;
 }
 
-function releaseEffectiveSet(context: ReleasePolicyContext, e: IndexEntry): StoredSet | null {
+function releaseEffectiveSet(context: ReleasePolicyContext, e: IndexEntry, commercialBasis: "strict" | "as_published_upstream"): StoredSet | null {
     releasePolicyEntry(context, e);
     const sets = e.stored.sets;
     const rec = e.recommended_set_id === null ? undefined : sets.find((cs) => cs.set_id === e.recommended_set_id);
     if (!rec) return null;
-    if (releaseCommercial(context.licences, rec.licence_id)) return rec;
+    const eligible = (cs: StoredSet) => releaseCommercial(context.licences, cs.licence_id) && (commercialBasis !== 'strict' || cs.fallback?.['reason'] !== 'licence_reading');
+    if (eligible(rec)) return rec;
     const q = en(rec.quantity, QUANTITIES);
     if (q === null) return null;
     for (const status of ["ok", "flagged"]) {
-        const hit = sets.find((cs) => cs.qc_status === status && en(cs.quantity, QUANTITIES) === q && releaseCommercial(context.licences, cs.licence_id));
+        const hit = sets.find((cs) => cs.qc_status === status && en(cs.quantity, QUANTITIES) === q && eligible(cs));
         if (hit) return hit;
     }
     return null;
@@ -1414,6 +1415,8 @@ export class Release {
 
 /** @internal */
 get _commercialOnly(): boolean { this.#open(); return this.#commercialOnly; }
+/** @internal */
+get _commercialBasis(): "strict" | "as_published_upstream" { this.#open(); return this.#commercialBasis; }
 /** @internal */
 _betterHistoricalPath(station: Station): boolean {
     this.#open(); const e=this.#byId.get(station.station_id);
@@ -2233,7 +2236,7 @@ function predictionRanges(release:Release,input:Station|string,opts:prediction.R
 export function predictionChosen(release:Release,station:Station,setId:string|null|undefined):ConstantSet|null {
     if(setId===null||setId===undefined)return station.recommendedSet;
     const constants=station.constantSet(setId);if(!constants)throw new X.InvalidArgumentError(`setId ${setId} is not a set of ${station.station_id}`);
-    if(release._commercialOnly&&!constants.licence.commercial_use)throw new X.InvalidArgumentError(`commercial_only refuses set_id ${setId}`);return constants;
+    if(release._commercialOnly&&(!constants.licence.commercial_use||release._commercialBasis==='strict'&&constants.fallback?.reason==='licence_reading'))throw new X.InvalidArgumentError(`commercial_only refuses set_id ${setId}`);return constants;
 }
 
 /** @internal Exact existing validation-only phase. */

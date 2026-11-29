@@ -106,7 +106,7 @@ function subordinateDatum(offsets:JsonObject,datum:string|null|undefined,context
 }
 function reference(release:Release,offsets:JsonObject,quantity:string,binNumber:number|null=null):readonly[Station,ConstantSet] {
     const id=str(offsets,'reference_station_id'),station=id===null?null:release.station(id);
-    const constants=station?.constantSets({includeNoConstants:true}).find(s=>s.quantity===quantity&&(s.qc_status==='ok'||s.qc_status==='flagged')&&(quantity==='water_level'?s.source==='noaa':objects(s.raw,'current_bins').some(b=>b['bin']===binNumber)));
+    const constants=station?.constantSets({includeNoConstants:true}).find(s=>s.quantity===quantity&&(s.qc_status==='ok'||s.qc_status==='flagged')&&(!release._commercialOnly||release._commercialBasis!=='strict'||s.fallback?.reason!=='licence_reading')&&(quantity==='water_level'?s.source==='noaa':objects(s.raw,'current_bins').some(b=>b['bin']===binNumber)));
     if(!station||!constants)throw new X.ReferenceUnavailableError(`reference ${id} has no usable set`,{reference_station_id:id});
     if(release._commercialOnly)for(const licenceId of [str(offsets,'licence_id'),constants.licence.licence_id])if(licenceId!==null&&!release.licence(licenceId)?.commercial_use)throw new X.ReferenceUnavailableError(`commercial_only refuses reference licence ${licenceId}`,{reference_station_id:id});return [station,constants];
 }
