@@ -137,7 +137,7 @@ class OpenTideConstants
             if profile && offset_id && offset_id != target_offset
                 raise InvalidArgumentError, "offset_id does not match profile #{resolved}"
             end
-            info = { requested_profile: resolved, resolved_profile: resolved,
+            info = { requested_profile: resolved, resolved_profile: implicit_blocked ? nil : resolved,
                      selection_status: resolved ? (binding && !implicit_blocked ? binding["selection_status"] : "unmeasured") : nil,
                      selection_evidence: binding && !implicit_blocked ? binding["selection_evidence"] : nil }
             [set_id || (implicit_blocked ? nil : binding && target), offset_id || target_offset, info]
