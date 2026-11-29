@@ -8,6 +8,12 @@ static double num(const cJSON *raw, const char *key, double fallback)
 }
 static int is(const cJSON *raw, const char *key, const char *value) { return otc__jstr_is(otc__jstr_item(raw, key), value); }
 static int predict_usable(const otc_set *set) { return set && (is(set->json, "qc_status", "ok") || is(set->json, "qc_status", "flagged")); }
+static int prediction_commercial_allowed(const otc_release *rel, const otc_set *set)
+{
+    if (!rel->commercial_only) return 1;
+    return set && set->lic && set->lic->commercial_use &&
+        (rel->commercial_upstream || !is(otc__jget(set->json, "fallback"), "reason", "licence_reading"));
+}
 
 void otc_predict_opts_init(otc_predict_opts *opts)
 {
@@ -120,7 +126,8 @@ static otc_status select_reference(context *c, const cJSON *offsets, const char 
     c->set = NULL;
     if (c->reference) for (i = 0; i < c->reference->n_all; i++) {
         const otc_set *s = c->reference->order_all[i];
-        if (predict_usable(s) && is(s->json, "quantity", quantity) &&
+        if (predict_usable(s) && (!c->rel->commercial_only || c->rel->commercial_upstream ||
+            !is(otc__jget(s->json, "fallback"), "reason", "licence_reading")) && is(s->json, "quantity", quantity) &&
             ((!strcmp(quantity, "water_level") && is(s->json, "source", "noaa")) ||
              (!strcmp(quantity, "current") && bin_row(c->reference, otc__jget(s->json, "current_bins"), bin)))) { c->set = s; break; }
     }
@@ -202,7 +209,17 @@ static otc_status build_context(context *c, otc_release *rel, const otc_station_
         size_t i;
         c->set = NULL;
         for (i = 0; i < station->n_sets; i++) if (is(station->sets[i].json, "set_id", set_id)) { c->set = &station->sets[i]; break; }
-        if (!c->set || (rel->commercial_only && (!c->set->lic || !c->set->lic->commercial_use))) return otc__fail(rel, OTC_E_INVALID_ARGUMENT, "set_id %s is unavailable%s", set_id, rel->commercial_only ? " (commercial_only)" : "");
+        if (!c->set || !prediction_commercial_allowed(rel, c->set)) return otc__fail(rel, OTC_E_INVALID_ARGUMENT, "set_id %s is unavailable%s", set_id, rel->commercial_only ? " (commercial_only)" : "");
+    } else if (c->set && !prediction_commercial_allowed(rel, c->set)) {
+        size_t i;
+        c->set = NULL;
+        for (i = 0; i < station->n_all; i++) {
+            const otc_set *candidate = station->order_all[i];
+            if (predict_usable(candidate) && prediction_commercial_allowed(rel, candidate) && is(candidate->json, "quantity", quantity)) {
+                c->set = candidate;
+                break;
+            }
+        }
     }
     ordinary = predict_usable(c->set);
     tide = otc__jget(station->root, "subordinate_offsets");

@@ -50,6 +50,65 @@ static void write_chunks(const char *dir, const char *name, const char *const *c
     test_write(dir, name, text); free(text);
 }
 
+static void test_strict_prediction_fallback(const char *path)
+{
+    FILE *f = fopen(path, "rb"), *out;
+    long length;
+    char *text, *line, *next, *encoded;
+    otc_open_options open_options;
+    otc_predict_opts options;
+    otc_release *release = NULL;
+    otc_station_t *reference = NULL, *subordinate = NULL;
+    otc_height_t height;
+    otc_extreme_t events[16];
+    int64_t when = INT64_C(1798804800);
+    size_t count;
+    CHECK(f != NULL);
+    if (!f) return;
+    fseek(f, 0, SEEK_END); length = ftell(f); rewind(f);
+    text = malloc((size_t)length + 1);
+    if (!text) exit(2);
+    CHECK(fread(text, 1, (size_t)length, f) == (size_t)length);
+    text[length] = '\0'; fclose(f);
+    out = fopen(path, "wb");
+    if (!out) exit(2);
+    for (line = text; *line; line = next) {
+        cJSON *station, *sets, *set, *fallback;
+        const cJSON *id;
+        next = strchr(line, '\n');
+        if (next) *next++ = '\0'; else next = line + strlen(line);
+        station = cJSON_Parse(line);
+        if (!station) exit(2);
+        id = cJSON_GetObjectItemCaseSensitive(station, "station_id");
+        sets = cJSON_GetObjectItemCaseSensitive(station, "constant_sets");
+        if (cJSON_IsString(id) && !strcmp(id->valuestring, "OTC-P-0001")) {
+            set = cJSON_GetArrayItem(sets, 0);
+            fallback = cJSON_CreateObject();
+            cJSON_AddStringToObject(fallback, "reason", "licence_reading");
+            cJSON_AddItemToObject(set, "fallback", fallback);
+        } else if (cJSON_IsString(id) && !strcmp(id->valuestring, "OTC-P-0035")) {
+            cJSON_ReplaceItemInObjectCaseSensitive(station, "constant_sets", cJSON_CreateArray());
+            cJSON_ReplaceItemInObjectCaseSensitive(station, "recommended_set_id", cJSON_CreateNull());
+        }
+        encoded = cJSON_PrintUnformatted(station);
+        if (!encoded) exit(2);
+        fprintf(out, "%s\n", encoded); free(encoded); cJSON_Delete(station);
+    }
+    fclose(out); free(text);
+    otc_open_options_init(&open_options); open_options.commercial_only = true;
+    CHECK_STATUS(otc_open_file(path, &open_options, &release), OTC_OK);
+    if (!release) return;
+    CHECK_STATUS(otc_require_station(release, "OTC-P-0001", &reference), OTC_OK);
+    CHECK_STATUS(otc_require_station(release, "OTC-P-0035", &subordinate), OTC_OK);
+    otc_predict_opts_init(&options); options.set_id = "OTC-P-0001/noaa";
+    CHECK_STATUS(otc_heights_at(release, reference, &options, &when, 1, &height), OTC_E_INVALID_ARGUMENT);
+    CHECK_STATUS(otc_extremes(release, reference, &options, when, when + 86400, events, 16, &count), OTC_E_INVALID_ARGUMENT);
+    options.set_id = NULL;
+    CHECK_STATUS(otc_heights_at(release, subordinate, &options, &when, 1, &height), OTC_E_REFERENCE_UNAVAILABLE);
+    CHECK_STATUS(otc_extremes(release, subordinate, &options, when, when + 86400, events, 16, &count), OTC_E_REFERENCE_UNAVAILABLE);
+    otc_station_free(reference); otc_station_free(subordinate); otc_close(release);
+}
+
 static const cJSON *get(const cJSON *object, const char *key)
 {
     return cJSON_GetObjectItemCaseSensitive(object, key);
@@ -256,6 +315,7 @@ int main(void)
     after_close = cJSON_Parse(owned);
     CHECK(string_is(after_close, "station_id", "OTC-P-0035"));
     cJSON_Delete(after_close); free(owned);
+    test_strict_prediction_fallback(path);
     meta_path = test_join(dir, "OTC_20991231.7.meta.json");
     remove(path); remove(meta_path);
     free(path); free(meta_path);
