@@ -4343,6 +4343,74 @@ def group_routing():
     return out
 
 
+def group_predict_commercial_only():
+    """Exercise commercial-basis selection on real prediction routes."""
+    release = load_release("predict", "20991231.7")
+    release["stations"] = [s for s in release["stations"] if s["station_id"] in ("OTC-P-0001", "OTC-P-0035")]
+    expected = json.loads((FIXTURES / "predict-commercial-expected.json").read_text(encoding="utf-8"))
+    preferred, alternate = expected["preferred"], expected["alternate"]
+    time_args = {"times": ["2027-01-01T12:00:00Z"]}
+    event_args = {"start": "2027-01-01T08:00:00Z", "stop": "2027-01-02T08:00:00Z"}
+    path = "${tmp}/commercial/OTC_20991231.7.jsonl"
+    meta_path = "${tmp}/commercial/OTC_20991231.7.meta.json"
+
+    def prediction(op, station, expect, args, **extra):
+        return step(op, {"prediction": expect}, station_id=station, **args, **extra)
+
+    def fixture(reason, reference_only=False, noncommercial=False):
+        doc = copy.deepcopy(release)
+        station = next(s for s in doc["stations"] if s["station_id"] == "OTC-P-0001")
+        if reference_only:
+            station["constant_sets"] = [s for s in station["constant_sets"] if s["set_id"] == "OTC-P-0001/noaa"]
+        if reason is not None:
+            station["constant_sets"][0]["fallback"] = {"reason": reason, "basis": "Synthetic fixture control"}
+        if noncommercial:
+            licence = next(x for x in doc["licences"] if x["licence_id"] == "noaa")
+            licence.update(commercial_use=False, restriction="Synthetic noncommercial control.", terms_url="https://example.org/noncommercial-control")
+        stations = doc.pop("stations")
+        return [drv("write", path=meta_path, text=json.dumps(doc, sort_keys=True)),
+                drv("write", path=path, text="".join(json.dumps(s, sort_keys=True) + "\n" for s in stations))]
+
+    def case_for(name, reason, options, reference_only=False, noncommercial=False):
+        steps = fixture(reason, reference_only, noncommercial)
+        steps.append(step("open", file=path, mode="stream", **options))
+        blocked = options.get("commercial_only") and options.get("commercial_basis", "strict") == "strict" and reason == "licence_reading"
+        if reference_only:
+            for op, args, index in (("heights_at", time_args, 2), ("extremes", event_args, 3)):
+                if blocked:
+                    steps.append(step(op, err("reference_unavailable"), station_id="OTC-P-0035", **args))
+                    steps.append(step(op, err("reference_unavailable"), station_id="OTC-P-0035", offset_id="OTC-P-0035/subordinate-offsets/OTC-P-0001", **args))
+                else:
+                    steps.append(prediction(op, "OTC-P-0035", preferred[index], args))
+                    steps.append(prediction(op, "OTC-P-0035", preferred[index + 2], args, offset_id="OTC-P-0035/subordinate-offsets/OTC-P-0001"))
+        else:
+            current = alternate if blocked or noncommercial and options.get("commercial_only") else preferred
+            for op, args, index in (("heights_at", time_args, 0), ("extremes", event_args, 1)):
+                steps.append(prediction(op, "OTC-P-0001", current[index], args))
+                if blocked or noncommercial and options.get("commercial_only"):
+                    steps.append(step(op, err("invalid_argument"), station_id="OTC-P-0001", set_id="OTC-P-0001/noaa", **args))
+                else:
+                    explicit = copy.deepcopy(preferred[index])
+                    explicit.update(requested_profile=None, resolved_profile=None, selection_status=None, selection_evidence=None)
+                    steps.append(prediction(op, "OTC-P-0001", explicit, args, set_id="OTC-P-0001/noaa"))
+        steps.append(step("close"))
+        return case(f"predict-commercial-only/{name}", "commercial basis applies to prediction selection", "prediction selection", steps, requires=["fs", "stream", "predict"])
+
+    strict = {"commercial_only": True, "commercial_basis": "strict"}
+    upstream = {"commercial_only": True, "commercial_basis": "as_published_upstream"}
+    return [case_for("direct-strict", "licence_reading", strict),
+            case_for("direct-default-basis", "licence_reading", {"commercial_only": True}),
+            case_for("direct-upstream", "licence_reading", upstream),
+            case_for("direct-default-options", "licence_reading", {}),
+            case_for("direct-unrelated", "reliability_withheld", strict),
+            case_for("direct-noncommercial", None, strict, noncommercial=True),
+            case_for("reference-strict", "licence_reading", strict, reference_only=True),
+            case_for("reference-default-basis", "licence_reading", {"commercial_only": True}, reference_only=True),
+            case_for("reference-upstream", "licence_reading", upstream, reference_only=True),
+            case_for("reference-default-options", "licence_reading", {}, reference_only=True),
+            case_for("reference-unrelated", "reliability_withheld", strict, reference_only=True)]
+
+
 GROUPS = {
     "load": lambda R2, R1: group_load(),
     "release": group_release,
@@ -4669,10 +4737,17 @@ def build(outdir: Path, crossdir: Path):
         name = c["id"].split("/", 1)[0]
         name = name if name.startswith(("predict-", "units-")) else f"predict-{name}"
         prediction_groups.setdefault(name, []).append(c)
+    for c in group_predict_commercial_only():
+        if c["id"] in seen:
+            raise SystemExit(f"duplicate case id {c['id']}")
+        seen.add(c["id"])
+        prediction_groups.setdefault("predict-commercial-only", []).append(c)
     for name, cases in prediction_groups.items():
         doc = {"suite_version": SUITE_VERSION, "group": name,
                "description": "Generated from authored prediction calls and independent reference expectations; do not edit.",
                "cases": cases}
+        if name == "predict-commercial-only":
+            doc["description"] = "Generated prediction and commercial-selection controls; do not edit."
         (outdir / f"{name}.json").write_bytes((json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     canonicaldir = outdir.parent / "canonical"
     canonicaldir.mkdir(parents=True, exist_ok=True)

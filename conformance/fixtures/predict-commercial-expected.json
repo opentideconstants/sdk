@@ -1,0 +1,359 @@
+{
+  "description": "Predictions captured from the public Python SDK on the shared synthetic prediction fixture; selection controls, not an accuracy claim.",
+  "preferred": [
+    {
+      "station_id": "OTC-P-0001",
+      "timezone": "America/New_York",
+      "method": "harmonic",
+      "set_id": "OTC-P-0001/noaa",
+      "convention_id": "predict-greenwich-v1",
+      "astro_table_id": "otc-test-predict-a",
+      "reference_station_id": null,
+      "reference_bin": null,
+      "datum": null,
+      "datum_name": "mean_level",
+      "datum_kind": null,
+      "datum_uncertainty_m": null,
+      "bin_number": null,
+      "omitted_event_types": null,
+      "tz": null,
+      "tz_version": null,
+      "release": "20991231.7",
+      "algorithm": "otc-predict-1",
+      "requested_profile": "observed-best",
+      "resolved_profile": "observed-best",
+      "selection_status": "unmeasured",
+      "selection_evidence": null,
+      "source": "noaa",
+      "items": [
+        {
+          "time": "2027-01-01T12:00:00Z",
+          "height_m": 0.7701370242742577,
+          "local_time": null,
+          "utc_offset_s": null
+        }
+      ]
+    },
+    {
+      "station_id": "OTC-P-0001",
+      "timezone": "America/New_York",
+      "method": "harmonic",
+      "set_id": "OTC-P-0001/noaa",
+      "convention_id": "predict-greenwich-v1",
+      "astro_table_id": "otc-test-predict-a",
+      "reference_station_id": null,
+      "reference_bin": null,
+      "datum": null,
+      "datum_name": "mean_level",
+      "datum_kind": null,
+      "datum_uncertainty_m": null,
+      "bin_number": null,
+      "omitted_event_types": null,
+      "tz": null,
+      "tz_version": null,
+      "release": "20991231.7",
+      "algorithm": "otc-predict-1",
+      "requested_profile": "observed-best",
+      "resolved_profile": "observed-best",
+      "selection_status": "unmeasured",
+      "selection_evidence": null,
+      "source": "noaa",
+      "items": [
+        {
+          "time": "2027-01-01T11:23:29Z",
+          "type": "high",
+          "height_m": 0.7927552650482268,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-01T17:17:00Z",
+          "type": "low",
+          "height_m": -0.2790717684000169,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-01T22:19:46Z",
+          "type": "high",
+          "height_m": 0.3517274453316545,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-02T05:07:46Z",
+          "type": "low",
+          "height_m": -0.9683074041314181,
+          "local_time": null,
+          "utc_offset_s": null
+        }
+      ]
+    },
+    {
+      "station_id": "OTC-P-0035",
+      "timezone": "America/New_York",
+      "method": "folded_offsets",
+      "set_id": "OTC-P-0001/noaa",
+      "convention_id": "predict-greenwich-v1",
+      "astro_table_id": "otc-test-predict-a",
+      "reference_station_id": "OTC-P-0001",
+      "reference_bin": null,
+      "datum": null,
+      "datum_name": "mllw",
+      "datum_kind": "published",
+      "datum_uncertainty_m": null,
+      "bin_number": null,
+      "omitted_event_types": null,
+      "tz": null,
+      "tz_version": null,
+      "release": "20991231.7",
+      "algorithm": "otc-predict-1",
+      "requested_profile": null,
+      "resolved_profile": null,
+      "selection_status": null,
+      "selection_evidence": null,
+      "source": "noaa",
+      "items": [
+        {
+          "time": "2027-01-01T12:00:00Z",
+          "height_m": 1.721476193806139,
+          "local_time": null,
+          "utc_offset_s": null
+        }
+      ]
+    },
+    {
+      "station_id": "OTC-P-0035",
+      "timezone": "America/New_York",
+      "method": "folded_offsets",
+      "set_id": "OTC-P-0001/noaa",
+      "convention_id": "predict-greenwich-v1",
+      "astro_table_id": "otc-test-predict-a",
+      "reference_station_id": "OTC-P-0001",
+      "reference_bin": null,
+      "datum": null,
+      "datum_name": "mllw",
+      "datum_kind": "published",
+      "datum_uncertainty_m": null,
+      "bin_number": null,
+      "omitted_event_types": null,
+      "tz": null,
+      "tz_version": null,
+      "release": "20991231.7",
+      "algorithm": "otc-predict-1",
+      "requested_profile": null,
+      "resolved_profile": null,
+      "selection_status": null,
+      "selection_evidence": null,
+      "source": "noaa",
+      "items": [
+        {
+          "time": "2027-01-01T12:00:29Z",
+          "type": "high",
+          "height_m": 1.7214797385434242,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-01T17:54:00Z",
+          "type": "low",
+          "height_m": 0.7568354084399544,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-01T22:56:46Z",
+          "type": "high",
+          "height_m": 1.3245547007985008,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-02T05:44:46Z",
+          "type": "low",
+          "height_m": 0.13652333628172186,
+          "local_time": null,
+          "utc_offset_s": null
+        }
+      ]
+    },
+    {
+      "station_id": "OTC-P-0035",
+      "timezone": "America/New_York",
+      "method": "folded_offsets",
+      "set_id": null,
+      "convention_id": "predict-greenwich-v1",
+      "astro_table_id": "otc-test-predict-a",
+      "reference_station_id": "OTC-P-0001",
+      "reference_bin": null,
+      "datum": null,
+      "datum_name": "mllw",
+      "datum_kind": "published",
+      "datum_uncertainty_m": null,
+      "bin_number": null,
+      "omitted_event_types": null,
+      "tz": null,
+      "tz_version": null,
+      "release": "20991231.7",
+      "algorithm": "otc-predict-1",
+      "requested_profile": null,
+      "resolved_profile": null,
+      "selection_status": null,
+      "selection_evidence": null,
+      "source": "noaa",
+      "items": [
+        {
+          "time": "2027-01-01T12:00:00Z",
+          "height_m": 1.721476193806139,
+          "local_time": null,
+          "utc_offset_s": null
+        }
+      ]
+    },
+    {
+      "station_id": "OTC-P-0035",
+      "timezone": "America/New_York",
+      "method": "folded_offsets",
+      "set_id": null,
+      "convention_id": "predict-greenwich-v1",
+      "astro_table_id": "otc-test-predict-a",
+      "reference_station_id": "OTC-P-0001",
+      "reference_bin": null,
+      "datum": null,
+      "datum_name": "mllw",
+      "datum_kind": "published",
+      "datum_uncertainty_m": null,
+      "bin_number": null,
+      "omitted_event_types": null,
+      "tz": null,
+      "tz_version": null,
+      "release": "20991231.7",
+      "algorithm": "otc-predict-1",
+      "requested_profile": null,
+      "resolved_profile": null,
+      "selection_status": null,
+      "selection_evidence": null,
+      "source": "noaa",
+      "items": [
+        {
+          "time": "2027-01-01T12:00:29Z",
+          "type": "high",
+          "height_m": 1.7214797385434242,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-01T17:54:00Z",
+          "type": "low",
+          "height_m": 0.7568354084399544,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-01T22:56:46Z",
+          "type": "high",
+          "height_m": 1.3245547007985008,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-02T05:44:46Z",
+          "type": "low",
+          "height_m": 0.13652333628172186,
+          "local_time": null,
+          "utc_offset_s": null
+        }
+      ]
+    }
+  ],
+  "alternate": [
+    {
+      "station_id": "OTC-P-0001",
+      "timezone": "America/New_York",
+      "method": "harmonic",
+      "set_id": "OTC-P-0001/gesla-fit",
+      "convention_id": "predict-greenwich-v1",
+      "astro_table_id": "otc-test-predict-a",
+      "reference_station_id": null,
+      "reference_bin": null,
+      "datum": null,
+      "datum_name": "mean_level",
+      "datum_kind": null,
+      "datum_uncertainty_m": null,
+      "bin_number": null,
+      "omitted_event_types": null,
+      "tz": null,
+      "tz_version": null,
+      "release": "20991231.7",
+      "algorithm": "otc-predict-1",
+      "requested_profile": "observed-best",
+      "resolved_profile": "observed-best",
+      "selection_status": "unmeasured",
+      "selection_evidence": null,
+      "source": "gesla-fit",
+      "items": [
+        {
+          "time": "2027-01-01T12:00:00Z",
+          "height_m": 1.0696299599117685,
+          "local_time": null,
+          "utc_offset_s": null
+        }
+      ]
+    },
+    {
+      "station_id": "OTC-P-0001",
+      "timezone": "America/New_York",
+      "method": "harmonic",
+      "set_id": "OTC-P-0001/gesla-fit",
+      "convention_id": "predict-greenwich-v1",
+      "astro_table_id": "otc-test-predict-a",
+      "reference_station_id": null,
+      "reference_bin": null,
+      "datum": null,
+      "datum_name": "mean_level",
+      "datum_kind": null,
+      "datum_uncertainty_m": null,
+      "bin_number": null,
+      "omitted_event_types": null,
+      "tz": null,
+      "tz_version": null,
+      "release": "20991231.7",
+      "algorithm": "otc-predict-1",
+      "requested_profile": "observed-best",
+      "resolved_profile": "observed-best",
+      "selection_status": "unmeasured",
+      "selection_evidence": null,
+      "source": "gesla-fit",
+      "items": [
+        {
+          "time": "2027-01-01T10:59:50Z",
+          "type": "high",
+          "height_m": 1.1928362859245456,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-01T17:23:39Z",
+          "type": "low",
+          "height_m": -0.798287671933771,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-01T23:08:08Z",
+          "type": "high",
+          "height_m": 0.6200612246385591,
+          "local_time": null,
+          "utc_offset_s": null
+        },
+        {
+          "time": "2027-01-02T05:09:05Z",
+          "type": "low",
+          "height_m": -1.0154700945879602,
+          "local_time": null,
+          "utc_offset_s": null
+        }
+      ]
+    }
+  ]
+}
