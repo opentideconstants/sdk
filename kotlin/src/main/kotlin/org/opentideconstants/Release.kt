@@ -313,6 +313,9 @@ class Release internal constructor(
             set.quantity == quantity && set.qcStatus in listOf(QcStatus.OK, QcStatus.FLAGGED) &&
                 if (quantity == Quantity.WATER_LEVEL) set.source == "noaa" else set.raw["current_bins"].optionalArray().any { (it["bin"] as? JsonValue.Integer)?.value == referenceBin }
         } ?: throw ReferenceUnavailableException("reference $id has no usable set", mapOf("reference_station_id" to id))
+        if (licenceReadingDisallowed(constants)) {
+            throw ReferenceUnavailableException("commercial_only refuses reference set ${constants.setId}", mapOf("reference_station_id" to id))
+        }
         if (commercialOnly) {
             for (licenceId in listOfNotNull(offsets["licence_id"].optionalText(), constants.licence.licenceId)) {
                 if (licence(licenceId)?.commercialUse != true) throw ReferenceUnavailableException("commercial_only refuses reference licence $licenceId", mapOf("reference_station_id" to id))
@@ -326,14 +329,14 @@ class Release internal constructor(
         val actual = requireStation(station.stationId)
         val selection = DatumFoundation.profileSelection(profile, actual, setId, offsetId)
         var routeSelection = selection
-        val selected = chosenDatumSet(actual, selection.setId)
+        val selected = chosenPredictionSet(actual, selection.setId)
         var offsets: JsonValue? = null
         var explicit = selection.offsetId != null
         if (selection.offsetId != null) {
             if (selection.offsetId.startsWith("${actual.stationId}/observed-monthly/")) {
                 val monthly = MonthlyPrediction.select(actual, selection.offsetId)
                     ?: throw InvalidArgumentException("offset_id ${selection.offsetId} is not an authenticated monthly profile of ${actual.stationId}")
-                val model = chosenDatumSet(actual, monthly.model.setId) ?: throw NoConstantsException("no usable constants")
+                val model = chosenPredictionSet(actual, monthly.model.setId) ?: throw NoConstantsException("no usable constants")
                 val sourceLicence = monthly.source["licence_id"].optionalText()
                 if (commercialOnly && (sourceLicence == null || licence(sourceLicence)?.commercialUse != true)) {
                     throw InvalidArgumentException("commercial_only refuses offset_id ${selection.offsetId}")
@@ -435,7 +438,7 @@ class Release internal constructor(
         val selection = DatumFoundation.profileSelection(profile, actual, setId, null)
         if (binNumber != null && binNumber !in 1L..9007199254740991L) throw InvalidArgumentException("bin_number must be an integer from 1 to 2^53 - 1")
         if (selection.offsetId != null) throw UnsupportedException("named current offset profiles are not implemented")
-        val selected = chosenDatumSet(actual, selection.setId)
+        val selected = chosenPredictionSet(actual, selection.setId)
         val usable = selected != null && selected.qcStatus in listOf(QcStatus.OK, QcStatus.FLAGGED)
         val offsets = actual.raw["current_offsets"].optionalArray()
         if (selection.setId == null && !usable && actual.isSubordinate && actual.raw["subordinate_offsets"] !== JsonValue.Null) {
@@ -480,6 +483,27 @@ class Release internal constructor(
     fun currentEvents(stationId: String, start: Instant, stop: Instant, binNumber: Long? = null, setId: String? = null, units: String = "m/s", profile: String? = null): CurrentEventList {
         checkOpen(); currentUnits(units); predictionWindow(start, stop)
         return currentEvents(requireStation(stationId), start, stop, binNumber, setId, units, profile)
+    }
+
+    private fun licenceReadingDisallowed(constants: ConstantSet): Boolean =
+        commercialOnly && commercialBasis == "strict" && constants.raw["fallback"]["reason"].optionalText() == "licence_reading"
+
+    private fun chosenPredictionSet(station: Station, setId: String?): ConstantSet? {
+        if (setId == null) {
+            val recommended = station.recommendedSet ?: return null
+            if (!licenceReadingDisallowed(recommended)) return recommended
+            for (status in listOf(QcStatus.OK, QcStatus.FLAGGED)) {
+                station.constantSets(includeNoConstants = true).firstOrNull {
+                    it.quantity == recommended.quantity && it.qcStatus == status && it.licence.commercialUse && !licenceReadingDisallowed(it)
+                }?.let { return it }
+            }
+            return null
+        }
+        val selected = station.constantSet(setId) ?: throw InvalidArgumentException("set_id $setId is not a set of ${station.stationId}")
+        if (commercialOnly && (!selected.licence.commercialUse || licenceReadingDisallowed(selected))) {
+            throw InvalidArgumentException("commercial_only refuses set_id $setId")
+        }
+        return selected
     }
 
     private fun chosenDatumSet(station: Station, setId: String?): ConstantSet? {
