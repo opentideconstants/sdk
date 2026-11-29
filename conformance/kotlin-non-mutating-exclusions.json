@@ -245,6 +245,110 @@
       "reason": "Contains fixture-changing driver actions: chmod."
     },
     {
+      "id": "predict-commercial-only/direct-default-basis",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/direct-default-options",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/direct-noncommercial",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/direct-strict",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/direct-unrelated",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/direct-upstream",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/followup-profile-default",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/followup-profile-strict",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/followup-profile-upstream",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/followup-reference-fallback-default",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/followup-reference-fallback-strict",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/followup-reference-fallback-upstream",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/followup-reference-nc-default",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/followup-reference-nc-no-alternative",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/followup-reference-nc-strict",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/followup-reference-nc-upstream",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/reference-default-basis",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/reference-default-options",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/reference-explicit-default-basis",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/reference-explicit-default-options",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/reference-explicit-strict",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/reference-explicit-unrelated",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/reference-explicit-upstream",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/reference-strict",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/reference-unrelated",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
+      "id": "predict-commercial-only/reference-upstream",
+      "reason": "Contains fixture-changing driver actions: write."
+    },
+    {
       "id": "predict-routing/continuous-controls",
       "reason": "Contains fixture-changing driver actions: write."
     },
