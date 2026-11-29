@@ -1319,44 +1319,119 @@ static int nonempty(const cJSON *o, const char *key)
     for (; *s; s++) if (*s != ' ' && *s != '\t' && *s != '\r' && *s != '\n') return 1;
     return 0;
 }
-static int subset_equal(const cJSON *actual, const cJSON *expected)
+typedef struct historical_buffer { unsigned char *bytes; size_t len, cap; } historical_buffer;
+static int historical_append(historical_buffer *b, const void *data, size_t n)
 {
-    const cJSON *v;
-    if (!cJSON_IsObject(actual)) return 0;
-    cJSON_ArrayForEach(v, expected) if (!cJSON_Compare(cJSON_GetObjectItemCaseSensitive(actual, v->string), v, 1)) return 0;
+    unsigned char *next; size_t cap;
+    if (n > 1048576 || b->len > 1048576 - n) return 0;
+    if (b->len + n > b->cap) {
+        cap = b->cap ? b->cap : 256;
+        while (cap < b->len + n) cap *= 2;
+        next = realloc(b->bytes, cap); if (!next) return 0;
+        b->bytes = next; b->cap = cap;
+    }
+    memcpy(b->bytes + b->len, data, n); b->len += n;
     return 1;
+}
+static int historical_count(historical_buffer *b, size_t n)
+{
+    unsigned char bytes[4];
+    if (n > UINT32_MAX) return 0;
+    bytes[0] = (unsigned char)(n >> 24); bytes[1] = (unsigned char)(n >> 16);
+    bytes[2] = (unsigned char)(n >> 8); bytes[3] = (unsigned char)n;
+    return historical_append(b, bytes, 4);
+}
+static int historical_key_cmp(const void *a, const void *b)
+{ return strcmp((*(const cJSON *const *)a)->string, (*(const cJSON *const *)b)->string); }
+static int historical_encode(historical_buffer *b, const cJSON *v)
+{
+    const cJSON *item; const cJSON **items; size_t n, i; unsigned char bytes[8]; uint64_t bits; double number;
+    if (cJSON_IsNull(v)) return historical_append(b, "Z", 1);
+    if (cJSON_IsTrue(v)) return historical_append(b, "T", 1);
+    if (cJSON_IsFalse(v)) return historical_append(b, "F", 1);
+    if (cJSON_IsNumber(v)) {
+        number = v->valuedouble; if (!isfinite(number)) return 0;
+        if (number == 0) number = 0;
+        memcpy(&bits, &number, sizeof bits);
+        for (i = 0; i < 8; i++) bytes[i] = (unsigned char)(bits >> (56 - i * 8));
+        return historical_append(b, "N", 1) && historical_append(b, bytes, 8);
+    }
+    if (cJSON_IsString(v)) {
+        n = otc__jstr_len(v);
+        return historical_append(b, "S", 1) && historical_count(b, n) && historical_append(b, v->valuestring, n);
+    }
+    if (cJSON_IsArray(v)) {
+        n = (size_t)cJSON_GetArraySize(v);
+        if (!historical_append(b, "A", 1) || !historical_count(b, n)) return 0;
+        cJSON_ArrayForEach(item, v) if (!historical_encode(b, item)) return 0;
+        return 1;
+    }
+    if (!cJSON_IsObject(v)) return 0;
+    n = (size_t)cJSON_GetArraySize(v);
+    items = calloc(n ? n : 1, sizeof *items); if (!items) return 0;
+    i = 0; cJSON_ArrayForEach(item, v) { if (!item->string) { free(items); return 0; } items[i++] = item; }
+    qsort(items, n, sizeof *items, historical_key_cmp);
+    if (!historical_append(b, "O", 1) || !historical_count(b, n)) { free(items); return 0; }
+    for (i = 0; i < n; i++) {
+        size_t len = strlen(items[i]->string);
+        if (!historical_append(b, "S", 1) || !historical_count(b, len) || !historical_append(b, items[i]->string, len) || !historical_encode(b, items[i])) { free(items); return 0; }
+    }
+    free(items); return 1;
+}
+static int historical_fields(cJSON *target, const cJSON *source, const char *const *keys)
+{
+    const cJSON *v; size_t i;
+    if (!cJSON_IsObject(source)) return 0;
+    for (i = 0; keys[i]; i++) {
+        v = cJSON_GetObjectItemCaseSensitive(source, keys[i]);
+        if (!v || !cJSON_AddItemReferenceToObject(target, keys[i], (cJSON *)v)) return 0;
+    }
+    return 1;
+}
+static int historical_projection(const cJSON *off, const char *anchor)
+{
+    static const char *const top[] = {"offset_id", "source", "source_type", "source_version", "source_record_id", "qc_status", "reference_station_id", "height_adjusted_type", "time_offset_high_min", "time_offset_low_min", "height_offset_high", "height_offset_low", "datum", NULL};
+    static const char *const vk[] = {"publication_year", "source_lifecycle", "current_validity", "current_accuracy", "removal_events", NULL};
+    static const char *const pk[] = {"source_manifest_sha256", "book", "annual_table_row", "printed_page", "pdf_page", "raw_row_text", NULL};
+    static const char *const ck[] = {"legacy_id", "status", "modern_alias_verified", NULL};
+    static const char *const rk[] = {"noaa_id", "station_id", "mapping_status", NULL};
+    const cJSON *prov = otc__jget(off, "provenance");
+    cJSON *root = cJSON_CreateObject(), *v = cJSON_CreateObject(), *p = cJSON_CreateObject(), *cross = cJSON_CreateObject(), *ref = cJSON_CreateObject();
+    historical_buffer b = {0}; char hex[65]; int ok = 0;
+    if (!root || !v || !p || !cross || !ref || !historical_fields(root, off, top) || !historical_fields(v, otc__jget(off, "vintage"), vk) || !historical_fields(p, prov, pk) || !historical_fields(cross, otc__jget(prov, "id_crosswalk"), ck) || !historical_fields(ref, otc__jget(prov, "reference_binding"), rk)) goto done;
+    if (!cJSON_AddItemToObject(root, "vintage", v)) goto done;
+    v = NULL;
+    if (!cJSON_AddItemToObject(p, "id_crosswalk", cross)) goto done;
+    cross = NULL;
+    if (!cJSON_AddItemToObject(p, "reference_binding", ref)) goto done;
+    ref = NULL;
+    if (!cJSON_AddItemToObject(root, "provenance", p)) goto done;
+    p = NULL;
+    if (!historical_append(&b, "OTC-HISTORICAL-FIXED-V1", sizeof "OTC-HISTORICAL-FIXED-V1") || !historical_encode(&b, root)) goto done;
+    otc__sha256_mem(b.bytes, b.len, hex); ok = !strcmp(hex, anchor);
+done:
+    free(b.bytes); cJSON_Delete(root); cJSON_Delete(v); cJSON_Delete(p); cJSON_Delete(cross); cJSON_Delete(ref);
+    return ok;
 }
 int otc__historical_valid(const cJSON *off)
 {
     const cJSON *vintage = otc__jget(off, "vintage"), *prov = otc__jget(off, "provenance"), *fallback = otc__jget(off, "fallback"), *flags = otc__jget(off, "qc_flags"), *flag;
     const char *id = otc__jstr(off, "offset_id"), *text = NULL;
-    cJSON *expected = NULL, *raw = NULL;
-    int valid = 0;
-    if (id && !strcmp(id, "noaa-2020-atlantic-table2-2513")) text = NULL;
-    if (id && !strcmp(id, "noaa-2020-pacific-table2-517")) text = NULL;
+    cJSON *raw = NULL;
+    int valid;
+    if (id && !strcmp(id, "noaa-2020-atlantic-table2-2513")) text = "b1e50c3627bc23655796779d408e5e6a64118ad067c8a1b7aaf3bac4aadcd160";
+    if (id && !strcmp(id, "noaa-2020-pacific-table2-517")) text = "d852f7cc264fd813be51c05fabf7d1981b2db4965a3648da94c0a2dedc5ec185";
     if (!text || !nonempty(off, "licence_id") || !cJSON_IsArray(flags) || cJSON_GetArraySize(flags) != 1) return 0;
     flag = cJSON_GetArrayItem(flags, 0);
     if (!otc__jstr_is(otc__jstr_item(flag, "flag"), "fallback:historical_offsets") || (cJSON_GetObjectItemCaseSensitive(flag, "reason") && !nonempty(flag, "reason")) || !otc__jstr_is(otc__jstr_item(fallback, "reason"), "historical_offsets") || (cJSON_GetObjectItemCaseSensitive(fallback, "basis") && !nonempty(fallback, "basis")) || (cJSON_GetObjectItemCaseSensitive(fallback, "otc_finding") && !nonempty(fallback, "otc_finding")) || cJSON_GetObjectItemCaseSensitive(fallback, "preferred_set_id")) return 0;
-    expected = otc__json_parse(text, strlen(text));
-    if (!expected) return 0;
-    valid = subset_equal(off, expected) && subset_equal(vintage, otc__jget(expected, "vintage")) && subset_equal(prov, otc__jget(expected, "provenance"));
-    /* Nested vintages/provenance allow additive metadata, so compare their prescribed subset separately. */
-    if (!valid) {
-        const cJSON *x;
-        valid = cJSON_IsObject(off);
-        cJSON_ArrayForEach(x, expected) if (strcmp(x->string, "vintage") && strcmp(x->string, "provenance") && !cJSON_Compare(cJSON_GetObjectItemCaseSensitive(off, x->string), x, 1)) valid = 0;
-        valid = valid && subset_equal(vintage, otc__jget(expected, "vintage")) && subset_equal(prov, otc__jget(expected, "provenance"));
-    }
-    cJSON_Delete(expected);
+    valid = historical_projection(off, text);
     if (!valid || !hashes(otc__jget(prov, "input_sha256")) || (cJSON_GetObjectItemCaseSensitive(prov, "acceptance_report_sha256") && !digest_string(otc__jget(prov, "acceptance_report_sha256")))) return 0;
     { const char *eq = otc__jstr(vintage, "reference_2020_equivalence");
       const cJSON *sha = cJSON_GetObjectItemCaseSensitive(vintage, "reference_2020_equivalence_sha256");
       if (!eq || (strcmp(eq, "not_checked") && strcmp(eq, "matched_at_publisher_precision") && strcmp(eq, "disagrees"))) return 0;
       if (!strcmp(eq, "not_checked") ? sha != NULL : !digest_string(sha)) return 0; }
     { const cJSON *cross = otc__jget(prov, "id_crosswalk"), *binding = otc__jget(prov, "reference_binding");
-      const char *legacy = !strcmp(id, "noaa-2020-atlantic-table2-2513") ? "REDACTED-A" : "REDACTED-B";
-      const char *noaa = !strcmp(id, "noaa-2020-atlantic-table2-2513") ? "0000001" : "0000002";
-      if (!hashes(otc__jget(cross, "evidence_sha256")) || !hashes(otc__jget(binding, "evidence_sha256")) || !otc__jstr_is(otc__jstr_item(cross, "legacy_id"), legacy) || !otc__jstr_is(otc__jstr_item(cross, "status"), "inferred") || !cJSON_IsFalse(otc__jget(cross, "modern_alias_verified")) || !otc__jstr_is(otc__jstr_item(binding, "noaa_id"), noaa) || !otc__jstr_is(otc__jstr_item(binding, "station_id"), otc__jstr(off, "reference_station_id")) || !otc__jstr_is(otc__jstr_item(binding, "mapping_status"), "primary_name_position")) return 0; }
+      if (!hashes(otc__jget(cross, "evidence_sha256")) || !hashes(otc__jget(binding, "evidence_sha256")) || !otc__jstr_is(otc__jstr_item(binding, "station_id"), otc__jstr(off, "reference_station_id"))) return 0; }
     text = otc__jstr(prov, "raw_values_json");
     if (!text) return 0;
     raw = otc__json_parse(text, strlen(text));

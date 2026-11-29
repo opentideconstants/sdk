@@ -247,6 +247,49 @@ internal extension Reader {
     static func checkQcValues(_ values: JSONValue) throws {
         if values.object.values.contains(where: { !$0.isNull && $0.number == nil }) { throw OpenTideConstantsError.invalidRelease("qc value nonnumeric") }
     }
+    private static func historicalProjectionDigest(_ value: JSONValue) throws -> String {
+        func fields(_ value: JSONValue, _ keys: [String]) throws -> [String: JSONValue] {
+            guard case .object(let source) = value else { throw OpenTideConstantsError.invalidRelease("invalid historical projection") }
+            var result: [String: JSONValue] = [:]
+            for key in keys {
+                guard let field = source[key] else { throw OpenTideConstantsError.invalidRelease("missing historical projection field") }
+                result[key] = field
+            }
+            return result
+        }
+        var projected = try fields(value, ["offset_id", "source", "source_type", "source_version", "source_record_id", "qc_status", "reference_station_id", "height_adjusted_type", "time_offset_high_min", "time_offset_low_min", "height_offset_high", "height_offset_low", "datum"])
+        projected["vintage"] = .object(try fields(value["vintage"], ["publication_year", "source_lifecycle", "current_validity", "current_accuracy", "removal_events"]))
+        let provenance = value["provenance"]
+        var sub = try fields(provenance, ["source_manifest_sha256", "book", "annual_table_row", "printed_page", "pdf_page", "raw_row_text"])
+        sub["id_crosswalk"] = .object(try fields(provenance["id_crosswalk"], ["legacy_id", "status", "modern_alias_verified"]))
+        sub["reference_binding"] = .object(try fields(provenance["reference_binding"], ["noaa_id", "station_id", "mapping_status"]))
+        projected["provenance"] = .object(sub)
+        var bytes = Data("OTC-HISTORICAL-FIXED-V1\0".utf8)
+        func count(_ value: Int) throws {
+            guard let n = UInt32(exactly: value) else { throw OpenTideConstantsError.invalidRelease("historical projection too large") }
+            bytes.append(contentsOf: (0..<4).reversed().map { UInt8(truncatingIfNeeded: n >> ($0 * 8)) })
+        }
+        func encode(_ value: JSONValue) throws {
+            switch value {
+            case .null: bytes.append(90)
+            case .bool(let b): bytes.append(b ? 84 : 70)
+            case .integer(let n): try encode(.number(Double(n)))
+            case .number(let n):
+                guard n.isFinite else { throw OpenTideConstantsError.invalidRelease("nonfinite historical number") }
+                bytes.append(78); let bits = (n == 0 ? 0.0 : n).bitPattern
+                bytes.append(contentsOf: (0..<8).reversed().map { UInt8(truncatingIfNeeded: bits >> ($0 * 8)) })
+            case .string(let s):
+                let text = Array(s.utf8); bytes.append(83); try count(text.count); bytes.append(contentsOf: text)
+            case .array(let a):
+                bytes.append(65); try count(a.count); for v in a { try encode(v) }
+            case .object(let o):
+                bytes.append(79); try count(o.count)
+                for key in o.keys.sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) { try encode(.string(key)); try encode(o[key]!) }
+            }
+        }
+        try encode(.object(projected))
+        return SHA256.digest(bytes)
+    }
     static func historical(_ d: JSONValue) throws {
         try check(d,_offset_types,"offsets")
         let marked=d.object.keys.contains("offset_id") || d["fallback"]["reason"].string == "historical_offsets" || d["qc_flags"].array.contains { $0["flag"].string == "fallback:historical_offsets" }
@@ -257,10 +300,8 @@ internal extension Reader {
         func require(_ ok: Bool, _ field: String) throws { if !ok { throw OpenTideConstantsError.invalidRelease("invalid historical \(field)") } }
         let atlantic=d["offset_id"].string == "noaa-2020-atlantic-table2-2513"
         try require(atlantic || d["offset_id"].string == "noaa-2020-pacific-table2-517","offset_id")
-        try require(false,"historical facts redacted");let book=atlantic ? "atlantic":"pacific",row=atlantic ? 1:2
-        let expected:[String:JSONValue] = ["source":.string("noaa"),"source_type":.string("official"),"source_version":.string("redacted-source"),"source_record_id":.string("redacted-source/\(book)/Table2/\(row)"),"qc_status":.string("flagged"),"reference_station_id":.string(atlantic ? "OTC-00000001":"OTC-00000002"),"height_adjusted_type":.string(atlantic ? "R":"A")]
-        for (k,v) in expected { try require(d[k]==v,k) }
-        for (k,v) in [("time_offset_high_min",atlantic ? 0.0 : 0.0),("time_offset_low_min",atlantic ? 0.0 : 0.0),("height_offset_high",atlantic ? 0.0 : 0.0),("height_offset_low",atlantic ? 0.0 : 0.0)] { try require(d[k].number == v,k) }
+        let anchor = atlantic ? "b1e50c3627bc23655796779d408e5e6a64118ad067c8a1b7aaf3bac4aadcd160" : "d852f7cc264fd813be51c05fabf7d1981b2db4965a3648da94c0a2dedc5ec185"
+        try require(try historicalProjectionDigest(d) == anchor,"fixed profile")
         func text(_ v:JSONValue) -> Bool { v.string?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty == false }
         func digest(_ v:JSONValue) -> Bool { v.string?.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil }
         func hashes(_ v:JSONValue) -> Bool { !v.array.isEmpty && v.array.allSatisfy(digest) && Set(v.array.compactMap(\.string)).count==v.array.count }
@@ -268,23 +309,15 @@ internal extension Reader {
         try require(d["qc_flags"].array.count==1 && d["qc_flags"].array[0]["flag"].string=="fallback:historical_offsets" && (!d["qc_flags"].array[0].object.keys.contains("reason") || text(d["qc_flags"].array[0]["reason"])),"qc_flags")
         let f=d["fallback"]
         try require(f["reason"].string=="historical_offsets" && (!f.object.keys.contains("basis") || text(f["basis"])) && (!f.object.keys.contains("otc_finding") || text(f["otc_finding"])) && !f.object.keys.contains("preferred_set_id"),"fallback")
-        let datum:JSONValue = .object(["zero":.string("chart_datum"),"chart_datum":.string("mllw"),"named":.object(["mllw":.number(0)]),"basis":.object(["mllw":.object(["kind":.string("published"),"method":.string("source"),"source_name":.string("MLLW")])])])
-        try require(d["datum"]["zero"]==datum["zero"] && d["datum"]["chart_datum"]==datum["chart_datum"] && d["datum"]["named"]["mllw"].number==0 && d["datum"]["named"].object.count==1 && d["datum"]["basis"]==datum["basis"] && d["datum"].object.count==4,"datum")
         let v=d["vintage"]
-        try require(v["publication_year"].number==2000 && v["source_lifecycle"].string=="retired" && v["current_validity"].string=="unestablished" && v["current_accuracy"].string=="unverified","vintage")
-        let removals:[(String,String)] = atlantic ? [("2000-01-01T00:00:00","REDACTED-A")] : [("2000-01-01T00:00:00","REDACTED-B"),("2000-01-01T00:00:00","REDACTED-B")]
-        let er=removals.map { t,n in JSONValue.object(["source_clock_timestamp":.string(t),"name":.string(n),"operation":.string("Removed"),"source_timezone":.null,"evidence_sha256":.string("0000000000000000000000000000000000000000000000000000000000000000")]) }
-        try require(v["removal_events"] == .array(er),"removal_events")
         let eq=v["reference_2020_equivalence"].string ?? ""
         try require(["not_checked","matched_at_publisher_precision","disagrees"].contains(eq),"equivalence")
         try require(eq=="not_checked" ? !v.object.keys.contains("reference_2020_equivalence_sha256") : digest(v["reference_2020_equivalence_sha256"]),"equivalence digest")
         let p=d["provenance"]
-        try require(p["source_manifest_sha256"].string=="0000000000000000000000000000000000000000000000000000000000000000" && p["book"].string==book && p["annual_table_row"].number==Double(row) && p["printed_page"].number==Double(atlantic ? 0:0) && p["pdf_page"].number==Double(atlantic ? 0:0),"source binding")
-        let rawRow=atlantic ? "REDACTED_HISTORICAL_ROW" : "REDACTED_HISTORICAL_ROW"
-        try require(p["raw_row_text"].string==rawRow && hashes(p["input_sha256"]) && (!p.object.keys.contains("acceptance_report_sha256") || digest(p["acceptance_report_sha256"])),"source hashes/row")
+        try require(hashes(p["input_sha256"]) && (!p.object.keys.contains("acceptance_report_sha256") || digest(p["acceptance_report_sha256"])),"source hashes")
         let cross=p["id_crosswalk"],ref=p["reference_binding"]
-        try require(cross["legacy_id"].string==(atlantic ? "REDACTED-A":"REDACTED-B") && cross["status"].string=="inferred" && cross["modern_alias_verified"].bool==false && hashes(cross["evidence_sha256"]),"crosswalk")
-        try require(ref["noaa_id"].string==(atlantic ? "0000001":"0000002") && ref["station_id"]==d["reference_station_id"] && ref["mapping_status"].string=="primary_name_position" && hashes(ref["evidence_sha256"]),"reference binding")
+        try require(hashes(cross["evidence_sha256"]),"crosswalk")
+        try require(ref["station_id"]==d["reference_station_id"] && hashes(ref["evidence_sha256"]),"reference binding")
         guard let raw=p["raw_values_json"].string,let parsed=try? JSONValue.parse(Data(raw.utf8)),case .object=parsed else { throw OpenTideConstantsError.invalidRelease("historical raw_values_json not object") }
     }
     static func read(_ path:URL) throws -> Data {
