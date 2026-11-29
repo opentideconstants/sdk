@@ -120,6 +120,7 @@ static otc_status select_reference(context *c, const cJSON *offsets, const char 
 {
     otc_status st;
     size_t i;
+    const otc_set *rejected = NULL;
     const char *id = otc__jstr(offsets, "reference_station_id");
     st = otc_station(c->rel, id, &c->reference);
     if (st != OTC_OK && st != OTC_E_NOT_FOUND) return st;
@@ -129,8 +130,15 @@ static otc_status select_reference(context *c, const cJSON *offsets, const char 
         if (predict_usable(s) && (!c->rel->commercial_only || c->rel->commercial_upstream ||
             !is(otc__jget(s->json, "fallback"), "reason", "licence_reading")) && is(s->json, "quantity", quantity) &&
             ((!strcmp(quantity, "water_level") && is(s->json, "source", "noaa")) ||
-             (!strcmp(quantity, "current") && bin_row(c->reference, otc__jget(s->json, "current_bins"), bin)))) { c->set = s; break; }
+             (!strcmp(quantity, "current") && bin_row(c->reference, otc__jget(s->json, "current_bins"), bin)))) {
+            if (c->rel->commercial_only && !c->rel->commercial_upstream && (!s->lic || !s->lic->commercial_use)) {
+                if (!rejected) rejected = s;
+                continue;
+            }
+            c->set = s; break;
+        }
     }
+    if (!c->set) c->set = rejected;
     if (!c->set) return otc__fail(c->rel, OTC_E_REFERENCE_UNAVAILABLE, "reference %s has no usable set", id ? id : "(null)");
     if (c->rel->commercial_only) {
         const char *own_id = otc__jstr(offsets, "licence_id");

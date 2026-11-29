@@ -109,6 +109,74 @@ static void test_strict_prediction_fallback(const char *path)
     otc_station_free(reference); otc_station_free(subordinate); otc_close(release);
 }
 
+static void test_strict_reference_choice(const char *dir, const char *path)
+{
+    char *meta_path = test_join(dir, "OTC_20991231.7.meta.json"), *text, *line, *next, *encoded;
+    FILE *file = fopen(meta_path, "rb"), *out;
+    long size;
+    cJSON *meta, *licence;
+    otc_open_options open_options;
+    otc_predict_opts options;
+    otc_prediction_info info;
+    otc_release *release = NULL;
+    otc_station_t *subordinate = NULL;
+    otc_height_t height;
+    otc_extreme_t events[16];
+    int64_t when = INT64_C(1798804800);
+    size_t count;
+    otc_status first;
+    if (!file) exit(2);
+    fseek(file, 0, SEEK_END); size = ftell(file); rewind(file);
+    text = malloc((size_t)size + 1); if (!text) exit(2);
+    if (fread(text, 1, (size_t)size, file) != (size_t)size) exit(2);
+    text[size] = '\0'; fclose(file); meta = cJSON_Parse(text); free(text);
+    if (!meta) exit(2);
+    licence = cJSON_Parse("{\"licence_id\":\"synthetic-nc\",\"commercial_use\":false,\"spdx\":\"LicenseRef-Test\",\"provider\":\"Test\",\"attribution\":\"Test\",\"restriction\":\"Test\",\"terms_url\":\"https://example.org\"}");
+    cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(meta, "licences"), licence);
+    encoded = cJSON_PrintUnformatted(meta); test_write(dir, "OTC_20991231.7.meta.json", encoded);
+    free(encoded); cJSON_Delete(meta); free(meta_path);
+    file = fopen(path, "rb"); if (!file) exit(2);
+    fseek(file, 0, SEEK_END); size = ftell(file); rewind(file);
+    text = malloc((size_t)size + 1); if (!text) exit(2);
+    if (fread(text, 1, (size_t)size, file) != (size_t)size) exit(2);
+    text[size] = '\0'; fclose(file); out = fopen(path, "wb"); if (!out) exit(2);
+    for (line = text; *line; line = next) {
+        cJSON *station, *sets, *set, *later;
+        const cJSON *id;
+        next = strchr(line, '\n'); if (next) *next++ = '\0'; else next = line + strlen(line);
+        station = cJSON_Parse(line); if (!station) exit(2);
+        id = cJSON_GetObjectItemCaseSensitive(station, "station_id");
+        sets = cJSON_GetObjectItemCaseSensitive(station, "constant_sets");
+        if (cJSON_IsString(id) && !strcmp(id->valuestring, "OTC-P-0001")) {
+            set = cJSON_GetArrayItem(sets, 0); later = cJSON_Duplicate(set, 1);
+            cJSON_ReplaceItemInObjectCaseSensitive(set, "licence_id", cJSON_CreateString("synthetic-nc"));
+            cJSON_ReplaceItemInObjectCaseSensitive(later, "set_id", cJSON_CreateString("OTC-P-0001/noaa-z"));
+            cJSON_AddItemToArray(sets, later);
+            cJSON_ReplaceItemInObjectCaseSensitive(station, "recommended_set_id", cJSON_CreateString("OTC-P-0001/gesla-fit"));
+        } else if (cJSON_IsString(id) && !strcmp(id->valuestring, "OTC-P-0035")) {
+            cJSON_ReplaceItemInObjectCaseSensitive(station, "constant_sets", cJSON_CreateArray());
+            cJSON_ReplaceItemInObjectCaseSensitive(station, "recommended_set_id", cJSON_CreateNull());
+        }
+        encoded = cJSON_PrintUnformatted(station); if (!encoded) exit(2);
+        fprintf(out, "%s\n", encoded); free(encoded); cJSON_Delete(station);
+    }
+    fclose(out); free(text);
+    otc_open_options_init(&open_options); open_options.commercial_only = true;
+    CHECK_STATUS(otc_open_file(path, &open_options, &release), OTC_OK);
+    if (!release) return;
+    CHECK_STATUS(otc_require_station(release, "OTC-P-0035", &subordinate), OTC_OK);
+    otc_predict_opts_init(&options); otc_prediction_info_init(&info); options.info = &info;
+    first = otc_heights_at(release, subordinate, &options, &when, 1, &height);
+    if (first == OTC_E_NOT_BUILT) {
+        otc_prediction_info_clear(&info); otc_station_free(subordinate); otc_close(release); return;
+    }
+    CHECK_STATUS(first, OTC_OK);
+    CHECK(info.set_id && !strcmp(info.set_id, "OTC-P-0001/noaa-z"));
+    CHECK_STATUS(otc_extremes(release, subordinate, &options, when, when + 86400, events, 16, &count), OTC_OK);
+    CHECK(info.set_id && !strcmp(info.set_id, "OTC-P-0001/noaa-z"));
+    otc_prediction_info_clear(&info); otc_station_free(subordinate); otc_close(release);
+}
+
 static const cJSON *get(const cJSON *object, const char *key)
 {
     return cJSON_GetObjectItemCaseSensitive(object, key);
@@ -316,6 +384,9 @@ int main(void)
     CHECK(string_is(after_close, "station_id", "OTC-P-0035"));
     cJSON_Delete(after_close); free(owned);
     test_strict_prediction_fallback(path);
+    write_chunks(dir, "OTC_20991231.7.meta.json", meta_chunks, sizeof meta_chunks / sizeof meta_chunks[0]);
+    write_chunks(dir, "OTC_20991231.7.jsonl", station_chunks, sizeof station_chunks / sizeof station_chunks[0]);
+    test_strict_reference_choice(dir, path);
     meta_path = test_join(dir, "OTC_20991231.7.meta.json");
     remove(path); remove(meta_path);
     free(path); free(meta_path);
