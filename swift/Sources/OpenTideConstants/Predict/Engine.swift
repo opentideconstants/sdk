@@ -129,9 +129,16 @@ internal enum Predict {
     }
     static func reference(_ release: Release, offsets: JSONValue, quantity: Quantity, binNumber: Int64? = nil) throws -> (Station, ConstantSet) {
         let id = offsets["reference_station_id"].string ?? ""
-        guard let station = try release.station(stationId: id), let constants = station.constantSets(includeNoConstants: true).first(where: { cs in
+        guard let station = try release.station(stationId: id) else {
+            throw OpenTideConstantsError.referenceUnavailable("reference \(id) has no usable set", ["reference_station_id": .string(id)])
+        }
+        let candidates = station.constantSets(includeNoConstants: true).filter { cs in
             cs.quantity == quantity && [.ok, .flagged].contains(cs.qcStatus) && (quantity == .waterLevel ? cs.source == "noaa" : cs.raw["current_bins"].array.contains { $0["bin"].integer == binNumber })
-        }) else { throw OpenTideConstantsError.referenceUnavailable("reference \(id) has no usable set", ["reference_station_id": .string(id)]) }
+        }
+        let selected = release.commercialOnly && release.commercialBasis == "strict"
+            ? candidates.first(where: { release.commerciallyEligible($0.raw) }) ?? candidates.first
+            : candidates.first
+        guard let constants = selected else { throw OpenTideConstantsError.referenceUnavailable("reference \(id) has no usable set", ["reference_station_id": .string(id)]) }
         if !release.commerciallyEligible(constants.raw) {
             throw OpenTideConstantsError.referenceUnavailable("commercial_only refuses reference set", ["reference_station_id": .string(id)])
         }
@@ -345,7 +352,13 @@ internal enum Predict {
         try release.checkOpen()
         try release.own(supplied)
         let station = try release.requireStation(stationId: supplied.stationId)
-        let selection = try profileSelection(profile, station: station, setId: setId, offsetId: offsetId)
+        var selection = try profileSelection(profile, station: station, setId: setId, offsetId: offsetId)
+        if release.commercialOnly, release.commercialBasis == "strict",
+           profile == nil, setId == nil, offsetId == nil, let boundId = selection.0,
+           let bound = station.constantSet(setId: boundId), !release.commerciallyEligible(bound.raw) {
+            // The implicit binding cannot describe a different eligible model.
+            selection = (nil, nil, nil, nil, nil, nil)
+        }
         let setId = selection.0
         var offsetId = selection.5
         try options(binNumber)
