@@ -827,8 +827,13 @@ def _reference(release, offsets, quantity, bin_number=None):
     station = release.station(ident)
     constants = None
     if station is not None:
-        constants = next((s for s in station.constant_sets(include_no_constants=True) if s.quantity == quantity and s.qc_status in ('ok', 'flagged') and
-                          ((s.source == 'noaa') if quantity == 'water_level' else any(b.get('bin') == bin_number for b in s.raw.get('current_bins') or ()))), None)
+        candidates = (s for s in station.constant_sets(include_no_constants=True) if s.quantity == quantity and s.qc_status in ('ok', 'flagged') and
+                      ((s.source == 'noaa') if quantity == 'water_level' else any(b.get('bin') == bin_number for b in s.raw.get('current_bins') or ())))
+        constants = next(candidates, None)
+        if constants is not None and release._commercial_only and release._commercial_basis == 'strict' and (
+                constants.licence.commercial_use is not True or _licence_reading_disallowed(release, constants)):
+            constants = next((s for s in candidates if s.licence.commercial_use is True and
+                              not _licence_reading_disallowed(release, s)), constants)
     if constants is None:
         raise X.ReferenceUnavailableError(f'reference {ident} has no usable set', reference_station_id=ident)
     if _licence_reading_disallowed(release, constants):

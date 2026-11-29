@@ -1206,7 +1206,7 @@ class Release:
                                        f"{self.datestamp}")
 
     def _profile_selection(self, station, profile, set_id, offset_id=None):
-        from ._predict._engine import _station, _validate_offset_arguments
+        from ._predict._engine import _licence_reading_disallowed, _station, _validate_offset_arguments
         _validate_offset_arguments(offset_id, set_id)
         if profile is not None and profile not in ('observed-best', 'official'):
             raise InvalidArgumentError('unknown prediction profile')
@@ -1224,6 +1224,11 @@ class Release:
             raise InvalidArgumentError('offset_id conflicts with prediction profile')
         effective_id = set_id if set_id is not None else (selected_id if binding is not None else None)
         effective_offset = offset_id if offset_id is not None else selected_offset
+        if profile is None and set_id is None and offset_id is None and binding is not None and effective_id is not None:
+            model = candidate.constant_set(effective_id)
+            if model is not None and self._commercial_only and self._commercial_basis == 'strict' and (model.licence.commercial_use is not True or _licence_reading_disallowed(self, model)):
+                effective_id = None
+                binding = {'_commercial_fallback': True}
         return candidate, effective_id, effective_offset, selected_profile, binding
 
     def _profile_result(self, result, candidate, selected_profile, binding):
@@ -1232,8 +1237,9 @@ class Release:
         offsets = _subordinate_offset_models(candidate.raw).get(getattr(result, 'offset_id', None))
         if model is None and offsets is None:
             return result
-        return replace(result, requested_profile=selected_profile, resolved_profile=selected_profile,
-                       selection_status=(binding.get('selection_status') if binding is not None else 'unmeasured') if selected_profile else None,
+        commercial_fallback = binding is not None and binding.get('_commercial_fallback') is True
+        return replace(result, requested_profile=selected_profile, resolved_profile=None if commercial_fallback else selected_profile,
+                       selection_status=('unmeasured' if commercial_fallback else (binding.get('selection_status') if binding is not None else 'unmeasured')) if selected_profile else None,
                        selection_evidence=binding.get('selection_evidence') if binding is not None else None,
                        source=model.source if model is not None else offsets.get('source') or result.source)
 
