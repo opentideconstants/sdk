@@ -110,13 +110,29 @@ def _window(start, stop, step_s=_NO_STEP):
     return start, stop
 
 
+def _licence_reading_disallowed(release, constants):
+    fallback = constants.raw.get('fallback') or {}
+    return release._commercial_only and release._commercial_basis == 'strict' and fallback.get('reason') == 'licence_reading'
+
+
 def _chosen(release, station, set_id):
     if set_id is None:
-        return station.recommended_set
+        recommended = station.recommended_set
+        if recommended is None or not _licence_reading_disallowed(release, recommended):
+            return recommended
+        if recommended.quantity is None:
+            return None
+        for status in ('ok', 'flagged'):
+            for row in station.raw.get('constant_sets') or ():
+                candidate = station.constant_set(row.get('set_id'))
+                if (candidate is not None and candidate.quantity == recommended.quantity and candidate.qc_status == status
+                        and candidate.licence.commercial_use is True and not _licence_reading_disallowed(release, candidate)):
+                    return candidate
+        return None
     constants = station.constant_set(set_id)
     if constants is None:
         raise X.InvalidArgumentError(f'set_id {set_id!r} is not a set of {station.station_id}')
-    if release._commercial_only and constants.licence.commercial_use is not True:
+    if release._commercial_only and (constants.licence.commercial_use is not True or _licence_reading_disallowed(release, constants)):
         raise X.InvalidArgumentError(f'commercial_only refuses set_id {set_id!r}')
     return constants
 
@@ -815,6 +831,8 @@ def _reference(release, offsets, quantity, bin_number=None):
                           ((s.source == 'noaa') if quantity == 'water_level' else any(b.get('bin') == bin_number for b in s.raw.get('current_bins') or ()))), None)
     if constants is None:
         raise X.ReferenceUnavailableError(f'reference {ident} has no usable set', reference_station_id=ident)
+    if _licence_reading_disallowed(release, constants):
+        raise X.ReferenceUnavailableError(f'commercial_only refuses reference set {constants.set_id}', reference_station_id=ident)
     if release._commercial_only:
         for licence_id in (offsets.get('licence_id'), constants.licence.licence_id):
             licence = release.licence(licence_id) if licence_id else None
