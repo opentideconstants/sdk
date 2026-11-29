@@ -1409,6 +1409,13 @@ class Release:
         model and follows prediction's recommended-first, then set-ID reference selection, with the release's
         commercial policy."""
         eff = self._effective[e["station_id"]] if offsets is None else None
+        if eff is not None and self._commercial_only and self._commercial_basis == 'strict':
+            from ._predict._engine import _chosen, _licence_reading_disallowed
+            station = self.station(e['station_id'])
+            selected = station.constant_set(eff)
+            if selected is not None and _licence_reading_disallowed(self, selected):
+                alternative = _chosen(self, station, None)
+                eff = alternative.set_id if alternative is not None else None
         if eff is not None:
             return [next(cs["licence_id"] for cs in e["sets"] if cs["set_id"] == eff)]
         if offsets is not None:
@@ -1419,6 +1426,15 @@ class Release:
         ref = self._by_id.get(e["reference_station_id"])
         if ref is None:
             return []
+        if self._commercial_only and self._commercial_basis == 'strict':
+            from ._predict._engine import _reference
+            from ._errors import ReferenceUnavailableError
+            try:
+                _, constants = _reference(self, {'reference_station_id': e['reference_station_id'],
+                                                  'licence_id': e['offsets_licence_id']}, 'water_level')
+            except ReferenceUnavailableError:
+                return []
+            return [constants.licence.licence_id] + ([e['offsets_licence_id']] if e['offsets_licence_id'] else [])
         refset = self._retained_reference_set(ref) if offsets is not None else next((cs for cs in ref["sets"]
             if cs.get("source") == _OFFSETS_SOURCE and cs.get("qc_status") in _USABLE
             and _typed(E.Quantity, cs.get("quantity")) == "water_level"), None)
