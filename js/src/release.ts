@@ -1553,8 +1553,14 @@ get historicalOffsetsPolicy()
         const ref = refId === null ? undefined : this.#byId.get(refId);
         if (!ref) return [];
         this.#policyEntry(ref);
-        const refSet = offsets !== null ? this.#retainedReferenceSet(ref) : ref.stored.sets.find((cs) => cs.source === OFFSETS_SOURCE && en(cs.quantity, QUANTITIES) === "water_level"
-            && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status));
+        const strict = this.#commercialOnly && this.#commercialBasis === 'strict';
+        const recommended = this._recommendedId(ref);
+        const refSet = strict ? ref.stored.sets
+            .filter(cs => cs.source === OFFSETS_SOURCE && cs.quantity === 'water_level' && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status)
+                && cs.fallback?.['reason'] !== 'licence_reading' && this.#commercial(cs.licence_id))
+            .sort((a, b) => Number(b.set_id === recommended) - Number(a.set_id === recommended) || cmp(a.set_id ?? '', b.set_id ?? ''))[0]
+            : offsets !== null ? this.#retainedReferenceSet(ref) : ref.stored.sets.find((cs) => cs.source === OFFSETS_SOURCE && en(cs.quantity, QUANTITIES) === "water_level"
+                && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status));
         if (!refSet || refSet.licence_id === null) return [];
         const out = [refSet.licence_id, ...(licence ? [licence] : [])];
         return !this.#commercialOnly || out.every((id) => this.#commercial(id)) ? out : [];
