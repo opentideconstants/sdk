@@ -989,7 +989,9 @@ class OpenTideConstants
             candidate.subordinate_offset_alternatives = summary["subordinate_offset_alternatives"]
             sets = raw["constant_sets"] || []
             rec = sets.find { |cs| cs["set_id"] == raw["recommended_set_id"] }
-            candidate.eff_id = (@commercial_only ? effective_set(rec, sets) : rec)&.fetch("set_id")
+            effective = @commercial_only ? effective_set(rec, sets) : rec
+            candidate.eff_id = effective&.fetch("set_id")
+            candidate.eff_licence_id = effective&.fetch("licence_id")
             candidate.freeze
             @station_cache_lock.synchronize { (@state[:policy_entries] ||= {})[e.station_id] ||= candidate }
         end

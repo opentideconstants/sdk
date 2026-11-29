@@ -238,6 +238,23 @@ class BGZFBoundedSourceTest < Minitest::Test
         end
     end
 
+    def test_bgzf_legacy_strict_attribution_uses_effective_recommendation
+        doc = JSON.parse(File.read(File.join(ROOT, 'conformance/fixtures/predict/OTC_20991231.7.json')))
+        doc.fetch('release')['datestamp'] = '20991231.2'
+        doc['stations'].select! { |station| %w[OTC-P-0001 OTC-P-0035].include?(station.fetch('station_id')) }
+        station = doc.fetch('stations').find { |item| item['station_id'] == 'OTC-P-0001' }
+        station.fetch('constant_sets').find { |set| set['set_id'] == 'OTC-P-0001/noaa' }['fallback'] = { 'reason' => 'licence_reading', 'basis' => 'Synthetic policy control' }
+        with_bgzf_policy(doc, omit: %w[fallback source_record_id source_version datum]) do |path|
+            OpenTideConstants.open(file: path, commercial_only: true, commercial_basis: :strict) do |client|
+                selected = client.require_station('OTC-P-0001')
+                assert_equal 'OTC-P-0001/gesla-fit', selected.recommended_set.set_id
+                credit = client.attribution([selected])
+                assert_includes credit, 'Example Gauge Agency'
+                refute_includes credit, 'Example Ocean Service'
+            end
+        end
+    end
+
     def test_bgzf_hydrated_policy_summary_survives_station_cache_eviction
         doc = JSON.parse(File.read(File.join(FIXTURES, "good/OTC_20991231.2.json")))
         with_bgzf_policy(doc, omit: %w[source_record_id source_version datum fallback current_bins]) do |path|

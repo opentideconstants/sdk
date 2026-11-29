@@ -129,6 +129,8 @@ class OpenTideConstants
             raise InvalidReleaseError, "prediction profile binding is missing" if bindings && resolved && binding.nil?
             target = binding ? binding["set_id"] : (resolved ? selected.raw["recommended_set_id"] : set_id)
             target_offset = binding && binding["offset_id"]
+            implicit_blocked = profile.nil? && set_id.nil? && offset_id.nil? && binding && target && @commercial_only &&
+                (bound = selected.constant_set(target)) && !commercial_set?(bound.raw)
             if profile && set_id && set_id != target
                 raise InvalidArgumentError, "set_id does not match profile #{resolved}"
             end
@@ -136,9 +138,9 @@ class OpenTideConstants
                 raise InvalidArgumentError, "offset_id does not match profile #{resolved}"
             end
             info = { requested_profile: resolved, resolved_profile: resolved,
-                     selection_status: resolved ? (binding ? binding["selection_status"] : "unmeasured") : nil,
-                     selection_evidence: binding && binding["selection_evidence"] }
-            [set_id || (binding && target), offset_id || target_offset, info]
+                     selection_status: resolved ? (binding && !implicit_blocked ? binding["selection_status"] : "unmeasured") : nil,
+                     selection_evidence: binding && !implicit_blocked ? binding["selection_evidence"] : nil }
+            [set_id || (implicit_blocked ? nil : binding && target), offset_id || target_offset, info]
         end
         private :resolve_profile
         def datum_sources(station, set_id: nil)
