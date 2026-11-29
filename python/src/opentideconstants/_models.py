@@ -11,6 +11,7 @@ from typing import Any, Mapping, NoReturn, Optional, Tuple
 
 from . import _enums as E
 from ._errors import InvalidReleaseError
+from ._historical_fingerprint import matches as _historical_fingerprint_matches
 
 _EMPTY: Mapping[str, Any] = MappingProxyType({})
 
@@ -420,9 +421,6 @@ class HistoricalOffsetProvenance:
                    d.get('acceptance_report_sha256', ''))
 
 
-_HISTORICAL_PROFILES = {}
-_HISTORICAL_MANIFEST = '0000000000000000000000000000000000000000000000000000000000000000'
-_HISTORICAL_REMOVAL_SHA = '0000000000000000000000000000000000000000000000000000000000000000'
 _SHA256 = re.compile(r'\A[a-f0-9]{64}\Z')
 
 
@@ -453,19 +451,8 @@ def _check_historical_offsets(d, what='subordinate_offsets'):
     def hashes(value):
         return isinstance(value, list) and bool(value) and all(digest(v) for v in value) and len(set(value)) == len(value)
 
-    profile_id = d.get('offset_id')
-    profile = _HISTORICAL_PROFILES.get(profile_id) if isinstance(profile_id, str) else None
-    if profile is None:
-        fail('offset_id')
-    book, row, page, pdf_page, legacy, noaa_id, reference, adjusted, high_t, low_t, high_h, low_h, removals, raw_row = profile
-    expected = {'source': 'noaa', 'source_type': 'official', 'source_version': 'annual-tide-tables-2020',
-                'source_record_id': f'annual-tide-tables-2020/{book}/Table2/{row}', 'qc_status': 'flagged',
-                'reference_station_id': reference, 'height_adjusted_type': adjusted,
-                'time_offset_high_min': high_t, 'time_offset_low_min': low_t,
-                'height_offset_high': high_h, 'height_offset_low': low_h}
-    for key, value in expected.items():
-        if d.get(key) != value or isinstance(value, (int, float)) and not _is_finite(d.get(key)):
-            fail(key)
+    if not _historical_fingerprint_matches(d):
+        fail('profile')
     if not text(d.get('licence_id')):
         fail('licence_id')
     if not isinstance(flags, list) or len(flags) != 1 or not isinstance(flags[0], dict) \
@@ -474,23 +461,9 @@ def _check_historical_offsets(d, what='subordinate_offsets'):
     if not isinstance(fallback, dict) or fallback.get('reason') != 'historical_offsets' \
             or not all(k not in fallback or text(fallback[k]) for k in ('basis', 'otc_finding')) or 'preferred_set_id' in fallback:
         fail('fallback')
-    datum = d.get('datum')
-    required_datum = {'zero': 'chart_datum', 'chart_datum': 'mllw', 'named': {'mllw': 0.0},
-                      'basis': {'mllw': {'kind': 'published', 'method': 'source', 'source_name': 'MLLW'}}}
-    if not isinstance(datum, dict) or datum != required_datum or not _is_finite(datum['named']['mllw']):
-        fail('datum')
     vintage = d.get('vintage')
     if not isinstance(vintage, dict):
         fail('vintage')
-    for key, value in {'publication_year': 2020, 'source_lifecycle': 'retired',
-                       'current_validity': 'unestablished', 'current_accuracy': 'unverified'}.items():
-        if vintage.get(key) != value or key == 'publication_year' and not _is_finite(vintage.get(key)):
-            fail(f'vintage.{key}')
-    expected_removals = [{'source_clock_timestamp': timestamp, 'name': name, 'operation': 'Removed',
-                         'source_timezone': None, 'evidence_sha256': _HISTORICAL_REMOVAL_SHA}
-                        for timestamp, name in removals]
-    if vintage.get('removal_events') != expected_removals:
-        fail('vintage.removal_events')
     equivalence = vintage.get('reference_2020_equivalence')
     if equivalence not in ('not_checked', 'matched_at_publisher_precision', 'disagrees'):
         fail('vintage.reference_2020_equivalence')
@@ -500,19 +473,11 @@ def _check_historical_offsets(d, what='subordinate_offsets'):
     provenance = d.get('provenance')
     if not isinstance(provenance, dict):
         fail('provenance')
-    for key, value in {'source_manifest_sha256': _HISTORICAL_MANIFEST, 'book': book, 'annual_table_row': row,
-                       'printed_page': page, 'pdf_page': pdf_page, 'raw_row_text': raw_row}.items():
-        if provenance.get(key) != value or isinstance(value, int) and not _is_finite(provenance.get(key)):
-            fail(f'provenance.{key}')
     if not hashes(provenance.get('input_sha256')) or ('acceptance_report_sha256' in provenance and not digest(provenance['acceptance_report_sha256'])):
         fail('provenance evidence hashes')
-    for key, values in (('id_crosswalk', {'legacy_id': legacy, 'status': 'inferred', 'modern_alias_verified': False}),
-                        ('reference_binding', {'noaa_id': noaa_id, 'station_id': reference,
-                                               'mapping_status': 'primary_name_position'})):
+    for key in ('id_crosswalk', 'reference_binding'):
         nested = provenance.get(key)
-        if not isinstance(nested, dict) or not hashes(nested.get('evidence_sha256')) \
-                or any(nested.get(k) != v for k, v in values.items()) \
-                or key == 'id_crosswalk' and nested.get('modern_alias_verified') is not False:
+        if not isinstance(nested, dict) or not hashes(nested.get('evidence_sha256')):
             fail(f'provenance.{key}')
     raw_values = provenance.get('raw_values_json')
     try:

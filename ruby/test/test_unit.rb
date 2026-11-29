@@ -12,6 +12,18 @@ require "weakref"
 ROOT = File.expand_path("../..", __dir__)
 FIXTURES = File.join(ROOT, "tests", "fixtures")
 
+class HistoricalFingerprintEncodingTest < Minitest::Test
+    def test_shared_typed_binary_vectors
+        encode = OpenTideConstants.const_get(:HistoricalFingerprint, false).method(:encode)
+        assert_equal "4f000000025300000001784e3ff000000000000053000000017941000000025a46",
+                     encode.call({ "y" => [nil, false], "x" => 1 }).unpack1("H*")
+        assert_equal encode.call(-0.0), encode.call(0)
+        assert_equal encode.call(1.0), encode.call(1)
+        refute_equal encode.call(true), encode.call(1)
+        refute_equal encode.call("\u00e9"), encode.call("e\u0301")
+    end
+end
+
 class FoldTest < Minitest::Test
     def test_letters_that_do_not_decompose
         assert_equal %w[tromso alesund leba strasse],

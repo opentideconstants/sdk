@@ -320,6 +320,17 @@ class CacheJSONTest(unittest.TestCase):
                 encode_cache_json(value)
 
 
+class HistoricalFingerprintEncodingTest(unittest.TestCase):
+    def test_shared_typed_binary_vectors(self):
+        from opentideconstants._historical_fingerprint import _encode
+        self.assertEqual(_encode({'y': [None, False], 'x': 1}).hex(),
+                         '4f000000025300000001784e3ff000000000000053000000017941000000025a46')
+        self.assertEqual(_encode(-0.0), _encode(0))
+        self.assertEqual(_encode(1.0), _encode(1))
+        self.assertNotEqual(_encode(True), _encode(1))
+        self.assertNotEqual(_encode('\u00e9'), _encode('e\u0301'))
+
+
 class HistoricalOffsetModelTest(unittest.TestCase):
     def test_ordinary_offsets_have_empty_optional_historical_fields(self):
         offsets = otc.SubordinateOffsets._parse({"reference_station_id": "OTC-reference",

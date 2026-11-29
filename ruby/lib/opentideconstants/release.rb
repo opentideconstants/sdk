@@ -2,6 +2,7 @@ require "json"
 require "zlib"
 require "digest"
 require "set"
+require_relative "historical_fingerprint"
 
 class OpenTideConstants
     # One loaded OTC_{DATESTAMP} release. Immutable: an
@@ -1152,7 +1153,6 @@ class OpenTideConstants
         # field that the SDK reads has the type of the format, also the nested
         # ones, so a malformed station fails the load with invalid_release in
         # eager and stream mode alike, never a raw error at the first query.
-        HISTORICAL_PROFILES = Util.deep_freeze({})
         def self.check_historical_offsets!(off, what)
             return unless off
             raise InvalidReleaseError, "#{what}: subordinate_offsets must be an object" unless off.is_a?(Hash)
@@ -1160,12 +1160,7 @@ class OpenTideConstants
             historical = off.key?("offset_id") || off.dig("fallback", "reason") == "historical_offsets" || Array(off["qc_flags"]).any? { |f| f.is_a?(Hash) && f["flag"] == "fallback:historical_offsets" }
             return unless historical
             fail_field = ->(key) { raise InvalidReleaseError, "#{what}: invalid or missing historical #{key}" }
-            expected = HISTORICAL_PROFILES[off["offset_id"]]
-            fail_field.call("offset_id") unless expected
-            expected.each do |key, value|
-                next if %w[vintage provenance].include?(key)
-                fail_field.call(key) unless off[key] == value
-            end
+            fail_field.call("profile") unless HistoricalFingerprint.matches?(off)
             text = ->(value) { value.is_a?(String) && !value.strip.empty? }
             digest = ->(value) { value.is_a?(String) && value.match?(/\A[a-f0-9]{64}\z/) }
             hashes = ->(values) { values.is_a?(Array) && !values.empty? && values.uniq.size == values.size && values.all? { |v| digest.call(v) } }
@@ -1176,7 +1171,6 @@ class OpenTideConstants
             fail_field.call("fallback") unless fallback.is_a?(Hash) && fallback["reason"] == "historical_offsets" && %w[basis otc_finding].all? { |k| !fallback.key?(k) || text.call(fallback[k]) } && !fallback.key?("preferred_set_id")
             vintage = off["vintage"]
             fail_field.call("vintage") unless vintage.is_a?(Hash)
-            expected["vintage"].each { |key, value| fail_field.call("vintage.#{key}") unless vintage[key] == value }
             equivalence = vintage["reference_2020_equivalence"]
             fail_field.call("reference_2020_equivalence") unless %w[not_checked matched_at_publisher_precision disagrees].include?(equivalence)
             if equivalence == "not_checked"
@@ -1186,18 +1180,10 @@ class OpenTideConstants
             end
             prov = off["provenance"]
             fail_field.call("provenance") unless prov.is_a?(Hash)
-            expected["provenance"].each do |key, value|
-                next if %w[id_crosswalk reference_binding].include?(key)
-                fail_field.call("provenance.#{key}") unless prov[key] == value
-            end
             fail_field.call("provenance hashes") unless hashes.call(prov["input_sha256"]) && (!prov.key?("acceptance_report_sha256") || digest.call(prov["acceptance_report_sha256"]))
             %w[id_crosswalk reference_binding].each do |key|
                 nested = prov[key]
                 fail_field.call(key) unless nested.is_a?(Hash) && hashes.call(nested["evidence_sha256"])
-                expected["provenance"][key].each do |k,v|
-                    next if k == "evidence_sha256"
-                    fail_field.call("#{key}.#{k}") unless nested[k] == v
-                end
             end
             begin
                 fail_field.call("raw_values_json") unless text.call(prov["raw_values_json"]) && JSON.parse(prov["raw_values_json"]).is_a?(Hash)
