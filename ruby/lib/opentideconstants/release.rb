@@ -301,7 +301,15 @@ class OpenTideConstants
             return [] if reference_id.nil? && licence_id.nil?
             ref = @by_id[reference_id]
             return [] if ref.nil?
-            reference_licence = offsets ? retained_reference_set(ref)&.fetch("licence_id") : ref.offsets_ref_licence_id
+            reference_licence = if @commercial_only && @commercial_basis == "strict"
+                                    ref = policy_entry(ref, offsets: false, alternatives: false)
+                                    ref.sets.select { |set| offsets_reference_set?(set) && commercial_set?(set) }
+                                       .min_by { |set| [set["set_id"] == ref.eff_id ? 0 : 1, set["set_id"]] }&.fetch("licence_id")
+                                elsif offsets
+                                    retained_reference_set(ref)&.fetch("licence_id")
+                                else
+                                    ref.offsets_ref_licence_id
+                                end
             return [] if reference_licence.nil?
             out = [reference_licence]
             out << licence_id if licence_id

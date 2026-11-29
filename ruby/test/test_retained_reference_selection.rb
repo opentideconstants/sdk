@@ -80,6 +80,27 @@ class RetainedReferenceSelectionTest < Minitest::Test
         client&.close
     end
 
+    def test_strict_subordinate_attribution_matches_eligible_reference
+        [:eager, :stream].product([true, false]).each do |mode, eligible|
+            doc, station, reference, selected = reference_document(:recommended)
+            selected['fallback'] = { 'reason' => 'licence_reading', 'basis' => 'fixture' }
+            reference['constant_sets'].select! { |set| set['set_id'] == selected['set_id'] } unless eligible
+            station['constant_sets'] = []
+            station['recommended_set_id'] = nil
+            station['subordinate_offsets']['reference_station_id'] = reference['station_id']
+            station.delete('subordinate_offset_alternatives')
+            OpenTideConstants.open(file: write_reference_document(doc, mode), mode: mode, commercial_only: true, commercial_basis: :strict) do |client|
+                credit = client.attribution([client.require_station(station['station_id'])])
+                refute_includes credit, 'SelectedReference: SelectedReference attribution'
+                if eligible
+                    assert_includes credit, 'RawFirst: RawFirst attribution'
+                else
+                    refute_includes credit, 'RawFirst: RawFirst attribution'
+                end
+            end
+        end
+    end
+
     def test_cached_legacy_reference_hydration_keeps_compact_selected_policy
         client = nil
         doc, station, reference, selected = reference_document(:flagged)
