@@ -184,12 +184,17 @@ public final class Release {
         }
         return Stats(type:type,kind:kind,country:country,source:source,qcStatus:qc)
     } }
+    internal func commerciallyEligible(_ cs:JSONValue)->Bool {
+        if !commercialOnly { return true }
+        if commercialBasis == "strict" && cs["fallback"]["reason"].string == "licence_reading" { return false }
+        return licById[cs["licence_id"].string ?? ""]?.commercialUse == true
+    }
     internal func effective(_ e:IndexEntry)->String? {
         guard let rid=e.summary["recommended_set_id"].string,let rec=e.sets.first(where: { $0["set_id"].string==rid }) else { return nil }
-        if !commercialOnly || licById[rec["licence_id"].string ?? ""]?.commercialUse==true { return rid }
+        if commerciallyEligible(rec) { return rid }
         guard !rec["quantity"].isNull else { return nil }
         let q=Quantity(value:rec["quantity"])
-        for status in ["ok","flagged"] { if let cs=e.sets.first(where: { $0["qc_status"].string==status && !$0["quantity"].isNull && Quantity(value:$0["quantity"])==q && licById[$0["licence_id"].string ?? ""]?.commercialUse==true }) { return cs["set_id"].string } }
+        for status in ["ok","flagged"] { if let cs=e.sets.first(where: { $0["qc_status"].string==status && !$0["quantity"].isNull && Quantity(value:$0["quantity"])==q && commerciallyEligible($0) }) { return cs["set_id"].string } }
         return nil
     }
     internal func rawStation(_ e:IndexEntry)throws->JSONValue {

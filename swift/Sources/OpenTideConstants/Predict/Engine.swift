@@ -46,7 +46,7 @@ internal enum Predict {
         guard let constants = station.constantSet(setId: setId) else {
             throw OpenTideConstantsError.invalidArgument("set_id \(setId) is not a set of \(station.stationId)")
         }
-        if release.commercialOnly && !constants.licence.commercialUse {
+        if !release.commerciallyEligible(constants.raw) {
             throw OpenTideConstantsError.invalidArgument("commercial_only refuses set_id \(setId)")
         }
         return constants
@@ -132,6 +132,9 @@ internal enum Predict {
         guard let station = try release.station(stationId: id), let constants = station.constantSets(includeNoConstants: true).first(where: { cs in
             cs.quantity == quantity && [.ok, .flagged].contains(cs.qcStatus) && (quantity == .waterLevel ? cs.source == "noaa" : cs.raw["current_bins"].array.contains { $0["bin"].integer == binNumber })
         }) else { throw OpenTideConstantsError.referenceUnavailable("reference \(id) has no usable set", ["reference_station_id": .string(id)]) }
+        if !release.commerciallyEligible(constants.raw) {
+            throw OpenTideConstantsError.referenceUnavailable("commercial_only refuses reference set", ["reference_station_id": .string(id)])
+        }
         if release.commercialOnly {
             for licenceId in [offsets["licence_id"].string, constants.licence.licenceId] {
                 if let licenceId, release.licById[licenceId]?.commercialUse != true {
