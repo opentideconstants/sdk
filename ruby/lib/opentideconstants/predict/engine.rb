@@ -38,7 +38,7 @@ class OpenTideConstants
             return station.recommended_set if set_id.nil?
             constants = station.constant_set(set_id)
             raise InvalidArgumentError, "set_id #{set_id.inspect} is not a set of #{station.station_id}" unless constants
-            if release.instance_variable_get(:@commercial_only) && constants.licence.commercial_use != true
+            if release.instance_variable_get(:@commercial_only) && !release.send(:commercial_set?, constants.raw)
                 raise InvalidArgumentError, "commercial_only refuses set_id"
             end
             constants
@@ -269,6 +269,9 @@ class OpenTideConstants
             end
             raise ReferenceUnavailableError.new("reference #{ident} has no usable set", reference_station_id: ident) unless constants
             if release.instance_variable_get(:@commercial_only)
+                unless release.send(:commercial_set?, constants.raw)
+                    raise ReferenceUnavailableError.new("commercial_only refuses reference set", reference_station_id: ident)
+                end
                 [offsets["licence_id"], constants.licence.licence_id].compact.each do |id|
                     unless release.licence(id)&.commercial_use == true
                         raise ReferenceUnavailableError.new("commercial_only refuses reference licence #{id}", reference_station_id: ident)
