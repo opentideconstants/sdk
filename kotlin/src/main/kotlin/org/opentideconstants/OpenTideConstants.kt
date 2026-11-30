@@ -616,11 +616,11 @@ internal object RemoteClient {
                         val entries = marker["files"].objectValue()
                         val cacheDirectory = cache.releaseDir(selected)
                         fun present(name: String) = entries[name]["sha256"].optionalText() != null && java.io.File(cacheDirectory, name).isFile
-                        val ordinary = if (mode == Mode.EAGER) listOf("OTC_$selected.json")
-                            else listOf("OTC_$selected.jsonl", "OTC_$selected.meta.json")
+                        val ordinary = listOf("OTC_$selected.jsonl", "OTC_$selected.meta.json").all(::present) ||
+                            (mode == Mode.EAGER && present("OTC_$selected.json"))
                         val compressed = listOf("OTC_$selected.station-index.json.gz", "OTC_$selected.index-v1.json.gz",
                             "OTC_$selected.jsonl.gz.gzi", "OTC_$selected.meta.json")
-                        if (!ordinary.all(::present) && (mode != Mode.STREAM || !compressed.all(::present))) return@withReleaseLock null
+                        if (!ordinary && (mode != Mode.STREAM || !compressed.all(::present))) return@withReleaseLock null
                         val archive = "OTC_$selected.jsonl.gz"
                         val url = marker["files"][archive]["url"].optionalText() ?: "${baseUrl.trimEnd('/')}/$archive"
                         openCached(cache, selected, marker, cacheDir, mode, historicalOffsetsPolicy,
