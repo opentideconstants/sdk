@@ -1106,6 +1106,18 @@ const MAX_LINKS = 16;
 
 const PREPARED_RELEASE = Symbol('private prepared Release fields');
 const OWNER_ARGUMENTS = Symbol('private authentic ownership prerequisites');
+const PUBLIC_STATION_ID = Symbol('private indexed public station identity');
+
+/** @internal An indexed HTTP identity lookup, with ambiguity distinct from absence. */
+export type PublicStationId =
+    | { kind: "found"; stationId: string; superseded?: string }
+    | { kind: "ambiguous" }
+    | { kind: "missing" };
+
+/** @internal Resolve exact IDs and aliases without materializing active stations. */
+export function resolvePublicStationId(release: Release, id: string, system?: string): PublicStationId {
+    return release[PUBLIC_STATION_ID](id, system);
+}
 type OwnerArguments = Extract<C.SelectedArguments, { member_id: 'Release.reference_station' | 'Release.subordinates_of' | 'Release.attribution' }>;
 /** @internal Authentic ordered native ownership outcomes prepared outside validate_operation_arguments. */
 export interface PreparedOwnerArguments {
@@ -1148,6 +1160,7 @@ export interface PreparedReleaseFields {
     readonly byId: Map<string, IndexEntry>;
     readonly tombById: Map<string, IndexEntry>;
     readonly alias: Map<string, Map<string, IndexEntry>>;
+    readonly tombAlias: Map<string, Map<string, IndexEntry[]>>;
     readonly subs: Map<string, IndexEntry[]>;
     readonly conventions: readonly Convention[];
     readonly licences: readonly Licence[];
@@ -1204,6 +1217,18 @@ export function prepareReleaseFields(header: ReleaseHeader, entries: IndexEntry[
             for (const id of ids) if (!m.has(id)) m.set(id, e);
         }
     }
+    const prepared_tombAlias = new Map<string, Map<string, IndexEntry[]>>();
+    for (const e of prepared_tombById.values()) {
+        for (const [system, ids] of Object.entries(e.aliases)) {
+            let aliases = prepared_tombAlias.get(system);
+            if (!aliases) prepared_tombAlias.set(system, (aliases = new Map()));
+            for (const id of ids) {
+                const matches = aliases.get(id);
+                if (matches === undefined) aliases.set(id, [e]);
+                else matches.push(e);
+            }
+        }
+    }
     const prepared_subs = new Map<string, IndexEntry[]>();
     for (const e of prepared_active) {
         if (e.type === "subordinate" && e.reference_station_id) {
@@ -1220,7 +1245,7 @@ export function prepareReleaseFields(header: ReleaseHeader, entries: IndexEntry[
     };
     const prepared_effective = commercialOnly ? new Map(prepared_active.map((e) => [e.station_id, releaseEffectiveSet(policyContext, e, commercialBasis)])) : null;
 
-    return { authenticHeader: header, entries, eager, cache, policy, header: prepared_header, commercialOnly: prepared_commercialOnly, commercialBasis: prepared_commercialBasis, historicalPolicy: prepared_historicalPolicy, source: prepared_source, lru: prepared_lru, datestamp: prepared_datestamp, created: prepared_created, format_version: prepared_format_version, concept_doi: prepared_concept_doi, zenodo_version_doi: prepared_zenodo_version_doi, source_versions: prepared_source_versions, build_commit: prepared_build_commit, changelog_url: prepared_changelog_url, files: prepared_files, pos: prepared_pos, active: prepared_active, byId: prepared_byId, tombById: prepared_tombById, alias: prepared_alias, subs: prepared_subs, conventions: prepared_conventions, licences: prepared_licences, effective: prepared_effective };
+    return { authenticHeader: header, entries, eager, cache, policy, header: prepared_header, commercialOnly: prepared_commercialOnly, commercialBasis: prepared_commercialBasis, historicalPolicy: prepared_historicalPolicy, source: prepared_source, lru: prepared_lru, datestamp: prepared_datestamp, created: prepared_created, format_version: prepared_format_version, concept_doi: prepared_concept_doi, zenodo_version_doi: prepared_zenodo_version_doi, source_versions: prepared_source_versions, build_commit: prepared_build_commit, changelog_url: prepared_changelog_url, files: prepared_files, pos: prepared_pos, active: prepared_active, byId: prepared_byId, tombById: prepared_tombById, alias: prepared_alias, tombAlias: prepared_tombAlias, subs: prepared_subs, conventions: prepared_conventions, licences: prepared_licences, effective: prepared_effective };
 }
 
 function releaseDoc(context: ReleaseSourceContext, e: IndexEntry): JsonObject {
@@ -1347,6 +1372,7 @@ export class Release {
     readonly #byId: Map<string, IndexEntry>;
     readonly #tombById: Map<string, IndexEntry>;
     readonly #alias: Map<string, Map<string, IndexEntry>>;
+    readonly #tombAlias: Map<string, Map<string, IndexEntry[]>>;
     readonly #subs: Map<string, IndexEntry[]>;
     readonly #conventions: readonly Convention[];
     readonly #licences: readonly Licence[];
@@ -1384,6 +1410,7 @@ export class Release {
         this.#byId = fields.byId;
         this.#tombById = fields.tombById;
         this.#alias = fields.alias;
+        this.#tombAlias = fields.tombAlias;
         this.#subs = fields.subs;
         this.#conventions = fields.conventions;
         this.#licences = fields.licences;
@@ -1725,6 +1752,51 @@ get historicalOffsetsPolicy()
         this.#open();
         const e = this.#alias.get(system)?.get(aliasId);
         return e ? this.#station(e) : null;
+    }
+
+    #successor(id: string): string | null {
+        const seen = new Set<string>();
+        let next: string | null = id;
+        while (next !== null && !seen.has(next)) {
+            if (this.#byId.has(next)) return next;
+            seen.add(next);
+            next = this.tombstone(next)?.merged_into ?? null;
+        }
+        return null;
+    }
+
+    /** @internal */
+    [PUBLIC_STATION_ID](id: string, system?: string): PublicStationId {
+        this.#open();
+        if (system === undefined || system === "otc") {
+            if (this.#byId.has(id)) return { kind: "found", stationId: id };
+            if (this.#tombById.has(id)) {
+                const successor = this.#successor(id);
+                return successor === null ? { kind: "missing" } : { kind: "found", stationId: successor, superseded: id };
+            }
+            if (system === "otc") return { kind: "missing" };
+        }
+
+        const sources = system === undefined ? new Set([...this.#alias.keys(), ...this.#tombAlias.keys()]) : [system];
+        const matches = new Set<string>();
+        let direct = false;
+        for (const source of sources) {
+            const active = this.#alias.get(source)?.get(id);
+            if (active === undefined) continue;
+            matches.add(active.station_id);
+            direct = true;
+            if (matches.size > 1) return { kind: "ambiguous" };
+        }
+        for (const source of sources) {
+            for (const retired of this.#tombAlias.get(source)?.get(id) ?? []) {
+                const successor = this.#successor(retired.station_id);
+                if (successor !== null) matches.add(successor);
+                if (matches.size > 1) return { kind: "ambiguous" };
+            }
+        }
+        const stationId = matches.values().next().value;
+        if (stationId === undefined) return { kind: "missing" };
+        return direct ? { kind: "found", stationId } : { kind: "found", stationId, superseded: id };
     }
 
     /** Active stations ordered by station_id. */

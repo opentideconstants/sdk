@@ -132,3 +132,67 @@ test("concurrent requests share the verified index and own their station reads",
     assert.equal(fresh.status, 200);
     assert.deepEqual(reads, [known, known]);
 });
+
+test("installed SDK resolves exact public identities and explicit supersessions", async (t) => {
+    const { resolvePublicStationId } = await import(new URL("release.js", specifier("")));
+    const client = await OpenTideConstants.open({ file: fileURLToPath(publicJsonl) });
+    t.after(() => client.close());
+    const resolve = (id, system) => {
+        if (resolvePublicStationId !== undefined) return resolvePublicStationId(client.release, id, system);
+        const station = system === undefined ? client.station(id) : client.stationByAlias(system, id);
+        return station === null ? { kind: "missing" } : { kind: "found", stationId: station.station_id };
+    };
+    const canonical = fileRoot ? "OTC-ee4593cd" : "OTC-T-0001";
+    const noaa = fileRoot ? "9414290" : "9900001";
+    assert.deepEqual(resolve(noaa), { kind: "found", stationId: canonical });
+    assert.deepEqual(resolve(canonical), { kind: "found", stationId: canonical });
+    assert.deepEqual(resolve(canonical, "otc"), { kind: "found", stationId: canonical });
+    assert.deepEqual(resolve(canonical, "noaa"), { kind: "missing" });
+    assert.deepEqual(resolve(noaa, "noaa"), { kind: "found", stationId: canonical });
+    assert.deepEqual(resolve(noaa, "shom"), { kind: "missing" });
+    assert.deepEqual(resolve("undisclosed-station"), { kind: "missing" });
+    if (fileRoot) {
+        assert.deepEqual(resolve("833"), { kind: "ambiguous" });
+        assert.deepEqual(resolve("833", "shom"), { kind: "found", stationId: "OTC-0657aa03" });
+        assert.deepEqual(resolve("833", "uhslc"), { kind: "found", stationId: "OTC-8d43b00b" });
+    } else {
+        assert.deepEqual(resolve("OTC-T-0005"), { kind: "found", stationId: canonical, superseded: "OTC-T-0005" });
+        assert.deepEqual(resolve("OTC-T-0021", "otc"), { kind: "found", stationId: "OTC-T-0022", superseded: "OTC-T-0021" });
+        assert.deepEqual(resolve("OTC-T-0005", "noaa"), { kind: "missing" });
+    }
+});
+
+test("indexed identity lookup reads only explicitly linked tombstones", async () => {
+    const base = specifier("");
+    const { resolvePublicStationId } = await import(new URL("release.js", base));
+    const { headerFromMeta, indexJsonl, releaseFromJsonl } = await import(new URL("loader.js", base));
+    const meta = await readFile(source(`${fileStem}.meta.json`));
+    const active = { status: "active", lat: 0, lon: 0, type: "reference", constant_sets: [], aliases: { noaa: ["9900001"] } };
+    const retired = { station_id: "OTC-T-0005", status: "removed", removed_reason: "merged", merged_into: "OTC-T-0001",
+        aliases: { noaa: ["retained", "collision"], uhslc: ["retained"] } };
+    const lines = [
+        { ...active, station_id: "OTC-T-0001" },
+        { ...active, station_id: "OTC-T-0022", aliases: {} },
+        retired,
+        { ...retired, station_id: "OTC-T-0021", merged_into: "OTC-T-0022", aliases: { noaa: ["collision"] } },
+        { ...retired, station_id: "OTC-T-0098", merged_into: "OTC-T-0099", aliases: { noaa: ["loop"] } },
+        { ...retired, station_id: "OTC-T-0099", merged_into: "OTC-T-0098", aliases: {} },
+    ];
+    const bytes = Buffer.from(lines.map((row) => JSON.stringify(row)).join("\n") + "\n");
+    const { entries } = indexJsonl(headerFromMeta(meta), bytes, false);
+    const byOffset = new Map(entries.map((entry) => [entry.offset, entry.station_id]));
+    const reads = [];
+    const release = releaseFromJsonl(meta, null, {
+        eager: false, files: [], index: { entries },
+        reader(offset, length) {
+            reads.push(byOffset.get(offset));
+            return bytes.subarray(offset, offset + length);
+        },
+    });
+    assert.deepEqual(resolvePublicStationId(release, "9900001"), { kind: "found", stationId: "OTC-T-0001" });
+    assert.deepEqual(reads, []);
+    assert.deepEqual(resolvePublicStationId(release, "retained"), { kind: "found", stationId: "OTC-T-0001", superseded: "retained" });
+    assert.deepEqual(resolvePublicStationId(release, "collision", "noaa"), { kind: "ambiguous" });
+    assert.deepEqual(resolvePublicStationId(release, "loop", "noaa"), { kind: "missing" });
+    assert.deepEqual(reads, ["OTC-T-0005", "OTC-T-0021", "OTC-T-0098", "OTC-T-0099"]);
+});
