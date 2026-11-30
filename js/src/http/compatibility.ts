@@ -16,6 +16,11 @@ export type CompatibilityPlan =
 const DAY_MS = 86_400_000;
 const MAX_DAYS = 31;
 const INTERVAL_S = 600;
+const DATUM_CODES = new Set([
+    "CRD_OFFSET", "DHQ", "DLQ", "DTL", "GT", "GUVD04", "HAT", "HWI", "LAT", "LLWLT", "LWI", "MHHW", "MHW",
+    "MHWN", "MHWS", "MLLW", "MLW", "MLWN", "MLWS", "MN", "MSL", "MTL", "NAVD88", "NLLW", "NMVD03",
+    "NN2000", "PRVD02", "STND", "TLT", "VIVD09",
+]);
 
 export class CompatibilityError extends Error {
     constructor(readonly status: number, readonly code: string, message: string, readonly field?: string) {
@@ -25,6 +30,13 @@ export class CompatibilityError extends Error {
 
 function invalid(field: string, message: string): never {
     throw new CompatibilityError(400, "invalid_argument", message, field);
+}
+
+function tideDatum(value: string | null): string {
+    if (value === null) return "chart";
+    const code = value.toUpperCase();
+    if (code === "CD") return "chart";
+    return DATUM_CODES.has(code) ? code.toLowerCase() : value;
 }
 
 export function compatibilityPlan(request: Request, now: Date): CompatibilityPlan | null {
@@ -287,8 +299,7 @@ export async function executeCompatibility(plan: CompatibilityPlan, release: Rel
     if (family === "tides") {
         if (unitsValue !== null && unitsValue !== "meters" && unitsValue !== "feet") return invalid("units", "units must be meters or feet");
         const units = unitsValue ?? "meters";
-        const datumValue = query.get("datum");
-        const datum = datumValue === null || datumValue === "CD" ? "chart" : datumValue;
+        const datum = tideDatum(query.get("datum"));
         const opts: Omit<HeightWindowOptions, "stepS"> = { start, stop, setId, offsetId, profile, datum, units };
         if (plan.operation === "timeline") {
             const result = await release.heights(selected, { ...opts, stepS: INTERVAL_S });

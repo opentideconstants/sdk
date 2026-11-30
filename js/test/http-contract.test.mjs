@@ -75,6 +75,34 @@ test("native timeline stays exclusive while tide compatibility includes the alig
     assert.deepEqual(await unknown.json(), { ok: true, result: { prediction: null } });
 });
 
+test("tide compatibility accepts a standard uppercase datum code and keeps native datum semantics", async t => {
+    const { get } = await surface(t);
+    const datum = publicRoot ? "msl" : "mllw";
+    const from = start.toISOString();
+    const to = new Date(start.getTime() + 7_200_000).toISOString();
+    const compat = "/tides/stations/noaa/" + alias + "/timeline?" + new URLSearchParams({ start: from, end: to, units: "meters" });
+    const native = "/stations/" + id + "/timeline?" + new URLSearchParams({ from, to, step: 600 });
+    const upper = await get(compat + "&datum=" + datum.toUpperCase());
+    const lower = await get(compat + "&datum=" + datum);
+    assert.equal(lower.status, 200);
+    assert.equal(upper.status, 200);
+    const timeline = await upper.json();
+    assert.deepEqual(timeline, await lower.json());
+    assert.equal(timeline.datum, datum);
+    assert.equal(timeline.timeline.length, 13);
+    const unknown = await get(compat + "&datum=NoSuchDatum");
+    assert.equal(unknown.status, 400);
+    assert.equal((await unknown.json()).otc.code, "datum_unavailable");
+    const nativeUpper = await get(native + "&datum=" + datum.toUpperCase());
+    assert.equal(nativeUpper.status, 400);
+    assert.equal((await nativeUpper.json()).error.code, "datum_unavailable");
+    const nativeLower = await get(native + "&datum=" + datum);
+    assert.equal(nativeLower.status, 200);
+    const prediction = (await nativeLower.json()).result.prediction;
+    assert.deepEqual(timeline.timeline.slice(0, -1).map(row => row.level), prediction.items.map(row => row.height_m));
+    assert.deepEqual(timeline.otc, prediction.otc);
+});
+
 test("invalid, unknown and mismatched qualified aliases are explicit CORS-safe failures", async t => {
     const { get } = await surface(t);
     for (const [path, status, code] of [
