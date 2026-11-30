@@ -1,4 +1,4 @@
-import { Release, type ConstantSet, type OpenTideConstants, type Station,
+import { InvalidReleaseError, Release, type ConstantSet, type OpenTideConstants, type Station,
     type HeightSeries, type ExtremeList, type CurrentSeries, type CurrentEventList } from "../index.js";
 import { arr, isObject, num, str } from "../json.js";
 import { observedMonthlyProfiles } from "../predict/datum.js";
@@ -30,13 +30,20 @@ function setRights(release: Release, role: RightsSet["role"], station: Station, 
     sourceRecordId: string | null = null): RightsSet | null {
     if (licenceId === null) return null;
     const licence = release.licence(licenceId);
-    if (licence === null) return null;
+    if (licence === null) {
+        throw new InvalidReleaseError(`Unresolved ${role} licence at station ${station.station_id} (${licenceId})`);
+    }
     return {
         role, station_id: station.station_id, set_id: setId, source, source_record_id: sourceRecordId,
         licence_id: licence.licence_id, licence_url: licence.url,
         attribution: licence.attribution ?? licence.citation, noncommercial: !licence.commercial_use || fallback === "licence_reading",
         restriction: licence.restriction, terms_url: licence.terms_url, fallback,
     };
+}
+
+function evaluatedOffsetLicence(station: Station, licenceId: string | null): string {
+    if (licenceId === null) throw new InvalidReleaseError(`Unresolved offset licence at station ${station.station_id} (missing)`);
+    return licenceId;
 }
 
 function constantRights(release: Release, role: RightsSet["role"], station: Station, set: ConstantSet): RightsSet | null {
@@ -109,18 +116,20 @@ export function encodePredictionRights(client: RightsClient, selected: Station, 
     let effectiveOffsetId = offsetId;
     if (offsetId?.startsWith(selected.station_id + "/observed-monthly/")) {
         const monthly = observedMonthlyProfiles(selected).find(profile => profile.offsetId === offsetId);
-        if (monthly) add(setRights(release, "offset", selected, str(monthly.source, "source"), str(monthly.source, "licence_id"),
+        if (monthly) add(setRights(release, "offset", selected, str(monthly.source, "source"), evaluatedOffsetLicence(selected, str(monthly.source, "licence_id")),
             offsetId, null, str(monthly.source, "source_record_id")));
     }
     if (reference !== null && "bin_number" in result) {
         const offset = arr(selected.raw, "current_offsets").filter(isObject).find(row => num(row, "bin") === result.bin_number);
-        if (offset) add(setRights(release, "offset", selected, str(offset, "source") ?? result.source, str(offset, "licence_id"), null, null, str(offset, "source_record_id")));
+        if (offset) add(setRights(release, "offset", selected, str(offset, "source") ?? result.source,
+            evaluatedOffsetLicence(selected, str(offset, "licence_id")), null, null, str(offset, "source_record_id")));
     } else if (reference !== null) {
         const offset = offsetId === null ? selected.subordinateOffsets
             : [selected.subordinateOffsets, ...selected.subordinateOffsetAlternatives].find(value => value?.offset_id === offsetId);
         if (offset) {
             effectiveOffsetId = offset.offset_id;
-            add(setRights(release, "offset", selected, offset.source, offset.licence_id, offset.offset_id, offset.fallback?.reason ?? null, offset.source_record_id));
+            add(setRights(release, "offset", selected, offset.source, evaluatedOffsetLicence(selected, offset.licence_id),
+                offset.offset_id, offset.fallback?.reason ?? null, offset.source_record_id));
         }
     }
     if (reference !== null && referenceSet !== null) add(constantRights(release, "reference", reference, referenceSet));

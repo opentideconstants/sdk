@@ -206,6 +206,7 @@ function stationBody(release: Release, station: Station, family: Family, detail:
     evaluated?: { rights: PublicRights; current: JsonObject | null }) {
     const set = station.recommendedSet;
     const otc = encodeStationRights(release, station);
+    const inventoryRight = set === null ? otc.sets[0] : otc.sets.find(row => row.role === "available" && row.set_id === set.set_id);
     const licence = evaluated === undefined
         ? set?.licence ?? (otc.sets[0] ? release.licence(otc.sets[0].licence_id) : null)
         : evaluated.rights.sets[0] ? release.licence(evaluated.rights.sets[0].licence_id) : null;
@@ -228,7 +229,7 @@ function stationBody(release: Release, station: Station, family: Family, detail:
         ...optional("region", str(station.raw, "region")), ...optional("continent", str(station.raw, "continent")),
         timezone: station.timezone, type: station.type,
         ...(licence && { license: { type: licence.spdx ?? licence.licence_id,
-            commercial_use: evaluated === undefined ? licence.commercial_use : allowsCommercialPrediction(evaluated.rights),
+            commercial_use: evaluated === undefined ? inventoryRight?.noncommercial === false : allowsCommercialPrediction(evaluated.rights),
             ...optional("url", licence.url), ...optional("notes", licence.restriction) }, attribution: licence.attribution ?? licence.citation }),
         predictions, ...(!predictions && { unavailable: unavailable(station) }),
         ...(family === "currents" && { bins: [...bins].sort((a, b) => Number(b === primary) - Number(a === primary) || a - b)

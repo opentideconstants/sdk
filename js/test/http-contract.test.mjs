@@ -122,6 +122,33 @@ test("current prediction bearings follow the evaluated set or the evaluated stat
     assert.match(decodeURIComponent(events.headers.get("attribution")), /Example Ocean Service/);
 });
 
+test("current offset events fail closed if the offset licence cannot be resolved", async t => {
+    const root = await mkdtemp(join(tmpdir(), "otc-http-offset-licence-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const file = join(root, "OTC_20991231.7.json");
+    const release = JSON.parse(await readFile(fixture("predict/OTC_20991231.7.json"), "utf8"));
+    const offset = release.stations.find(row => row.station_id === "OTC-P-0050").current_offsets[0];
+    const period = new URLSearchParams({ start: "2010-02-28T16:00:00-08:00", end: "2010-03-02T16:00:00-08:00" });
+    const path = `/currents/stations/OTC-P-0050@1/events?${period}`;
+    delete offset.licence_id;
+    await writeFile(file, JSON.stringify(release));
+    const missing = await surface(t, start, file);
+    for (const query of ["", "&commercial_only=true"]) {
+        const response = await missing.get(path + query);
+        assert.equal(response.status, 400);
+        const body = await response.json();
+        assert.equal(body.otc.code, "invalid_release");
+        assert.match(body.message, /offset licence.*OTC-P-0050/);
+        assert.equal(body.events, undefined);
+    }
+    offset.licence_id = "unresolved-licence";
+    await writeFile(file, JSON.stringify(release));
+    const unknown = await surface(t, start, file);
+    const response = await unknown.get(path);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).otc.code, "invalid_release");
+});
+
 test("preflight never opens a release and route inventory covers both compatibility families", async () => {
     const context = { getClient: () => { throw new Error("preflight must not open a release"); } };
     const options = await handleRoute(new Request("https://test.example/currents/events", { method: "OPTIONS" }), context);
@@ -175,6 +202,13 @@ test("native timeline stays exclusive while tide compatibility includes the alig
     if (publicRoot) {
         const day = new URLSearchParams({ start: "2026-11-30T00:00:00-08:00", end: "2026-12-01T00:00:00-08:00", datum: "mean_level", units: "meters" });
         for (const id of ["OTC-000cb5d3", "OTC-0120ed93", "OTC-00b6ed94"]) {
+            const list = await get(`/tides/stations?query=${id}`);
+            assert.equal(list.status, 200, id);
+            const stations = await list.json();
+            assert.equal(stations.find(station => station.id === id).license.commercial_use, false, id);
+            const detail = await get(`/tides/stations/${id}`);
+            assert.equal(detail.status, 200, id);
+            assert.equal((await detail.json()).license.commercial_use, false, id);
             const response = await get(`/tides/stations/${id}/timeline?${day}`);
             assert.equal(response.status, 200, id);
             const prediction = await response.json();
