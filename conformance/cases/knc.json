@@ -12,12 +12,6 @@
     "json",
     "eager"
    ],
-   "runners": [
-    "ruby",
-    "typescript",
-    "python",
-    "swift"
-   ],
    "steps": [
     {
      "driver": "copy",

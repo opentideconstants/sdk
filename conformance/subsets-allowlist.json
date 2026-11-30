@@ -2315,6 +2315,7 @@
         "conformance/cases/geo.json#geo/qfilt-labelled-fallback/requires",
         "conformance/cases/knc.json#knc/qfilt-labelled-fallback-as_published_upstream/requires",
         "conformance/cases/knc.json#knc/qfilt-labelled-fallback-strict/requires",
+        "conformance/cases/knc.json#knc/strict-catalogue-recommendation/requires",
         "conformance/cases/knc.json#release/bad-licence-commercial-use-missing-json-gz/requires",
         "conformance/cases/knc.json#release/bad-licence-commercial-use-missing-json/requires",
         "conformance/cases/knc.json#release/bad-licence-commercial-use-null-json-gz/requires",

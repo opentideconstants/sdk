@@ -3506,7 +3506,7 @@ def group_knc():
               "https://data.opentideconstants.org/OTC_20991231.7.json, CC BY 4.0. "
               "Sources: Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4."},
               station_ids=[station_id])],
-        requires=["fs", "json", "eager"], runners=["ruby", "typescript", "python", "swift"],
+        requires=["fs", "json", "eager"],
     ))
 
     def att(rel, ids=None):
