@@ -95,7 +95,7 @@ def check_offline(env, launcher, archive_info, file)
     file_args = ["--offline", "--file", data_file(file)]
     cli = ->(*argv) { JSON.parse(command(env, *prefix, launcher, *argv, *file_args, "--json")) }
     nearby = cli.call("stations", "--near", "37.8,-122.4", "--country", "US", "--limit", "2").fetch("stations")
-    require_check(!nearby.empty? && nearby.all? { |row| row.fetch("country") == "US" }, "Country-filtered discovery failed")
+    require_check(!nearby.empty? && nearby.all? { |row| row.fetch("country") == "USA" }, "Country-filtered discovery failed")
     info = cli.call("info", TIDE)
     require_check(info.fetch("version") == archive_info.fetch("version") && info.fetch("release") == RELEASE &&
         info.fetch("station").fetch("station_id") == TIDE, "Installed version or release does not match")
