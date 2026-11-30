@@ -154,10 +154,10 @@ function encError(error: unknown) {
     return { ok: false, error: { code: error.code, message: error.message, fields: finite(fields) } };
 }
 
-function metadata(release: Release | undefined, stations?: readonly (Station | null)[], prediction?: PublicRights): HeadersInit {
+function metadata(release: Release | undefined, stations?: readonly (Station | null)[], rights?: PublicRights): HeadersInit {
     if (release === undefined) return {};
-    const attribution = prediction === undefined ? release.attribution(stations)
-        : publicPredictionAttribution(release, prediction.sets.map(set => set.licence_id));
+    const attribution = rights === undefined ? release.attribution(stations)
+        : publicPredictionAttribution(release, rights.sets.map(set => set.licence_id));
     return {
         Attribution: encodeURIComponent(attribution),
         DATESTAMP: release.datestamp, "OTC-Release": release.datestamp,
@@ -166,7 +166,7 @@ function metadata(release: Release | undefined, stations?: readonly (Station | n
 
 interface ReplyMetadata {
     stations: (Station | null)[];
-    prediction?: PublicRights;
+    rights?: PublicRights;
 }
 
 async function reply(context: PlannedRouteContext, strict: boolean,
@@ -176,7 +176,7 @@ async function reply(context: PlannedRouteContext, strict: boolean,
     try {
         release = await context.getRelease();
         const result = finite(await run(release, selected));
-        return Response.json({ ok: true, result }, { headers: metadata(release, selected.stations, selected.prediction) });
+        return Response.json({ ok: true, result }, { headers: metadata(release, selected.stations, selected.rights) });
     } catch (cause) {
         if (context.defer?.(cause)) throw cause;
         const error = strict ? commercialPredictionError(cause) : cause;
@@ -271,9 +271,10 @@ async function execute(plan: RoutePlan, context: PlannedRouteContext): Promise<R
         if (plan.kind === "native-datums") {
             const found = release.station(plan.id);
             if (found !== null) selected.push(found);
-            return { station_id: found?.station_id ?? null,
-                datums: found === null ? null : encodeDatums(release.datums(found, { setId: plan.setId })),
-                otc: found === null ? null : encodeStationRights(release, found, plan.setId === undefined ? undefined : [plan.setId]) };
+            const datums = found === null ? null : encodeDatums(release.datums(found, { setId: plan.setId }));
+            const otc = found === null ? null : encodeStationRights(release, found, plan.setId === undefined ? undefined : [plan.setId]);
+            if (plan.setId !== undefined && otc !== null) headers.rights = otc;
+            return { station_id: found?.station_id ?? null, datums, otc };
         }
         if (plan.kind === "station") {
             const found = release.station(plan.id);
@@ -297,7 +298,7 @@ async function execute(plan: RoutePlan, context: PlannedRouteContext): Promise<R
                 case "current-events": result = await release.currentEvents(found, current); break;
             }
             const otc = commercialPredictionRights(encodePredictionRights(release, found, result, "bin_number" in result ? current : height), strict);
-            headers.prediction = otc;
+            headers.rights = otc;
             return { prediction: { ...encPrediction(result, includeUnits), otc } };
         }
         if (plan.kind !== "native-discovery" && plan.kind !== "stations") throw new Error("Unrecognised discovery route");

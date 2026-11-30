@@ -214,7 +214,9 @@ function stationBody(release: Release, station: Station, family: Family, detail:
     const primary = num(station.raw, "default_current_bin") ?? bins[0];
     const predictions = family === "currents" ? bins.length > 0
         : (set !== null && (set.qc_status === "ok" || set.qc_status === "flagged")) || station.subordinateOffsets !== null;
-    const info = detail && family === "tides" ? release.datums(station) : null;
+    const requestedSetId = evaluated?.rights.selection?.requested_set_id ?? undefined;
+    const datumSetId = evaluated?.rights.sets.find(row => row.role === "selected" && row.set_id === requestedSetId)?.set_id;
+    const info = detail && family === "tides" ? release.datums(station, { setId: datumSetId }) : null;
     const datum: DatumInfo | null = info !== null && "levels" in info ? info : null;
     const currentRow = evaluated === undefined
         ? [...arr(set?.raw, "current_bins"), ...arr(station.raw, "current_offsets")]

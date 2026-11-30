@@ -61,7 +61,8 @@ test("HTTP commercial selection uses the SDK fallback and named handlers enforce
 
 test("prediction attribution and compatibility licence describe an explicitly chosen gauge model", async t => {
     const { get } = await surface(t, start, fixture("good/OTC_20991231.2.jsonl"));
-    const set = "&set_id=OTC-T-0001/gesla-fit";
+    const setId = "OTC-T-0001/gesla-fit";
+    const set = "&set_id=" + setId;
     const native = await get(`/stations/OTC-T-0001/timeline?${nativeWindow}${set}`);
     const compat = await get(`/tides/stations/OTC-T-0001/timeline?${tideWindow}${set}`);
     for (const response of [native, compat]) {
@@ -74,6 +75,15 @@ test("prediction attribution and compatibility licence describe an explicitly ch
     assert.equal(station.license.type, "CC-BY-4.0");
     assert.equal(station.source.id, "gesla-fit");
     assert.equal(otc.sets[0].licence_id, "gesla-derived");
+    const datums = await get(`/stations/OTC-T-0001/datums?set_id=${setId}`);
+    assert.equal(datums.status, 200);
+    const { result } = await datums.json();
+    assert.equal(result.datums.set_id, setId);
+    assert.equal(station.defaultDatum, result.datums.chart_datum);
+    assert.deepEqual(station.datums, Object.fromEntries(result.datums.levels.map(level => [level.key, level.value_m])));
+    const attribution = decodeURIComponent(datums.headers.get("attribution"));
+    assert.match(attribution, /GESLA/);
+    assert.doesNotMatch(attribution, /Example Ocean Service/);
 });
 
 test("current prediction bearings follow the evaluated set or the evaluated station offset and bin", async t => {
