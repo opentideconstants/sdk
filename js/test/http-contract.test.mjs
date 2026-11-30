@@ -149,12 +149,24 @@ test("native timeline stays exclusive while tide compatibility includes the alig
     assert.equal(tide.timeline.at(-1).time, end.toISOString());
     assert.equal(tide.otc.sets[0].set_id, result.set_id);
     assert.equal(tide.otc.sets[0].licence_id, client.station(id).constantSet(result.set_id).licence.licence_id);
+    assert.equal(tide.station.license.commercial_use, true);
     for (let i = 0; i < result.items.length; i++) assert.equal(tide.timeline[i].level, result.items[i].height_m);
     const datums = await get("/stations/" + id + "/datums");
     assert.equal(datums.status, 200);
     assert.equal((await datums.json()).result.station_id, id);
     const unknown = await get("/stations/unknown/timeline");
     assert.deepEqual(await unknown.json(), { ok: true, result: { prediction: null } });
+    if (publicRoot) {
+        const day = new URLSearchParams({ start: "2026-11-30T00:00:00-08:00", end: "2026-12-01T00:00:00-08:00", datum: "mean_level", units: "meters" });
+        for (const id of ["OTC-000cb5d3", "OTC-0120ed93", "OTC-00b6ed94"]) {
+            const response = await get(`/tides/stations/${id}/timeline?${day}`);
+            assert.equal(response.status, 200, id);
+            const prediction = await response.json();
+            assert.equal(prediction.timeline.length, 145, id);
+            assert.ok(prediction.otc.sets.some(set => set.noncommercial && set.fallback === "licence_reading"), id);
+            assert.equal(prediction.station.license.commercial_use, false, id);
+        }
+    }
 });
 
 test("tide compatibility accepts a standard uppercase datum code and keeps native datum semantics", async t => {
@@ -251,6 +263,7 @@ test("current compatibility preserves bin and canonical slack direction with act
     assert.equal(result.units, "knots");
     assert.equal(result.otc.selection.bin, 1);
     assert.equal(result.otc.selection.reference_bin, publicRoot ? 13 : null);
+    assert.equal(result.station.license.commercial_use, true);
     if (publicRoot) assert.equal(result.events.length, 8);
     assert.ok(result.events.some(row => row.kind === "slack" && row.type === "slack_before_ebb"));
     assert.ok(result.events.some(row => row.kind === "slack" && row.type === "slack_before_flood"));
@@ -266,6 +279,19 @@ test("current compatibility preserves bin and canonical slack direction with act
     const refusal = await restricted.json();
     assert.equal(refusal.otc.code, "provider_restricted");
     assert.equal(refusal.otc.sets, undefined);
+    const day = new URLSearchParams({ start: "2026-11-30T00:00:00-08:00", end: "2026-12-01T00:00:00-08:00" });
+    for (const id of ["OTC-03684b52", "OTC-0c601a65", "OTC-10ea0872"]) {
+        const response = await get(`/currents/stations/${id}/events?${day}`);
+        assert.equal(response.status, 451, id);
+        const body = await response.json();
+        assert.equal(body.otc.code, "provider_restricted", id);
+        assert.match(body.otc.restriction, /source provider/, id);
+        assert.equal(body.otc.sets, undefined, id);
+        assert.equal(body.events, undefined, id);
+    }
+    const absent = await get(`/currents/stations/OTC-ffffffffffffffff/events?${day}`);
+    assert.equal(absent.status, 404);
+    assert.equal((await absent.json()).otc.code, "station_not_found");
     const restrictedSet = "OTC-ee4593cd/gesla-fit/san_francisco_ca-551-usa-uhslc_fd";
     const strict = await get("/tides/stations/noaa/9414290/timeline?" + new URLSearchParams({
         datum: "mean_level", set_id: restrictedSet, commercial_only: "true",

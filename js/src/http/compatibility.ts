@@ -39,8 +39,12 @@ export function commercialPredictionError(error: unknown): unknown {
     return error;
 }
 
+function allowsCommercialPrediction(rights: PublicRights): boolean {
+    return rights.sets.length > 0 && rights.sets.every(set => !set.noncommercial);
+}
+
 export function commercialPredictionRights(rights: PublicRights, strict: boolean): PublicRights {
-    if (strict && (rights.sets.length === 0 || rights.sets.some(set => set.noncommercial))) throw licenceRestricted();
+    if (strict && !allowsCommercialPrediction(rights)) throw licenceRestricted();
     return rights;
 }
 
@@ -185,7 +189,8 @@ function servesFamily(station: Station, family: Family): boolean {
 }
 
 function providerRestricted(station: Station): boolean {
-    return station.source_records.some(record => record.source === "chs-iwls" && record.disposition === "licence_restricted");
+    return station.source_records.some(record => record.disposition === "licence_restricted"
+        && (record.source === "chs-iwls" || record.source === "chs-current-metadata"));
 }
 
 function unavailable(station: Station): string {
@@ -219,7 +224,8 @@ function stationBody(release: Release, station: Station, family: Family, detail:
     return {
         id, name: station.name, latitude: station.lat, longitude: station.lon, country: station.country,
         region: str(station.raw, "region"), continent: str(station.raw, "continent"), timezone: station.timezone, type: station.type,
-        ...(licence && { license: { type: licence.spdx ?? licence.licence_id, commercial_use: licence.commercial_use,
+        ...(licence && { license: { type: licence.spdx ?? licence.licence_id,
+            commercial_use: evaluated === undefined ? licence.commercial_use : allowsCommercialPrediction(evaluated.rights),
             url: licence.url, notes: licence.restriction }, attribution: licence.attribution ?? licence.citation }),
         predictions, ...(!predictions && { unavailable: unavailable(station) }),
         ...(family === "currents" && { bins: [...bins].sort((a, b) => Number(b === primary) - Number(a === primary) || a - b)
