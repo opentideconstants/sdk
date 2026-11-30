@@ -359,8 +359,8 @@ internal enum Predict {
         if release.commercialOnly, release.commercialBasis == "strict",
            profile == nil, setId == nil, offsetId == nil, let boundId = selection.0,
            let bound = station.constantSet(setId: boundId), !release.commerciallyEligible(bound.raw) {
-            // The implicit binding cannot describe a different eligible model.
-            selection = (nil, nil, nil, nil, nil, nil)
+            // Keep the request when the implicit binding cannot supply an eligible model.
+            selection = (nil, selection.1, nil, "unmeasured", nil, nil)
         }
         let setId = selection.0
         var offsetId = selection.5

@@ -76,8 +76,28 @@ final class StrictCommercialPredictionTests: XCTestCase {
             defer { client.close() }
             let station = scenario == "profile" ? "OTC-P-0001" : "OTC-P-0035"
             let expected = scenario == "profile" ? "OTC-P-0001/gesla-fit" : "OTC-P-0001/noaa-z"
-            XCTAssertEqual(try client.heightsAt(stationId: station, times: [start]).setId, expected)
-            XCTAssertEqual(try client.extremes(stationId: station, start: start, stop: stop).setId, expected)
+            let heights = try client.heightsAt(stationId: station, times: [start])
+            let extremes = try client.extremes(stationId: station, start: start, stop: stop)
+            XCTAssertEqual(heights.setId, expected)
+            XCTAssertEqual(extremes.setId, expected)
+            if scenario == "profile" {
+                let implicit: [any PredictionProfileMetadata] = [heights, extremes]
+                for prediction in implicit {
+                    XCTAssertEqual(prediction.requestedProfile, "observed-best")
+                    XCTAssertNil(prediction.resolvedProfile)
+                    XCTAssertEqual(prediction.selectionStatus, "unmeasured")
+                    XCTAssertNil(prediction.selectionEvidence)
+                }
+
+                let explicitHeights = try client.heightsAt(stationId: station, times: [start], setId: expected)
+                let explicitExtremes = try client.extremes(stationId: station, start: start, stop: stop, setId: expected)
+                XCTAssertNil(explicitHeights.requestedProfile)
+                XCTAssertNil(explicitHeights.selectionStatus)
+                XCTAssertNil(explicitExtremes.requestedProfile)
+                XCTAssertNil(explicitExtremes.selectionStatus)
+                XCTAssertEqual(heights.items, explicitHeights.items)
+                XCTAssertEqual(extremes.items, explicitExtremes.items)
+            }
         }
     }
 }
