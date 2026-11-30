@@ -1,14 +1,18 @@
 import {
-    OpenTideConstantsError,
+    InvalidArgumentError, OpenTideConstantsError,
     type OpenTideConstants, type Release, type Station,
     type HeightSeries, type ExtremeList, type CurrentSeries, type CurrentEventList,
 } from "../index.js";
 import document from "./openapi.json" with { type: "json" };
-import { collectAttribution } from "../release.js";
+import { queryPublicStations, type PublicStationQuery } from "../release.js";
+import { compatibilityPlan, CompatibilityError, executeCompatibility, filters, page, type CompatibilityPlan } from "./compatibility.js";
+import { encodePredictionRights, encodeStationRights } from "./public-rights.js";
+export { encodePredictionRights, encodeStationRights, type PublicRights } from "./public-rights.js";
 import { planNativeRoute, planPrediction, planStations, type NativeRoutePlan } from "./plan.js";
 
 export interface RouteContext {
     getClient(): Promise<OpenTideConstants>;
+    now?(): Date;
 }
 
 /** @internal Choose a pinned owner for the plan; the Worker may suspend for a station row. */
@@ -18,14 +22,52 @@ export interface PlannedRouteContext {
 }
 
 /** @internal Shared route planning entry used by both execution environments. */
-export const planRoute = planNativeRoute;
+export function planRoute(request: Request, now = new Date()): RoutePlan | null {
+    const { pathname, searchParams } = new URL(request.url);
+    if (request.method === "OPTIONS") {
+        return planRoute(new Request(request.url), now) === null ? null : { kind: "preflight" };
+    }
+    const compat = compatibilityPlan(request, now);
+    if (compat !== null) return compat;
+    if (request.method !== "GET") return null;
+    if (pathname === "/release" || pathname === "/licences") return { kind: "native-release" };
+    const match = /^\/stations\/([^/]+)\/datums$/.exec(pathname);
+    try {
+        if (match) return { kind: "native-datums", id: decodeURIComponent(match[1]), setId: searchParams.get("set_id") ?? undefined };
+        if (pathname === "/stations") return nativeDiscovery(searchParams);
+        const native = planNativeRoute(request);
+        return native?.kind === "prediction" ? { ...native, commercial: searchParams.get("commercial_only") } : native;
+    } catch (error) {
+        if (error instanceof URIError) return { kind: "native-invalid" };
+        throw error;
+    }
+}
+
+type RoutePlan = (NativeRoutePlan & { commercial?: string | null }) | CompatibilityPlan | { kind: "preflight" | "native-invalid" | "native-release" }
+    | { kind: "native-datums"; id: string; setId: string | undefined }
+    | { kind: "native-discovery"; query: URLSearchParams; route: ReturnType<typeof planStations> };
+
+function nativeDiscovery(query: URLSearchParams): RoutePlan {
+    return { kind: "native-discovery", query, route: planStations(query) };
+}
+
+/** Apply the same public header contract to transport- and router-produced responses. */
+export function applyCors(response: Response): Response {
+    const headers = new Headers(response.headers);
+    headers.set("Access-Control-Allow-Origin", "*");
+    headers.set("Access-Control-Allow-Methods", "GET, OPTIONS");
+    headers.set("Access-Control-Allow-Headers", "Accept, Content-Type, User-Agent");
+    headers.set("Access-Control-Expose-Headers", "OTC-Release, Link, Retry-After, Attribution, DATESTAMP");
+    const stamp = headers.get("DATESTAMP");
+    if (stamp !== null && !headers.has("OTC-Release")) headers.set("OTC-Release", stamp);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 
 type Prediction = HeightSeries | ExtremeList | CurrentSeries | CurrentEventList;
 
 // The encodings below expose the public SDK result fields.
-// HTTP adds metadata headers; it does not add fields to that wire body.
-function encStation(station: Station | null): unknown {
-    if (station === null) return null;
+// Preserve native SDK fields and attach HTTP-only metadata at the route boundary.
+function encStation(station: Station) {
     return {
         station_id: station.station_id, name: station.name, country: station.country,
         lat: station.lat, lon: station.lon, type: station.type, kind: station.kind,
@@ -39,7 +81,7 @@ function encStation(station: Station | null): unknown {
     };
 }
 
-function encPrediction(result: Prediction, units: boolean): unknown {
+function encPrediction(result: Prediction, units: boolean) {
     const names = [
         "station_id", "timezone", "method", "set_id", "convention_id", "astro_table_id",
         "requested_profile", "resolved_profile", "selection_status", "selection_evidence", "source",
@@ -88,12 +130,12 @@ function finite(value: unknown): unknown {
     return value;
 }
 
-function encError(error: unknown): unknown {
+function encError(error: unknown) {
     if (!(error instanceof OpenTideConstantsError)) {
         const name = error instanceof Error ? error.constructor.name : typeof error;
         return { ok: false, error: {
             code: `uncaught:${name}`,
-            message: String(error instanceof Error ? error.stack ?? error : error),
+            message: "The request could not be completed.",
         } };
     }
     const fields = Object.fromEntries(Object.entries(error).filter(([key, value]) =>
@@ -112,24 +154,29 @@ function encError(error: unknown): unknown {
     return { ok: false, error: { code: error.code, message: error.message, fields: finite(fields) } };
 }
 
-function metadata(release: Release | undefined, stations?: readonly (Station | null)[], attribution?: string): HeadersInit {
+function metadata(release: Release | undefined, stations?: readonly (Station | null)[]): HeadersInit {
     if (release === undefined) return {};
     return {
-        Attribution: encodeURIComponent(attribution ?? release.attribution(stations)),
-        DATESTAMP: release.datestamp,
+        Attribution: encodeURIComponent(release.attribution(stations)),
+        DATESTAMP: release.datestamp, "OTC-Release": release.datestamp,
     };
 }
 
-async function reply(context: PlannedRouteContext, run: (release: Release, selected: (Station | null)[], setAttribution: (text: string) => void) => Promise<unknown> | unknown): Promise<Response> {
+async function reply(context: PlannedRouteContext, run: (release: Release, selected: (Station | null)[]) => Promise<unknown> | unknown): Promise<Response> {
     let release: Release | undefined;
-    let attribution: string | undefined;
     const selected: (Station | null)[] = [];
     try {
         release = await context.getRelease();
-        return Response.json({ ok: true, result: finite(await run(release, selected, text => { attribution = text; })) }, { headers: metadata(release, selected, attribution) });
+        return Response.json({ ok: true, result: finite(await run(release, selected)) }, { headers: metadata(release, selected) });
     } catch (error) {
         if (context.defer?.(error)) throw error;
-        return Response.json(encError(error), { status: 400, headers: metadata(release, selected) });
+        const known = error instanceof OpenTideConstantsError || error instanceof CompatibilityError;
+        const code = known ? error.code : "internal_error";
+        const status = error instanceof CompatibilityError ? error.status : known ? 400 : 500;
+        const body = error instanceof CompatibilityError ? { ok: false, error: { code, message: error.message, fields: {} } } : encError(error);
+        return Response.json({ ...body, otc: { code, release: release?.datestamp ?? null,
+            ...(status === 451 && error instanceof Error ? { restriction: error.message } : {}) } },
+            { status, headers: metadata(release, []) });
     }
 }
 
@@ -142,7 +189,55 @@ function requestQuery(request: Request): URLSearchParams {
 }
 
 /** @internal The installed server and bounded Worker run the same parsed plan. */
-export async function executeRoute(plan: NativeRoutePlan, context: PlannedRouteContext): Promise<Response> {
+export async function executeRoute(plan: RoutePlan, context: PlannedRouteContext): Promise<Response> {
+    return applyCors(await execute(plan, context));
+}
+
+async function compatibilityReply(plan: CompatibilityPlan, context: PlannedRouteContext): Promise<Response> {
+    let release: Release | undefined;
+    try {
+        if (plan.kind === "compat-openapi") {
+            const prefix = "/" + plan.family + "/";
+            return Response.json({ ...document, paths: Object.fromEntries(Object.entries(document.paths).filter(([path]) => path.startsWith(prefix))) });
+        }
+        release = await context.getRelease();
+        const result = await executeCompatibility(plan, release);
+        const headers = new Headers(metadata(release, result.stations));
+        if (result.next !== undefined) headers.set("Link", nextLink("/" + plan.family + "/stations", plan.query, result.next));
+        const body = result.superseded === undefined || plan.kind !== "compat-station" ? result.body
+            : { ...(result.body as Record<string, unknown>), superseded_station_id: result.superseded };
+        return Response.json(finite(body), { headers });
+    } catch (error) {
+        if (context.defer?.(error)) throw error;
+        const typed = error instanceof CompatibilityError || error instanceof OpenTideConstantsError;
+        const message = typed ? error.message : "The request could not be completed.";
+        const code = typed ? error.code : "internal_error";
+        const status = error instanceof CompatibilityError ? error.status : typed ? 400 : 500;
+        const errors = error instanceof CompatibilityError && error.field
+            ? [{ path: error.field, message, errorCode: code }] : [];
+        return Response.json({ message, ...(errors.length ? { errors } : {}), otc: { code, release: release?.datestamp ?? null,
+            ...(status === 451 ? { restriction: message } : {}) } }, { status, headers: metadata(release, []) });
+    }
+}
+
+function nextLink(path: string, query: URLSearchParams, next: number): string {
+    const params = new URLSearchParams(query);
+    params.set("cursor", String(next));
+    return "<" + path + "?" + params.toString() + '>; rel="next"';
+}
+
+function encodeDatums(result: ReturnType<Release["datums"]>): unknown {
+    if (result === null) return null;
+    if (!("levels" in result)) return result.map(encodeDatums);
+    return { ...result, levels: result.levels.map(level => ({ ...level })) };
+}
+
+async function execute(plan: RoutePlan, context: PlannedRouteContext): Promise<Response> {
+    if (plan.kind === "preflight") return new Response(null, { status: 204 });
+    if (plan.kind === "native-invalid") return Response.json({ ok: false, error: {
+        code: "invalid_argument", message: "Malformed path segment", fields: {} } }, { status: 400 });
+    if (plan.kind === "compat-openapi" || plan.kind === "compat-stations"
+        || plan.kind === "compat-station" || plan.kind === "compat-prediction") return compatibilityReply(plan, context);
     if (plan.kind === "openapi") {
         let release: Release | undefined;
         try {
@@ -153,11 +248,23 @@ export async function executeRoute(plan: NativeRoutePlan, context: PlannedRouteC
             return Response.json(encError(error), { status: 400, headers: metadata(release, []) });
         }
     }
-    return reply(context, async (release, selected, setAttribution) => {
+    let link: string | undefined;
+    const response = await reply(context, async (release, selected) => {
+        if (plan.kind === "native-release") {
+            return { release: release.datestamp, concept_doi: release.concept_doi, zenodo_version_doi: release.zenodo_version_doi,
+                citation: release.citation, licences: release.licences.map(({ raw: _raw, ...licence }) => licence) };
+        }
+        if (plan.kind === "native-datums") {
+            const found = release.station(plan.id);
+            if (found !== null) selected.push(found);
+            return { station_id: found?.station_id ?? null,
+                datums: found === null ? null : encodeDatums(release.datums(found, { setId: plan.setId })),
+                otc: found === null ? null : encodeStationRights(release, found, plan.setId === undefined ? undefined : [plan.setId]) };
+        }
         if (plan.kind === "station") {
             const found = release.station(plan.id);
             if (found !== null) selected.push(found);
-            return { station: encStation(found) };
+            return { station: found === null ? null : { ...encStation(found), otc: encodeStationRights(release, found) } };
         }
         if (plan.kind === "prediction") {
             const target = plan.target();
@@ -172,29 +279,35 @@ export async function executeRoute(plan: NativeRoutePlan, context: PlannedRouteC
                 case "currents": result = await release.currents(found, { ...current, stepS }); break;
                 case "current-events": result = await release.currentEvents(found, current); break;
             }
-            return { prediction: encPrediction(result, includeUnits) };
+            const otc = encodePredictionRights(release, found, result, "bin_number" in result ? current : height);
+            if (plan.commercial != null && plan.commercial !== "true" && plan.commercial !== "false") {
+                throw new InvalidArgumentError("commercial_only must be true or false");
+            }
+            if (plan.commercial === "true" && (otc.sets.length === 0 || otc.sets.some(set => set.noncommercial))) {
+                throw new CompatibilityError(451, "licence_restricted", "The selected prediction or its reference does not support strict commercial use.");
+            }
+            return { prediction: { ...encPrediction(result, includeUnits), otc } };
         }
-        const discovery = plan.discovery();
-        if (discovery.kind === "near") {
-            const nearby = release.near(discovery.options);
-            selected.push(...nearby.map(hit => hit.station));
-            return { station_ids: nearby.map(hit => hit.station.station_id), distance_km: nearby.map(hit => hit.distance_km) };
-        }
-        if (discovery.kind === "search" || discovery.kind === "bbox") {
-            const found = discovery.kind === "search" ? release.search(discovery.options) : release.bbox(discovery.options);
-            selected.push(...found);
-            return { station_ids: found.map(station => station.station_id) };
-        }
-        const station_ids: string[] = [];
-        const attribution = collectAttribution(release);
-        for (const found of release.iterStations()) {
-            station_ids.push(found.station_id);
-            attribution.add(found);
-            if (discovery.limit !== undefined && station_ids.length === discovery.limit) break;
-        }
-        setAttribution(attribution.text());
-        return { station_ids };
+        if (plan.kind !== "native-discovery" && plan.kind !== "stations") throw new Error("Unrecognised discovery route");
+        const query = plan.kind === "native-discovery" ? plan.query : new URLSearchParams();
+        const discovery = (plan.kind === "native-discovery" ? plan.route : plan).discovery();
+        const paging = page(query, "limit");
+        const f = filters(query);
+        const request: PublicStationQuery = discovery.kind === "list"
+            ? { kind: "list", options: f }
+            : discovery.kind === "near" ? { kind: "near", options: { ...discovery.options, ...f } }
+            : discovery.kind === "search" ? { kind: "search", options: { ...discovery.options, ...f } }
+            : { kind: "bbox", options: { ...discovery.options, ...f } };
+        const hits = queryPublicStations(release, request, paging.offset, paging.size);
+        if (hits.length > paging.limit) link = nextLink("/stations", query, paging.offset + paging.limit);
+        const rows = hits.slice(0, paging.limit);
+        selected.push(...rows.map(hit => hit.station));
+        return { station_ids: rows.map(hit => hit.station.station_id),
+            ...(discovery.kind === "near" && { distance_km: rows.map(hit => hit.distance_km) }),
+            stations: rows.map(({ station }) => ({ station_id: station.station_id, otc: encodeStationRights(release, station) })) };
     });
+    if (link !== undefined && response.ok) response.headers.set("Link", link);
+    return response;
 }
 
 export async function openapi(_request: Request, context: RouteContext): Promise<Response> {
@@ -202,7 +315,7 @@ export async function openapi(_request: Request, context: RouteContext): Promise
 }
 
 export async function stations(request: Request, context: RouteContext): Promise<Response> {
-    return executeRoute(planStations(requestQuery(request)), plannedContext(context));
+    return executeRoute(nativeDiscovery(requestQuery(request)), plannedContext(context));
 }
 
 export async function station(_request: Request, context: RouteContext, id: string): Promise<Response> {
@@ -229,6 +342,6 @@ export async function stationCurrentEvents(request: Request, context: RouteConte
 }
 
 export async function handleRoute(request: Request, context: RouteContext): Promise<Response | null> {
-    const plan = planRoute(request);
+    const plan = planRoute(request, context.now?.());
     return plan === null ? null : executeRoute(plan, plannedContext(context));
 }

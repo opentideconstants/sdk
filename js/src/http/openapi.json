@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "OpenTideConstants existing SDK HTTP routes",
+    "title": "OpenTideConstants HTTP API",
     "version": "1.0.0",
-    "description": "Local Worker route contract. Responses use the existing SDK canonical runner serialization. This document does not claim a deployed or publicly available service."
+    "description": "Native OTC SDK and Open Waters-compatible routes. Native timeline stop is exclusive. Compatibility timelines have an aligned inclusive end, 10-minute steps, and a 31-day maximum."
   },
   "paths": {
     "/openapi.json": {
@@ -19,8 +19,22 @@
                   "type": "object"
                 }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
-          }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "openapiOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
         }
       }
     },
@@ -43,7 +57,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10
             }
           },
           {
@@ -78,30 +95,26 @@
               "type": "string"
             },
             "description": "Bounding box as west,south,east,north in degrees."
-          }
+          },
+          { "$ref": "#/components/parameters/Country" },
+          { "$ref": "#/components/parameters/Source" },
+          { "$ref": "#/components/parameters/Flagged" },
+          { "$ref": "#/components/parameters/Fallback" },
+          { "$ref": "#/components/parameters/StationType" },
+          { "$ref": "#/components/parameters/Kind" },
+          { "$ref": "#/components/parameters/Cursor" }
         ],
         "responses": {
           "200": {
             "description": "Unchanged canonical SDK runner wire body. Attribution and release identity are HTTP headers.",
             "headers": {
-              "Attribution": {
-                "description": "Percent-encoded UTF-8 SDK attribution for the returned station selection; decode with decodeURIComponent.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "DATESTAMP": {
-                "description": "The SDK release datestamp used for this response.",
-                "schema": {
-                  "type": "string"
-                }
-              }
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StationsResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/StationsResponse" }
               }
             }
           },
@@ -109,10 +122,13 @@
             "description": "Existing SDK error.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
           },
           "429": {
@@ -136,8 +152,22 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
-          }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "stationsOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
         }
       }
     },
@@ -160,24 +190,13 @@
           "200": {
             "description": "Unchanged canonical SDK runner wire body. Attribution and release identity are HTTP headers.",
             "headers": {
-              "Attribution": {
-                "description": "Percent-encoded UTF-8 SDK attribution for the returned station selection; decode with decodeURIComponent.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "DATESTAMP": {
-                "description": "The SDK release datestamp used for this response.",
-                "schema": {
-                  "type": "string"
-                }
-              }
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StationResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/StationResponse" }
               }
             }
           },
@@ -185,10 +204,13 @@
             "description": "Existing SDK error.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
           },
           "429": {
@@ -212,8 +234,33 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "stationOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Canonical SDK station_id."
           }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
         }
       }
     },
@@ -255,7 +302,10 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["observed-best", "official"]
+              "enum": [
+                "observed-best",
+                "official"
+              ]
             },
             "description": "Prediction profile. Without an explicit set or offset, the SDK defaults to observed-best. Conflicting selectors retain the SDK error."
           },
@@ -303,24 +353,13 @@
           "200": {
             "description": "Unchanged canonical SDK runner wire body. Attribution and release identity are HTTP headers.",
             "headers": {
-              "Attribution": {
-                "description": "Percent-encoded UTF-8 SDK attribution for the returned station selection; decode with decodeURIComponent.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "DATESTAMP": {
-                "description": "The SDK release datestamp used for this response.",
-                "schema": {
-                  "type": "string"
-                }
-              }
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PredictionResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/PredictionResponse" }
               }
             }
           },
@@ -328,10 +367,13 @@
             "description": "Existing SDK error.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
           },
           "429": {
@@ -355,8 +397,33 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "station_extremesOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Canonical SDK station_id."
           }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
         }
       }
     },
@@ -414,7 +481,10 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["observed-best", "official"]
+              "enum": [
+                "observed-best",
+                "official"
+              ]
             },
             "description": "Prediction profile. Without an explicit set or offset, the SDK defaults to observed-best. Conflicting selectors retain the SDK error."
           },
@@ -462,24 +532,13 @@
           "200": {
             "description": "Unchanged canonical SDK runner wire body. Attribution and release identity are HTTP headers.",
             "headers": {
-              "Attribution": {
-                "description": "Percent-encoded UTF-8 SDK attribution for the returned station selection; decode with decodeURIComponent.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "DATESTAMP": {
-                "description": "The SDK release datestamp used for this response.",
-                "schema": {
-                  "type": "string"
-                }
-              }
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PredictionResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/PredictionResponse" }
               }
             }
           },
@@ -487,10 +546,13 @@
             "description": "Existing SDK error.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
           },
           "429": {
@@ -514,8 +576,22 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
-          }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "position_extremesOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
         }
       }
     },
@@ -557,7 +633,10 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["observed-best", "official"]
+              "enum": [
+                "observed-best",
+                "official"
+              ]
             },
             "description": "Prediction profile. Without an explicit set or offset, the SDK defaults to observed-best. Conflicting selectors retain the SDK error."
           },
@@ -614,24 +693,13 @@
           "200": {
             "description": "Unchanged canonical SDK runner wire body. Attribution and release identity are HTTP headers.",
             "headers": {
-              "Attribution": {
-                "description": "Percent-encoded UTF-8 SDK attribution for the returned station selection; decode with decodeURIComponent.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "DATESTAMP": {
-                "description": "The SDK release datestamp used for this response.",
-                "schema": {
-                  "type": "string"
-                }
-              }
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PredictionResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/PredictionResponse" }
               }
             }
           },
@@ -639,10 +707,13 @@
             "description": "Existing SDK error.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
           },
           "429": {
@@ -666,8 +737,33 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "station_timelineOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Canonical SDK station_id."
           }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
         }
       }
     },
@@ -725,7 +821,10 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["observed-best", "official"]
+              "enum": [
+                "observed-best",
+                "official"
+              ]
             },
             "description": "Prediction profile. Without an explicit set or offset, the SDK defaults to observed-best. Conflicting selectors retain the SDK error."
           },
@@ -782,24 +881,13 @@
           "200": {
             "description": "Unchanged canonical SDK runner wire body. Attribution and release identity are HTTP headers.",
             "headers": {
-              "Attribution": {
-                "description": "Percent-encoded UTF-8 SDK attribution for the returned station selection; decode with decodeURIComponent.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "DATESTAMP": {
-                "description": "The SDK release datestamp used for this response.",
-                "schema": {
-                  "type": "string"
-                }
-              }
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PredictionResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/PredictionResponse" }
               }
             }
           },
@@ -807,10 +895,13 @@
             "description": "Existing SDK error.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
           },
           "429": {
@@ -834,8 +925,22 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
-          }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "position_timelineOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
         }
       }
     },
@@ -877,7 +982,10 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["observed-best", "official"]
+              "enum": [
+                "observed-best",
+                "official"
+              ]
             },
             "description": "Prediction profile. Without an explicit set or offset, the SDK defaults to observed-best. Conflicting selectors retain the SDK error."
           },
@@ -924,24 +1032,13 @@
           "200": {
             "description": "Unchanged canonical SDK runner wire body. Attribution and release identity are HTTP headers.",
             "headers": {
-              "Attribution": {
-                "description": "Percent-encoded UTF-8 SDK attribution for the returned station selection; decode with decodeURIComponent.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "DATESTAMP": {
-                "description": "The SDK release datestamp used for this response.",
-                "schema": {
-                  "type": "string"
-                }
-              }
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PredictionResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/PredictionResponse" }
               }
             }
           },
@@ -949,10 +1046,13 @@
             "description": "Existing SDK error.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
           },
           "429": {
@@ -976,8 +1076,33 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "station_currentsOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Canonical SDK station_id."
           }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
         }
       }
     },
@@ -1019,7 +1144,10 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["observed-best", "official"]
+              "enum": [
+                "observed-best",
+                "official"
+              ]
             },
             "description": "Prediction profile. Without an explicit set or offset, the SDK defaults to observed-best. Conflicting selectors retain the SDK error."
           },
@@ -1057,24 +1185,13 @@
           "200": {
             "description": "Unchanged canonical SDK runner wire body. Attribution and release identity are HTTP headers.",
             "headers": {
-              "Attribution": {
-                "description": "Percent-encoded UTF-8 SDK attribution for the returned station selection; decode with decodeURIComponent.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "DATESTAMP": {
-                "description": "The SDK release datestamp used for this response.",
-                "schema": {
-                  "type": "string"
-                }
-              }
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             },
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PredictionResponse"
-                }
+                "schema": { "$ref": "#/components/schemas/PredictionResponse" }
               }
             }
           },
@@ -1082,10 +1199,13 @@
             "description": "Existing SDK error.",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
           },
           "429": {
@@ -1109,8 +1229,1907 @@
                   "additionalProperties": false
                 }
               }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
             }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "station_current_eventsOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Canonical SDK station_id."
           }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/stations/{id}/datums": {
+      "get": {
+        "operationId": "stationDatums",
+        "summary": "Datum evidence",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/SetId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "station_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "datums": {
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "otc": {
+                          "anyOf": [
+                            { "$ref": "#/components/schemas/OtcRights" },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "station_id",
+                        "datums",
+                        "otc"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "stationDatumsOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/release": {
+      "get": {
+        "operationId": "release",
+        "summary": "Release identity and licence inventory",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "release": {
+                          "type": "string"
+                        },
+                        "concept_doi": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "zenodo_version_doi": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "citation": {
+                          "type": "string"
+                        },
+                        "licences": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        }
+                      },
+                      "required": [
+                        "release",
+                        "concept_doi",
+                        "zenodo_version_doi",
+                        "citation",
+                        "licences"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "releaseOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/licences": {
+      "get": {
+        "operationId": "licences",
+        "summary": "Release identity and licence inventory",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "release": {
+                          "type": "string"
+                        },
+                        "concept_doi": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "zenodo_version_doi": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "citation": {
+                          "type": "string"
+                        },
+                        "licences": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        }
+                      },
+                      "required": [
+                        "release",
+                        "concept_doi",
+                        "zenodo_version_doi",
+                        "citation",
+                        "licences"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "result"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "licencesOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/tides/openapi.json": {
+      "get": {
+        "operationId": "tidesOpenapi",
+        "summary": "Compatibility OpenAPI document",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "tidesOpenapiOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/tides/stations": {
+      "get": {
+        "operationId": "tidesStations",
+        "summary": "Tides discovery",
+        "parameters": [
+          { "$ref": "#/components/parameters/Query" },
+          { "$ref": "#/components/parameters/Latitude" },
+          { "$ref": "#/components/parameters/Longitude" },
+          { "$ref": "#/components/parameters/Bbox" },
+          { "$ref": "#/components/parameters/MaxResults" },
+          { "$ref": "#/components/parameters/MaxDistance" },
+          { "$ref": "#/components/parameters/Cursor" },
+          { "$ref": "#/components/parameters/Country" },
+          { "$ref": "#/components/parameters/Source" },
+          { "$ref": "#/components/parameters/Flagged" },
+          { "$ref": "#/components/parameters/Fallback" },
+          { "$ref": "#/components/parameters/StationType" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/CompatibilityStation" }
+                },
+                "examples": {
+                  "found": {
+                    "value": [
+                      {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      }
+                    ]
+                  },
+                  "empty": {
+                    "value": []
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "tidesStationsOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/tides/stations/{id}": {
+      "get": {
+        "operationId": "tidesStationIdLookup",
+        "summary": "Tides station lookup",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CompatibilityStation" }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "tidesStationIdLookupOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/tides/stations/{source}/{id}": {
+      "get": {
+        "operationId": "tidesStationSourceStationIdLookup",
+        "summary": "Tides station lookup",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CompatibilityStation" }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "tidesStationSourceStationIdLookupOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/tides/timeline": {
+      "get": {
+        "operationId": "tidesRequiredLatitudeRequiredLongitudeMaxDistanceTimeline",
+        "summary": "Tides timeline",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequiredLatitude" },
+          { "$ref": "#/components/parameters/RequiredLongitude" },
+          { "$ref": "#/components/parameters/MaxDistance" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/Datum" },
+          { "$ref": "#/components/parameters/TideUnits" },
+          { "$ref": "#/components/parameters/OffsetId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TideTimeline" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "hour": 0,
+                          "level": 1.22
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "tidesRequiredLatitudeRequiredLongitudeMaxDistanceTimelineOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/tides/stations/{id}/timeline": {
+      "get": {
+        "operationId": "tidesStationIdTimeline",
+        "summary": "Tides timeline",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/Datum" },
+          { "$ref": "#/components/parameters/TideUnits" },
+          { "$ref": "#/components/parameters/OffsetId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TideTimeline" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "hour": 0,
+                          "level": 1.22
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "tidesStationIdTimelineOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/tides/stations/{source}/{id}/timeline": {
+      "get": {
+        "operationId": "tidesStationSourceStationIdTimeline",
+        "summary": "Tides timeline",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/Datum" },
+          { "$ref": "#/components/parameters/TideUnits" },
+          { "$ref": "#/components/parameters/OffsetId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TideTimeline" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "hour": 0,
+                          "level": 1.22
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "tidesStationSourceStationIdTimelineOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/tides/extremes": {
+      "get": {
+        "operationId": "tidesRequiredLatitudeRequiredLongitudeMaxDistanceExtremes",
+        "summary": "Tides extremes",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequiredLatitude" },
+          { "$ref": "#/components/parameters/RequiredLongitude" },
+          { "$ref": "#/components/parameters/MaxDistance" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/Datum" },
+          { "$ref": "#/components/parameters/TideUnits" },
+          { "$ref": "#/components/parameters/OffsetId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TideExtremes" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "extremes": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "extremes": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "level": 1.55,
+                          "high": true,
+                          "low": false,
+                          "label": "High"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "tidesRequiredLatitudeRequiredLongitudeMaxDistanceExtremesOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/tides/stations/{id}/extremes": {
+      "get": {
+        "operationId": "tidesStationIdExtremes",
+        "summary": "Tides extremes",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/Datum" },
+          { "$ref": "#/components/parameters/TideUnits" },
+          { "$ref": "#/components/parameters/OffsetId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TideExtremes" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "extremes": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "extremes": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "level": 1.55,
+                          "high": true,
+                          "low": false,
+                          "label": "High"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "tidesStationIdExtremesOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/tides/stations/{source}/{id}/extremes": {
+      "get": {
+        "operationId": "tidesStationSourceStationIdExtremes",
+        "summary": "Tides extremes",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/Datum" },
+          { "$ref": "#/components/parameters/TideUnits" },
+          { "$ref": "#/components/parameters/OffsetId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TideExtremes" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "extremes": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "meters",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "extremes": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "level": 1.55,
+                          "high": true,
+                          "low": false,
+                          "label": "High"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "tidesStationSourceStationIdExtremesOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/currents/openapi.json": {
+      "get": {
+        "operationId": "currentsOpenapi",
+        "summary": "Compatibility OpenAPI document",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "currentsOpenapiOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/currents/stations": {
+      "get": {
+        "operationId": "currentsStations",
+        "summary": "Currents discovery",
+        "parameters": [
+          { "$ref": "#/components/parameters/Query" },
+          { "$ref": "#/components/parameters/Latitude" },
+          { "$ref": "#/components/parameters/Longitude" },
+          { "$ref": "#/components/parameters/Bbox" },
+          { "$ref": "#/components/parameters/MaxResults" },
+          { "$ref": "#/components/parameters/MaxDistance" },
+          { "$ref": "#/components/parameters/Cursor" },
+          { "$ref": "#/components/parameters/Country" },
+          { "$ref": "#/components/parameters/Source" },
+          { "$ref": "#/components/parameters/Flagged" },
+          { "$ref": "#/components/parameters/Fallback" },
+          { "$ref": "#/components/parameters/StationType" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/CompatibilityStation" }
+                },
+                "examples": {
+                  "found": {
+                    "value": [
+                      {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      }
+                    ]
+                  },
+                  "empty": {
+                    "value": []
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "currentsStationsOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/currents/stations/{id}": {
+      "get": {
+        "operationId": "currentsStationIdLookup",
+        "summary": "Currents station lookup",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CompatibilityStation" }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "currentsStationIdLookupOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/currents/stations/{source}/{id}": {
+      "get": {
+        "operationId": "currentsStationSourceStationIdLookup",
+        "summary": "Currents station lookup",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CompatibilityStation" }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "currentsStationSourceStationIdLookupOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/currents/timeline": {
+      "get": {
+        "operationId": "currentsRequiredLatitudeRequiredLongitudeMaxDistanceTimeline",
+        "summary": "Currents timeline",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequiredLatitude" },
+          { "$ref": "#/components/parameters/RequiredLongitude" },
+          { "$ref": "#/components/parameters/MaxDistance" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/CurrentUnits" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CurrentTimeline" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "hour": 0,
+                          "speed": 0.5,
+                          "magnitude": 0.5,
+                          "direction": 180
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "currentsRequiredLatitudeRequiredLongitudeMaxDistanceTimelineOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/currents/stations/{id}/timeline": {
+      "get": {
+        "operationId": "currentsStationIdTimeline",
+        "summary": "Currents timeline",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/CurrentUnits" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CurrentTimeline" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "hour": 0,
+                          "speed": 0.5,
+                          "magnitude": 0.5,
+                          "direction": 180
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "currentsStationIdTimelineOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/currents/stations/{source}/{id}/timeline": {
+      "get": {
+        "operationId": "currentsStationSourceStationIdTimeline",
+        "summary": "Currents timeline",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/CurrentUnits" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CurrentTimeline" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "timeline": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "hour": 0,
+                          "speed": 0.5,
+                          "magnitude": 0.5,
+                          "direction": 180
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "currentsStationSourceStationIdTimelineOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/currents/events": {
+      "get": {
+        "operationId": "currentsRequiredLatitudeRequiredLongitudeMaxDistanceEvents",
+        "summary": "Currents events",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequiredLatitude" },
+          { "$ref": "#/components/parameters/RequiredLongitude" },
+          { "$ref": "#/components/parameters/MaxDistance" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/CurrentUnits" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CurrentEvents" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "events": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "events": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "speed": 0,
+                          "kind": "slack",
+                          "type": "slack_before_ebb"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "currentsRequiredLatitudeRequiredLongitudeMaxDistanceEventsOptions",
+        "summary": "CORS preflight without a release read",
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/currents/stations/{id}/events": {
+      "get": {
+        "operationId": "currentsStationIdEvents",
+        "summary": "Currents events",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/CurrentUnits" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CurrentEvents" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "events": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "events": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "speed": 0,
+                          "kind": "slack",
+                          "type": "slack_before_ebb"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "currentsStationIdEventsOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
+        }
+      }
+    },
+    "/currents/stations/{source}/{id}/events": {
+      "get": {
+        "operationId": "currentsStationSourceStationIdEvents",
+        "summary": "Currents events",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" },
+          { "$ref": "#/components/parameters/Start" },
+          { "$ref": "#/components/parameters/End" },
+          { "$ref": "#/components/parameters/SetId" },
+          { "$ref": "#/components/parameters/Profile" },
+          { "$ref": "#/components/parameters/Commercial" },
+          { "$ref": "#/components/parameters/CurrentUnits" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request completed.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CurrentEvents" },
+                "examples": {
+                  "empty": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "events": []
+                    }
+                  },
+                  "prediction": {
+                    "value": {
+                      "units": "knots",
+                      "station": {
+                        "id": "OTC-ee4593cd",
+                        "name": "San Francisco",
+                        "latitude": 37.81,
+                        "longitude": -122.47,
+                        "predictions": true,
+                        "otc": {
+                          "release": "20261129",
+                          "datum": null,
+                          "selection": null,
+                          "sets": []
+                        }
+                      },
+                      "otc": {
+                        "release": "20261129",
+                        "datum": null,
+                        "selection": null,
+                        "sets": []
+                      },
+                      "events": [
+                        {
+                          "time": "2026-11-29T08:00:00.000Z",
+                          "speed": 0,
+                          "kind": "slack",
+                          "type": "slack_before_ebb"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+              "Link": { "$ref": "#/components/headers/Link" },
+              "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "404": { "$ref": "#/components/responses/StationMissing" },
+          "451": { "$ref": "#/components/responses/Restricted" },
+          "422": { "$ref": "#/components/responses/Budget" },
+          "503": { "$ref": "#/components/responses/UnavailableRelease" }
+        }
+      },
+      "options": {
+        "operationId": "currentsStationSourceStationIdEventsOptions",
+        "summary": "CORS preflight without a release read",
+        "parameters": [
+          { "$ref": "#/components/parameters/StationSource" },
+          { "$ref": "#/components/parameters/StationId" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/Preflight" }
         }
       }
     }
@@ -1411,7 +3430,8 @@
           },
           "recommended_is_fallback": {
             "type": "boolean"
-          }
+          },
+          "otc": { "$ref": "#/components/schemas/OtcRights" }
         },
         "required": [
           "station_id",
@@ -1471,11 +3491,51 @@
               "null"
             ]
           },
-          "requested_profile": { "type": ["string", "null"], "enum": ["observed-best", "official", null] },
-          "resolved_profile": { "type": ["string", "null"], "enum": ["observed-best", "official", null] },
-          "selection_status": { "type": ["string", "null"], "enum": ["measured", "unmeasured", null] },
-          "selection_evidence": { "type": ["string", "null"] },
-          "source": { "type": ["string", "null"] },
+          "requested_profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "observed-best",
+              "official",
+              null
+            ]
+          },
+          "resolved_profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "observed-best",
+              "official",
+              null
+            ]
+          },
+          "selection_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "measured",
+              "unmeasured",
+              null
+            ]
+          },
+          "selection_evidence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reference_station_id": {
             "type": [
               "string",
@@ -1565,21 +3625,14 @@
             "type": "array",
             "items": {
               "oneOf": [
-                {
-                  "$ref": "#/components/schemas/HeightPoint"
-                },
-                {
-                  "$ref": "#/components/schemas/Extreme"
-                },
-                {
-                  "$ref": "#/components/schemas/CurrentPoint"
-                },
-                {
-                  "$ref": "#/components/schemas/CurrentEvent"
-                }
+                { "$ref": "#/components/schemas/HeightPoint" },
+                { "$ref": "#/components/schemas/Extreme" },
+                { "$ref": "#/components/schemas/CurrentPoint" },
+                { "$ref": "#/components/schemas/CurrentEvent" }
               ]
             }
-          }
+          },
+          "otc": { "$ref": "#/components/schemas/OtcRights" }
         },
         "required": [
           "station_id",
@@ -1623,6 +3676,22 @@
             "items": {
               "type": "number"
             }
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "station_id": {
+                  "type": "string"
+                },
+                "otc": { "$ref": "#/components/schemas/OtcRights" }
+              },
+              "required": [
+                "station_id",
+                "otc"
+              ]
+            }
           }
         },
         "required": [
@@ -1655,6 +3724,9 @@
               "message"
             ],
             "additionalProperties": false
+          },
+          "otc": {
+            "type": "object"
           }
         },
         "required": [
@@ -1674,9 +3746,7 @@
             "properties": {
               "station": {
                 "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/Station"
-                  },
+                  { "$ref": "#/components/schemas/Station" },
                   {
                     "type": "null"
                   }
@@ -1701,9 +3771,7 @@
           "ok": {
             "const": true
           },
-          "result": {
-            "$ref": "#/components/schemas/StationIds"
-          }
+          "result": { "$ref": "#/components/schemas/StationIds" }
         },
         "required": [
           "ok",
@@ -1722,9 +3790,7 @@
             "properties": {
               "prediction": {
                 "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/Prediction"
-                  },
+                  { "$ref": "#/components/schemas/Prediction" },
                   {
                     "type": "null"
                   }
@@ -1742,6 +3808,1123 @@
           "result"
         ],
         "additionalProperties": false
+      },
+      "OtcRightsSet": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "selected",
+              "reference",
+              "available",
+              "offset",
+              "metadata"
+            ]
+          },
+          "station_id": {
+            "type": "string"
+          },
+          "set_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_record_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licence_id": {
+            "type": "string"
+          },
+          "licence_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attribution": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "noncommercial": {
+            "type": "boolean"
+          },
+          "restriction": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "terms_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fallback": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "role",
+          "station_id",
+          "set_id",
+          "source",
+          "source_record_id",
+          "licence_id",
+          "licence_url",
+          "attribution",
+          "noncommercial",
+          "restriction",
+          "terms_url",
+          "fallback"
+        ]
+      },
+      "OtcRights": {
+        "type": "object",
+        "properties": {
+          "release": {
+            "type": "string"
+          },
+          "datum": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "requested": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effective": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "uncertainty_m": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "requested",
+              "effective",
+              "kind",
+              "uncertainty_m"
+            ]
+          },
+          "selection": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "requested_profile": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resolved_profile": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requested_set_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requested_offset_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effective_set_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "effective_offset_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "evidence": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fallback": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "method": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "bin": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "reference_bin": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "requested_profile",
+              "resolved_profile",
+              "requested_set_id",
+              "requested_offset_id",
+              "effective_set_id",
+              "effective_offset_id",
+              "status",
+              "evidence",
+              "fallback",
+              "method",
+              "bin",
+              "reference_bin"
+            ]
+          },
+          "sets": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/OtcRightsSet" }
+          }
+        },
+        "required": [
+          "release",
+          "datum",
+          "selection",
+          "sets"
+        ]
+      },
+      "CompatibilityError": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "errorCode": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "message",
+                "errorCode"
+              ]
+            }
+          },
+          "otc": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "release": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "restriction": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "release"
+            ]
+          }
+        },
+        "required": [
+          "message",
+          "otc"
+        ]
+      },
+      "CompatibilityStation": {
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "continent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "predictions": {
+            "type": "boolean"
+          },
+          "unavailable": {
+            "type": "string"
+          },
+          "distance": {
+            "type": "number",
+            "description": "Kilometers from the request position."
+          },
+          "license": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "commercial_use": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "commercial_use",
+              "url",
+              "notes"
+            ]
+          },
+          "attribution": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "datums": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "defaultDatum": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "bin": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "current": {
+            "type": "object"
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "object"
+          },
+          "superseded_station_id": {
+            "type": "string"
+          },
+          "otc": { "$ref": "#/components/schemas/OtcRights" }
+        },
+        "required": [
+          "id",
+          "name",
+          "latitude",
+          "longitude",
+          "predictions",
+          "otc"
+        ]
+      },
+      "TideTimeline": {
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "string",
+            "enum": [
+              "meters",
+              "feet"
+            ]
+          },
+          "station": { "$ref": "#/components/schemas/CompatibilityStation" },
+          "otc": { "$ref": "#/components/schemas/OtcRights" },
+          "distance": {
+            "type": "number"
+          },
+          "superseded_station_id": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "hour": {
+                  "type": "number"
+                },
+                "level": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "time",
+                "hour",
+                "level"
+              ]
+            }
+          },
+          "datum": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "units",
+          "station",
+          "otc",
+          "timeline"
+        ]
+      },
+      "TideExtremes": {
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "string",
+            "enum": [
+              "meters",
+              "feet"
+            ]
+          },
+          "station": { "$ref": "#/components/schemas/CompatibilityStation" },
+          "otc": { "$ref": "#/components/schemas/OtcRights" },
+          "distance": {
+            "type": "number"
+          },
+          "superseded_station_id": {
+            "type": "string"
+          },
+          "extremes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "level": {
+                  "type": "number"
+                },
+                "high": {
+                  "type": "boolean"
+                },
+                "low": {
+                  "type": "boolean"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "time",
+                "level",
+                "high",
+                "low",
+                "label"
+              ]
+            }
+          },
+          "datum": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "units",
+          "station",
+          "otc",
+          "extremes"
+        ]
+      },
+      "CurrentTimeline": {
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "string",
+            "enum": [
+              "knots",
+              "m/s"
+            ]
+          },
+          "station": { "$ref": "#/components/schemas/CompatibilityStation" },
+          "otc": { "$ref": "#/components/schemas/OtcRights" },
+          "distance": {
+            "type": "number"
+          },
+          "superseded_station_id": {
+            "type": "string"
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "hour": {
+                  "type": "number"
+                },
+                "speed": {
+                  "type": "number"
+                },
+                "magnitude": {
+                  "type": "number"
+                },
+                "direction": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "time",
+                "hour",
+                "speed",
+                "magnitude"
+              ]
+            }
+          },
+          "floodDirection": {
+            "type": "number"
+          },
+          "ebbDirection": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "units",
+          "station",
+          "otc",
+          "timeline"
+        ]
+      },
+      "CurrentEvents": {
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "string",
+            "enum": [
+              "knots",
+              "m/s"
+            ]
+          },
+          "station": { "$ref": "#/components/schemas/CompatibilityStation" },
+          "otc": { "$ref": "#/components/schemas/OtcRights" },
+          "distance": {
+            "type": "number"
+          },
+          "superseded_station_id": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "speed": {
+                  "type": "number"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "slack",
+                    "maxEbb",
+                    "maxFlood"
+                  ]
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "slack_before_ebb",
+                    "slack_before_flood",
+                    "max_ebb",
+                    "max_flood"
+                  ]
+                },
+                "direction": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "time",
+                "speed",
+                "kind",
+                "type"
+              ]
+            }
+          },
+          "floodDirection": {
+            "type": "number"
+          },
+          "ebbDirection": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "units",
+          "station",
+          "otc",
+          "events"
+        ]
+      }
+    },
+    "parameters": {
+      "StationId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "StationSource": {
+        "name": "source",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Latitude": {
+        "name": "latitude",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        }
+      },
+      "Longitude": {
+        "name": "longitude",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        }
+      },
+      "RequiredLatitude": {
+        "name": "latitude",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        }
+      },
+      "RequiredLongitude": {
+        "name": "longitude",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        }
+      },
+      "MaxResults": {
+        "name": "maxResults",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 10
+        }
+      },
+      "MaxDistance": {
+        "name": "maxDistance",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20100
+        }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Continuation from the Link header."
+        }
+      },
+      "Start": {
+        "name": "start",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "description": "ISO 8601 date or timestamp with offset. Defaults to request time."
+        }
+      },
+      "End": {
+        "name": "end",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "description": "Defaults to 7 days after start, up to 31 days."
+        }
+      },
+      "Datum": {
+        "name": "datum",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "description": "Defaults to chart datum (CD)."
+        }
+      },
+      "TideUnits": {
+        "name": "units",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "meters",
+            "feet"
+          ],
+          "default": "meters"
+        }
+      },
+      "CurrentUnits": {
+        "name": "units",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "knots",
+            "m/s"
+          ],
+          "default": "knots"
+        }
+      },
+      "StationType": {
+        "name": "type",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "reference",
+            "subordinate"
+          ]
+        }
+      },
+      "Kind": {
+        "name": "kind",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "tide",
+            "current"
+          ]
+        }
+      },
+      "Profile": {
+        "name": "profile",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "observed-best",
+            "official"
+          ]
+        }
+      },
+      "Query": {
+        "name": "query",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Bbox": {
+        "name": "bbox",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Country": {
+        "name": "country",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Source": {
+        "name": "source",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "SetId": {
+        "name": "set_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "OffsetId": {
+        "name": "offset_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Flagged": {
+        "name": "include_flagged",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      "Fallback": {
+        "name": "include_fallback",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "boolean"
+        }
+      },
+      "Commercial": {
+        "name": "commercial_only",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "boolean"
+        }
+      }
+    },
+    "responses": {
+      "InvalidRequest": {
+        "description": "Invalid request.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/CompatibilityError" },
+            "examples": {
+              "error": {
+                "value": {
+                  "message": "Invalid request.",
+                  "otc": {
+                    "code": "invalid_argument",
+                    "release": "20261129"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "headers": {
+          "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+          "Link": { "$ref": "#/components/headers/Link" },
+          "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+        }
+      },
+      "StationMissing": {
+        "description": "No admitted station matches the request.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/CompatibilityError" },
+            "examples": {
+              "error": {
+                "value": {
+                  "message": "No admitted station matches the request.",
+                  "otc": {
+                    "code": "station_not_found",
+                    "release": "20261129"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "headers": {
+          "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+          "Link": { "$ref": "#/components/headers/Link" },
+          "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+        }
+      },
+      "Restricted": {
+        "description": "The prediction is subject to a source restriction.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/CompatibilityError" },
+            "examples": {
+              "error": {
+                "value": {
+                  "message": "The prediction is subject to a source restriction.",
+                  "otc": {
+                    "code": "licence_restricted",
+                    "release": "20261129"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "headers": {
+          "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+          "Link": { "$ref": "#/components/headers/Link" },
+          "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+        }
+      },
+      "Budget": {
+        "description": "The exact request exceeds the station read budget.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "anyOf": [
+                { "$ref": "#/components/schemas/CompatibilityError" },
+                { "$ref": "#/components/schemas/Error" }
+              ]
+            },
+            "examples": {
+              "error": {
+                "value": {
+                  "message": "The exact request exceeds the station read budget.",
+                  "otc": {
+                    "code": "request_budget_exceeded",
+                    "release": "20261129"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "headers": {
+          "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+          "Link": { "$ref": "#/components/headers/Link" },
+          "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+        }
+      },
+      "UnavailableRelease": {
+        "description": "The requested release data is unavailable.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "anyOf": [
+                { "$ref": "#/components/schemas/CompatibilityError" },
+                { "$ref": "#/components/schemas/Error" }
+              ]
+            },
+            "examples": {
+              "error": {
+                "value": {
+                  "message": "The requested release data is unavailable.",
+                  "otc": {
+                    "code": "release_unavailable",
+                    "release": "20261129"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "headers": {
+          "OTC-Release": { "$ref": "#/components/headers/OTC-Release" },
+          "Link": { "$ref": "#/components/headers/Link" },
+          "Retry-After": { "$ref": "#/components/headers/Retry-After" }
+        }
+      },
+      "Preflight": {
+        "description": "CORS preflight without a release lookup or response body.",
+        "headers": {
+          "Access-Control-Allow-Origin": { "$ref": "#/components/headers/Access-Control-Allow-Origin" },
+          "Access-Control-Allow-Methods": { "$ref": "#/components/headers/Access-Control-Allow-Methods" },
+          "Access-Control-Allow-Headers": { "$ref": "#/components/headers/Access-Control-Allow-Headers" },
+          "Access-Control-Expose-Headers": { "$ref": "#/components/headers/Access-Control-Expose-Headers" }
+        }
+      }
+    },
+    "headers": {
+      "OTC-Release": {
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Link": {
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Retry-After": {
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Access-Control-Allow-Origin": {
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Access-Control-Allow-Methods": {
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Access-Control-Allow-Headers": {
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Access-Control-Expose-Headers": {
+        "schema": {
+          "type": "string"
+        }
       }
     }
   }
