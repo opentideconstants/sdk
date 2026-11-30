@@ -228,14 +228,13 @@ jobs:
         cmake --build c/build --parallel 1
         cmake -S c -B c/build-fetch -DCMAKE_BUILD_TYPE=Debug -DOTC_WITH_FETCH=ON -DOTC_BUILD_RUNNER=ON
         cmake --build c/build-fetch --parallel 1
+    - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+      with:
+        distribution: temurin
+        java-version: '17.0.21+9'
     - name: Prepare installed Kotlin runner on macOS
       run: |
-        if [ "$RUNNER_ARCH" = ARM64 ]; then
-          export JAVA_HOME="${JAVA_HOME_17_ARM64:?JDK 17 is required}"
-        else
-          export JAVA_HOME="${JAVA_HOME_17_X64:?JDK 17 is required}"
-        fi
-        echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+        : "${JAVA_HOME:?actions/setup-java did not export JAVA_HOME}"
         ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 publishAllPublicationsToTestRepository
         ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 -PotcInstalledRunner=true :kotlin-conformance:writeInstalledRunnerClasspath
         echo "OTC_KOTLIN_SDK_JAR=$PWD/kotlin/build/test-repository/org/opentideconstants/opentideconstants/$(cat VERSION)/opentideconstants-$(cat VERSION).jar" >> "$GITHUB_ENV"
