@@ -7,20 +7,20 @@ require 'tmpdir'
 
 module PublicParity
     ORIGIN = 'https://data.opentideconstants.org'
-    DATE = '20261129'
+    DATE = '20261130'
     PREFIX = "OTC_#{DATE}"
     SIDECAR = "#{PREFIX}.sha256"
     NATIVE = "#{PREFIX}.jsonl"
     METADATA = "#{PREFIX}.meta.json"
     COMPRESSED = "#{NATIVE}.gz"
     PINS = {
-        SIDECAR => [820, 'c41e18bee6ad739a73086c9ae52f1f58737103e6cd88bdd50c8e6b6237b4cf46'],
-        NATIVE => [219416497, '84ec150edcdbaab6ed977580cd7c493d4faef3d0f4c8777209cc41e7cafd813f'],
-        METADATA => [959739, 'f4cf18ea3ece24974a2a347d7d869df1bed323cba3df523fcc500c0790d5b163'],
-        COMPRESSED => [40578382, '45348d564422ea4e4a3d1feb3fe5f1669d80829517c9eca17f1f2ec883d6d709']
+        SIDECAR => [820, 'e69a3b073d16c8b8558851a0a12c19b625c7e3f5aab73ac2fffd9e5952285994'],
+        NATIVE => [218886978, '815383719e1dc4b04e051089e235df5118b80e35f81be6eec0843d0c334a160d'],
+        METADATA => [965524, '252249380e95df2d5cf42df7147555d4c0a25e0e8268d294e0dfae1f15d5f354'],
+        COMPRESSED => [40524269, 'ebcf1e4999f6a8ae4f3caec1c8f907a1369d3d26db4e546dd2da60be7f7390fc']
     }.freeze
     CONCEPT_DOI = '10.5281/zenodo.24665685'
-    VERSION_DOI = '10.5281/zenodo.24665686'
+    VERSION_DOI = '10.5281/zenodo.24674527'
     COHORT = File.join(__dir__, 'public-cohorts.json')
     GROUP_COUNTS = {'existing' => 25, 'noaa-events' => 33}.freeze
     ROSTERS = {'linux' => %w[python ruby typescript kotlin c], 'macos' => %w[swift]}.freeze

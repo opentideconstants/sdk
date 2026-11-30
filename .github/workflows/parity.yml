@@ -149,8 +149,9 @@ jobs:
     - name: Verify public release and run selected native consumers
       run: |
         require 'fileutils'
+        require File.expand_path('conformance/current-data/public_release')
         directory = File.join(ENV.fetch('RUNNER_TEMP'), 'otc-public-parity')
-        native = File.join(directory, 'OTC_20261129.jsonl')
+        native = File.join(directory, PublicParity::NATIVE)
         system('ruby', 'conformance/current-data/public_release.rb', 'fetch', directory, exception: true)
         FileUtils.mkdir_p('artifacts/current-data')
         leg = ENV.fetch('GITHUB_JOB')
@@ -332,8 +333,9 @@ jobs:
     - name: Verify public release and run selected native consumers
       run: |
         require 'fileutils'
+        require File.expand_path('conformance/current-data/public_release')
         directory = File.join(ENV.fetch('RUNNER_TEMP'), 'otc-public-parity')
-        native = File.join(directory, 'OTC_20261129.jsonl')
+        native = File.join(directory, PublicParity::NATIVE)
         system('ruby', 'conformance/current-data/public_release.rb', 'fetch', directory, exception: true)
         FileUtils.mkdir_p('artifacts/current-data')
         leg = ENV.fetch('GITHUB_JOB')
