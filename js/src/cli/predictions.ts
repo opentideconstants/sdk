@@ -1,6 +1,6 @@
 import {
     BinNotFoundError, ExtremesOnlyError, InvalidArgumentError, NoConstantsError, QuantityMismatchError, ReferenceUnavailableError,
-    type OpenTideConstants, type Station, type CurrentEventList, type CurrentSeries,
+    type OpenTideConstants, type Station, type ConstantSet, type CurrentEventList, type CurrentSeries,
     type ExtremeList, type HeightSeries, type CurrentWindowOptions, type HeightWindowOptions, type PredictionProfile,
 } from "../index.js";
 import { encodePredictionRights, type PublicRights } from "../http/public-rights.js";
@@ -46,10 +46,18 @@ export function matchingConstantSets(client: OpenTideConstants, station: Station
     });
 }
 
+/** Choose the SDK's effective recommendation when it survives the command's filters. */
+export function preferredPredictionSet(client: OpenTideConstants, station: Station, matches: readonly ConstantSet[]) {
+    const preferred = predictionChosen(client.release, station, null);
+    return matches.find((set) => set === preferred) ?? matches[0];
+}
+
 function setForLicence(client: OpenTideConstants, station: Station, flags: PredictionFlags, licence?: string): string | undefined {
     if (licence === undefined) return flags.set;
     const matches = matchingConstantSets(client, station, licence);
-    const chosen = flags.set === undefined ? matches[0] : matches.find((set) => set.set_id === flags.set);
+    const chosen = flags.set === undefined
+        ? preferredPredictionSet(client, station, matches)
+        : matches.find((set) => set.set_id === flags.set);
     if (flags.set !== undefined && chosen === undefined) {
         throw new NoConstantsError(`set ${flags.set} does not match licence ${licence}`);
     }
@@ -84,8 +92,9 @@ export async function currentSelectionRights(client: OpenTideConstants, station:
 }
 
 async function currentSetForLicence(client: OpenTideConstants, station: Station, binNumber: number | undefined, licence: string) {
-    const fallback = matchingConstantSets(client, station, licence).find((set) => set.quantity === "current"
+    const matches = matchingConstantSets(client, station, licence).filter((set) => set.quantity === "current"
         && (binNumber === undefined || arr(set.raw, "current_bins").some((bin) => isObject(bin) && num(bin, "bin") === binNumber)));
+    const fallback = preferredPredictionSet(client, station, matches);
     if (fallback === undefined) return undefined;
     const rights = await currentSelectionRights(client, station, binNumber);
     return rights !== null && selectedModel(rights)?.licence_id === licence ? undefined : fallback.set_id;

@@ -7,7 +7,7 @@ import { arr, isObject, num, str } from "../json.js";
 import { encodeStationRights, type PublicRights } from "../http/public-rights.js";
 import { queryPublicStations, type PublicStationQuery } from "../release.js";
 import { cells, jsonLine, stationFields } from "./output.js";
-import { currentSelectionRights, isPredictionCommand, matchingConstantSets, runPrediction } from "./predictions.js";
+import { currentSelectionRights, isPredictionCommand, matchingConstantSets, preferredPredictionSet, runPrediction } from "./predictions.js";
 import { runServe } from "./serve.js";
 
 const usage = `Usage:
@@ -169,7 +169,8 @@ function stationInfo(client: OpenTideConstants, command: "info" | "datums", stat
     if (command === "datums" && licence !== undefined && !sets.length) {
         throw new NoConstantsError(`station ${station.station_id} has no constant set with licence ${licence}`);
     }
-    const setId = values.set ?? (licence === undefined ? undefined : sets[0]?.set_id);
+    const setId = values.set ?? (command === "datums" && licence !== undefined
+        ? preferredPredictionSet(client, station, sets)?.set_id : undefined);
     const hasOffsets = station.subordinateOffsets !== null || arr(station.raw, "current_offsets").length > 0;
     const status = sets.length > 0 ? "available" : station.constantSets().length > 0 ? "no_matching_licence"
         : hasOffsets ? "offset_model" : "metadata_only";
