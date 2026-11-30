@@ -42,7 +42,7 @@ internal enum Predict {
         if offsetId != nil && setId != nil { throw OpenTideConstantsError.invalidArgument("set_id and offset_id are mutually exclusive") }
     }
     static func chosen(_ release: Release, station: Station, setId: String?) throws -> ConstantSet? {
-        guard let setId else { return station.recommendedSet }
+        guard let setId else { return release.predictionRecommendation(for: station) }
         guard let constants = station.constantSet(setId: setId) else {
             throw OpenTideConstantsError.invalidArgument("set_id \(setId) is not a set of \(station.stationId)")
         }
@@ -135,9 +135,16 @@ internal enum Predict {
         let candidates = station.constantSets(includeNoConstants: true).filter { cs in
             cs.quantity == quantity && [.ok, .flagged].contains(cs.qcStatus) && (quantity == .waterLevel ? cs.source == "noaa" : cs.raw["current_bins"].array.contains { $0["bin"].integer == binNumber })
         }
-        let selected = release.commercialOnly && release.commercialBasis == "strict"
-            ? candidates.first(where: { release.commerciallyEligible($0.raw) }) ?? candidates.first
-            : candidates.first
+        let selected: ConstantSet?
+        if release.commercialOnly && release.commercialBasis == "strict" {
+            let preferred = release.predictionRecommendation(for: station)?.setId
+            let ordered = candidates.sorted {
+                ($0.setId == preferred ? "" : $0.setId) < ($1.setId == preferred ? "" : $1.setId)
+            }
+            selected = ordered.first(where: { release.commerciallyEligible($0.raw) }) ?? ordered.first
+        } else {
+            selected = candidates.first
+        }
         guard let constants = selected else { throw OpenTideConstantsError.referenceUnavailable("reference \(id) has no usable set", ["reference_station_id": .string(id)]) }
         if !release.commerciallyEligible(constants.raw) {
             if release.commercialBasis == "strict" && !constants.licence.commercialUse {
