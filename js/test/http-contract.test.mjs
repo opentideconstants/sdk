@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { OpenTideConstants } from "opentideconstants";
-import { handleRoute } from "opentideconstants/http";
+import { handleRoute, stationTimeline } from "opentideconstants/http";
 
 const publicRoot = process.env.OTC_HTTP_PLAN_FIXTURES;
 const year = publicRoot ? "2026" : "2099";
@@ -16,13 +17,94 @@ const releaseFile = publicRoot ? join(publicRoot, "OTC_20261129.jsonl")
 const start = new Date(year + "-11-29T00:00:00-08:00");
 const end = new Date(start.getTime() + 7 * 86400_000);
 
-async function surface(t, clock = start) {
-    const client = await OpenTideConstants.open({ file: releaseFile, ...(publicRoot ? { mode: "stream" } : {}) });
+async function surface(t, clock = start, file = releaseFile) {
+    const client = await OpenTideConstants.open({ file, mode: file.endsWith(".jsonl") ? "stream" : "eager" });
     t.after(() => client.close());
     const context = { getClient: async () => client, now: () => clock };
     const get = (path) => handleRoute(new Request(new URL(path, "https://test.example")), context);
-    return { client, get };
+    return { client, context, get };
 }
+
+const fixture = path => fileURLToPath(new URL("../../tests/fixtures/" + path, import.meta.url));
+const from = "2099-11-29T00:00:00-08:00", to = "2099-11-30T00:00:00-08:00";
+const nativeWindow = new URLSearchParams({ from, to, step: 600 }).toString();
+const tideWindow = new URLSearchParams({ start: from, end: to, datum: "mean_level" }).toString();
+
+test("HTTP commercial selection uses the SDK fallback and named handlers enforce the same policy", async t => {
+    const { context, get } = await surface(t, start, fixture("knc/OTC_20991231.2.jsonl"));
+    const station = "OTC-T-0181";
+    const native = `/stations/${station}/timeline?${nativeWindow}`;
+    const compat = `/tides/stations/${station}/timeline?${tideWindow}`;
+    const strict = "&commercial_only=true";
+    const denied = strict + "&set_id=" + station + "/x-nc";
+    for (const request of [native + denied, compat + denied]) {
+        const response = await get(request);
+        assert.equal(response.status, 451);
+        assert.equal((await response.json()).otc.code, "licence_restricted");
+    }
+    const restricted = await get(native + strict);
+    const named = await stationTimeline(new Request(new URL(native + strict, "https://test.example")), context, station);
+    const namedDenial = await stationTimeline(new Request(new URL(native + denied, "https://test.example")), context, station);
+    assert.equal(restricted.status, 200);
+    assert.equal(named.status, 200);
+    assert.equal(namedDenial.status, 451);
+    const prediction = (await restricted.json()).result.prediction;
+    assert.deepEqual((await named.json()).result.prediction, prediction);
+    assert.equal(prediction.set_id, station + "/w-ok");
+    assert.equal((await (await get(native)).json()).result.prediction.set_id, station + "/x-nc");
+    const compatible = await get(compat + strict);
+    assert.equal(compatible.status, 200);
+    const timeline = await compatible.json();
+    assert.equal(timeline.otc.selection.effective_set_id, prediction.set_id);
+    assert.deepEqual(timeline.timeline.slice(0, -1).map(row => row.level), prediction.items.map(row => row.height_m));
+});
+
+test("prediction attribution and compatibility licence describe an explicitly chosen gauge model", async t => {
+    const { get } = await surface(t, start, fixture("good/OTC_20991231.2.jsonl"));
+    const set = "&set_id=OTC-T-0001/gesla-fit";
+    const native = await get(`/stations/OTC-T-0001/timeline?${nativeWindow}${set}`);
+    const compat = await get(`/tides/stations/OTC-T-0001/timeline?${tideWindow}${set}`);
+    for (const response of [native, compat]) {
+        assert.equal(response.status, 200);
+        const attribution = decodeURIComponent(response.headers.get("attribution"));
+        assert.match(attribution, /GESLA/);
+        assert.doesNotMatch(attribution, /Example Ocean Service/);
+    }
+    const { station, otc } = await compat.json();
+    assert.equal(station.license.type, "CC-BY-4.0");
+    assert.equal(station.source.id, "gesla-fit");
+    assert.equal(otc.sets[0].licence_id, "gesla-derived");
+});
+
+test("current prediction bearings follow the evaluated set or the evaluated station offset and bin", async t => {
+    const root = await mkdtemp(join(tmpdir(), "otc-http-current-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const file = join(root, "OTC_20991231.2.json");
+    const release = JSON.parse(await readFile(fixture("good/OTC_20991231.2.json"), "utf8"));
+    const row = release.stations.find(row => row.station_id === "OTC-T-0019");
+    const alternate = structuredClone(row.constant_sets[0]);
+    alternate.set_id = "OTC-T-0019/alternate";
+    Object.assign(alternate.current_bins[0], { mean_flood_dir_deg: 211, mean_ebb_dir_deg: 31 });
+    row.constant_sets.push(alternate);
+    await writeFile(file, JSON.stringify(release));
+    const { get } = await surface(t, start, file);
+    const window = new URLSearchParams({ start: from, end: to });
+    const response = await get(`/currents/stations/OTC-T-0019/timeline?${window}&set_id=${alternate.set_id}`);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.deepEqual([result.floodDirection, result.ebbDirection], [211, 31]);
+    assert.deepEqual(result.station.current, { flood_direction: 211, ebb_direction: 31 });
+    assert.equal(result.otc.selection.effective_set_id, alternate.set_id);
+    const offset = await surface(t, start, fixture("predict/OTC_20991231.7.jsonl"));
+    const period = new URLSearchParams({ start: "2010-02-28T16:00:00-08:00", end: "2010-03-02T16:00:00-08:00" });
+    const events = await offset.get(`/currents/stations/OTC-P-0050@1/events?${period}`);
+    assert.equal(events.status, 200);
+    const body = await events.json();
+    assert.deepEqual([body.floodDirection, body.ebbDirection], [45, 225]);
+    assert.deepEqual([body.otc.selection.bin, body.otc.selection.reference_bin], [1, 1]);
+    assert.deepEqual(body.otc.sets.map(set => [set.role, set.station_id]), [["offset", "OTC-P-0050"], ["reference", "OTC-P-0016"]]);
+    assert.match(decodeURIComponent(events.headers.get("attribution")), /Example Ocean Service/);
+});
 
 test("preflight never opens a release and route inventory covers both compatibility families", async () => {
     const context = { getClient: () => { throw new Error("preflight must not open a release"); } };

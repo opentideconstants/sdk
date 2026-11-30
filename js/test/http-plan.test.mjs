@@ -17,13 +17,15 @@ const releaseDate = fileRoot ? "20261129" : "20991231.2";
 const fileStem = fileRoot ? "OTC_20261129" : "OTC_20991231.2";
 const publicJsonl = source(`${fileStem}.jsonl`);
 
-async function fixture(t) {
-    const meta = await readFile(source(`${fileStem}.meta.json`));
-    const jsonl = await open(publicJsonl);
+async function fixture(t, directory) {
+    const fixtureDate = directory ? "20991231.2" : releaseDate;
+    const fixtureSource = directory ? name => new URL(`../../tests/fixtures/${directory}/${name}`, import.meta.url) : source;
+    const meta = await readFile(fixtureSource(`OTC_${fixtureDate}.meta.json`));
+    const jsonl = await open(fixtureSource(`OTC_${fixtureDate}.jsonl`));
     t.after(() => jsonl.close());
     const jsonlSize = (await jsonl.stat()).size;
     let index;
-    if (fileRoot) {
+    if (fileRoot && !directory) {
         index = gunzipSync(await readFile(source(`${fileStem}.index-v1.json.gz`)));
     } else {
         const base = specifier("");
@@ -32,12 +34,12 @@ async function fixture(t) {
         const bytes = await jsonl.readFile();
         const { entries } = indexJsonl(headerFromMeta(meta), bytes, false);
         const digest = createHash("sha256").update(bytes).digest("hex");
-        index = new TextEncoder().encode(JSON.stringify(storedIndex(entries, releaseDate, digest, jsonlSize, "test")));
+        index = new TextEncoder().encode(JSON.stringify(storedIndex(entries, fixtureDate, digest, jsonlSize, "test")));
     }
     const decoded = JSON.parse(new TextDecoder().decode(index));
     const spans = decoded.stations.map(({ station_id, offset, length }) => ({ station_id, offset, length }));
     const prepared = workerModule.prepareWorkerRelease({
-        datestamp: releaseDate, meta, index, spans, jsonlSize, jsonlSha256: decoded.jsonl_sha256,
+        datestamp: fixtureDate, meta, index, spans, jsonlSize, jsonlSha256: decoded.jsonl_sha256,
     });
     const reads = [];
     const byId = new Map(spans.map((span) => [span.station_id, span]));
@@ -104,6 +106,20 @@ test("budget failure and missing row are distinct from an unknown station", asyn
     const fault = await workerModule.handleWorkerRoute(request(`/stations/${known}`), prepared, async () => { throw new Error("read failed"); });
     assert.equal(fault.status, 503);
     assert.equal((await fault.json()).error.code, "release_unavailable");
+});
+
+test("strict HTTP prediction uses a request-local selection with one verified station row", async t => {
+    const { prepared, read, reads } = await fixture(t, "knc");
+    const id = "OTC-T-0181";
+    const from = "2099-11-29T00:00:00-08:00", to = "2099-11-30T00:00:00-08:00";
+    const path = `/stations/${id}/timeline?` + new URLSearchParams({ from, to, step: 600 });
+    for (const [query, set] of [["&commercial_only=true", "w-ok"], ["", "x-nc"]]) {
+        reads.length = 0;
+        const response = await workerModule.handleWorkerRoute(request(path + query), prepared, read, { maxRows: 1 });
+        assert.equal(response.status, 200);
+        assert.deepEqual(reads, [id]);
+        assert.equal((await response.json()).result.prediction.set_id, `${id}/${set}`);
+    }
 });
 
 test("a release cannot associate a discovery row with another range", async (t) => {

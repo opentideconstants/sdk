@@ -1108,6 +1108,18 @@ const PREPARED_RELEASE = Symbol('private prepared Release fields');
 const OWNER_ARGUMENTS = Symbol('private authentic ownership prerequisites');
 const PUBLIC_STATION_ID = Symbol('private indexed public station identity');
 const PUBLIC_STATION_QUERY = Symbol('private indexed public station pagination');
+const PUBLIC_PREDICTION_OWNER = Symbol('private HTTP prediction owner');
+const PUBLIC_PREDICTION_ATTRIBUTION = Symbol('private HTTP prediction attribution');
+
+/** @internal Apply the existing strict SDK policy within an HTTP prediction request. */
+export function strictPublicPredictionOwner(release: Release): Release {
+    return release[PUBLIC_PREDICTION_OWNER]();
+}
+
+/** @internal Format attribution for the evaluated prediction licences. */
+export function publicPredictionAttribution(release: Release, licenceIds: readonly string[]): string {
+    return release[PUBLIC_PREDICTION_ATTRIBUTION](licenceIds);
+}
 
 /** @internal An indexed HTTP identity lookup, with ambiguity distinct from absence. */
 export type PublicStationId =
@@ -1383,6 +1395,7 @@ export class Release {
     /** The release's files. */
     readonly files: readonly FileInfo[];
     readonly #header: JsonObject;
+    readonly #fields: PreparedReleaseFields;
     readonly #commercialOnly: boolean;
     readonly #commercialBasis: "strict" | "as_published_upstream";
     readonly #historicalPolicy: "fallback" | "exclude";
@@ -1407,6 +1420,7 @@ export class Release {
     constructor(header: ReleaseHeader, entries: IndexEntry[], source: StationSource, files: readonly FileInfo[], eager: boolean,
         zenodoVersionDoi: string | null, warn: (message: string) => void = () => undefined, commercialOnly = false, commercialBasis: "strict" | "as_published_upstream" = "strict", historicalPolicy: "fallback" | "exclude" = "fallback") {
         const fields = preparedHeader(header) ? header[PREPARED_RELEASE] : prepareReleaseFields(header, entries, source, files, eager, zenodoVersionDoi, warn, commercialOnly, commercialBasis, historicalPolicy);
+        this.#fields = fields;
         this.#header = fields.header;
         this.#commercialOnly = fields.commercialOnly;
         this.#commercialBasis = fields.commercialBasis;
@@ -1464,6 +1478,22 @@ export class Release {
             };
         });
         Object.freeze(this);
+    }
+
+    /** @internal */
+    [PUBLIC_PREDICTION_OWNER](): Release {
+        this.#open();
+        if (this.#commercialOnly && this.#commercialBasis === 'strict') return this;
+        // The request borrows the pinned source and owns its Station wrappers.
+        // Resolve strict recommendations only when a prediction consults them.
+        return releaseFromPrepared({ ...this.#fields, commercialOnly: true, commercialBasis: 'strict',
+            effective: new Map(), cache: new Map() });
+    }
+
+    /** @internal */
+    [PUBLIC_PREDICTION_ATTRIBUTION](licenceIds: readonly string[]): string {
+        this.#open();
+        return this.#formatAttribution(new Set(licenceIds));
     }
 
     /** @internal The untouched release metadata and astronomical resources for the native predictor. */
@@ -1606,7 +1636,15 @@ get historicalOffsetsPolicy()
     /** @internal The set_id a Station of this entry gives as recommended (the effective one under commercial_only). */
     _recommendedId(e: IndexEntry): string | null {
         if (this.#effective === null) return e.recommended_set_id;
-        return this.#effective.get(e.station_id)?.set_id ?? null;
+        return this.#effectiveSet(e)?.set_id ?? null;
+    }
+
+    #effectiveSet(e: IndexEntry): StoredSet | null {
+        if (this.#effective === null) return null;
+        if (!this.#effective.has(e.station_id)) {
+            this.#effective.set(e.station_id, releaseEffectiveSet(this.#fields, e, this.#commercialBasis));
+        }
+        return this.#effective.get(e.station_id) ?? null;
     }
 
     /** Match prediction's constantSets ordering without materializing Station models during discovery. */
@@ -1626,7 +1664,7 @@ get historicalOffsetsPolicy()
      * else none (no usable tides). Retained alternatives follow prediction's recommended-first, then set_id order.
      */
     #tideSourceLicences(e: IndexEntry, offsets: JsonObject | null = null): string[] {
-        const eff = offsets === null ? this.#effective?.get(e.station_id) ?? null : null;
+        const eff = offsets === null ? this.#effectiveSet(e) : null;
         if (eff !== null) return eff.licence_id === null ? [] : [eff.licence_id];
         const refId = offsets === null ? e.reference_station_id : str(offsets, 'reference_station_id');
         const licence = offsets === null ? e.offsets_licence_id : str(offsets, 'licence_id');

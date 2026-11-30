@@ -1,6 +1,7 @@
-import type { Release, Station, StationFilters, DatumInfo, HeightWindowOptions, CurrentWindowOptions } from "../index.js";
-import { queryPublicStations, resolvePublicStationId, type PublicStationQuery } from "../release.js";
-import { arr, isObject, num, str } from "../json.js";
+import { OpenTideConstantsError, type Release, type Station, type StationFilters, type DatumInfo, type HeightWindowOptions,
+    type CurrentWindowOptions, type CurrentSeries, type CurrentEventList } from "../index.js";
+import { queryPublicStations, resolvePublicStationId, strictPublicPredictionOwner, type PublicStationQuery } from "../release.js";
+import { arr, isObject, num, str, type JsonObject } from "../json.js";
 import { encodePredictionRights, encodeStationRights, type PublicRights } from "./public-rights.js";
 
 type Family = "tides" | "currents";
@@ -26,6 +27,21 @@ export class CompatibilityError extends Error {
     constructor(readonly status: number, readonly code: string, message: string, readonly field?: string) {
         super(message);
     }
+}
+
+function licenceRestricted(): CompatibilityError {
+    return new CompatibilityError(451, "licence_restricted", "The selected prediction or its reference does not support strict commercial use.");
+}
+
+export function commercialPredictionError(error: unknown): unknown {
+    if (error instanceof OpenTideConstantsError && (error.code === "invalid_argument" || error.code === "reference_unavailable")
+        && error.message.startsWith("commercial_only refuses ")) return licenceRestricted();
+    return error;
+}
+
+export function commercialPredictionRights(rights: PublicRights, strict: boolean): PublicRights {
+    if (strict && (rights.sets.length === 0 || rights.sets.some(set => set.noncommercial))) throw licenceRestricted();
+    return rights;
 }
 
 function invalid(field: string, message: string): never {
@@ -181,18 +197,24 @@ function optional<K extends string>(key: K, value: number | null): { [P in K]?: 
     return value === null ? {} : { [key]: value } as { [P in K]?: number };
 }
 
-function stationBody(release: Release, station: Station, family: Family, detail: boolean, depth?: number, distance?: number) {
+function stationBody(release: Release, station: Station, family: Family, detail: boolean, depth?: number, distance?: number,
+    evaluated?: { rights: PublicRights; current: JsonObject | null }) {
     const set = station.recommendedSet;
     const otc = encodeStationRights(release, station);
-    const licence = set?.licence ?? (otc.sets[0] ? release.licence(otc.sets[0].licence_id) : null);
+    const licence = evaluated === undefined
+        ? set?.licence ?? (otc.sets[0] ? release.licence(otc.sets[0].licence_id) : null)
+        : evaluated.rights.sets[0] ? release.licence(evaluated.rights.sets[0].licence_id) : null;
+    const source = evaluated === undefined ? set?.source : evaluated.rights.sets[0]?.source;
     const bins = family === "currents" ? currentBins(station) : [];
     const primary = num(station.raw, "default_current_bin") ?? bins[0];
     const predictions = family === "currents" ? bins.length > 0
         : (set !== null && (set.qc_status === "ok" || set.qc_status === "flagged")) || station.subordinateOffsets !== null;
     const info = detail && family === "tides" ? release.datums(station) : null;
     const datum: DatumInfo | null = info !== null && "levels" in info ? info : null;
-    const currentRow = [...arr(set?.raw, "current_bins"), ...arr(station.raw, "current_offsets")]
-        .filter(isObject).find(row => num(row, "bin") === (depth ?? primary));
+    const currentRow = evaluated === undefined
+        ? [...arr(set?.raw, "current_bins"), ...arr(station.raw, "current_offsets")]
+            .filter(isObject).find(row => num(row, "bin") === (depth ?? primary))
+        : evaluated.current;
     const id = depth === undefined || depth === primary ? station.station_id : station.station_id + "@" + depth;
     return {
         id, name: station.name, latitude: station.lat, longitude: station.lon, country: station.country,
@@ -203,7 +225,7 @@ function stationBody(release: Release, station: Station, family: Family, detail:
         ...(family === "currents" && { bins: [...bins].sort((a, b) => Number(b === primary) - Number(a === primary) || a - b)
             .map(n => n === primary ? { id: station.station_id } : { id: station.station_id + "@" + n, bin: n }) }),
         ...(distance !== undefined && { distance }),
-        ...(detail && set?.source && { source: { id: set.source, name: licence?.provider ?? set.source, url: licence?.url ?? null } }),
+        ...(detail && source && { source: { id: source, name: licence?.provider ?? source, url: licence?.url ?? null } }),
         ...(datum && { defaultDatum: datum.chart_datum, datums: Object.fromEntries(datum.levels.map(row => [row.key, row.value_m])) }),
         ...(detail && family === "currents" && { kind: "current", current: {
             ...optional("flood_direction", num(currentRow, "mean_flood_dir_deg")),
@@ -216,8 +238,18 @@ function stationBody(release: Release, station: Station, family: Family, detail:
 export interface CompatibilityReply {
     body: unknown;
     stations: Station[];
+    prediction?: PublicRights;
     next?: number;
     superseded?: string;
+}
+
+function currentPredictionRow(station: Station, result: CurrentSeries | CurrentEventList): JsonObject | null {
+    if (result.reference_station_id !== null) {
+        return arr(station.raw, "current_offsets").filter(isObject).find(row => num(row, "bin") === result.bin_number
+            && str(row, "reference_station_id") === result.reference_station_id && num(row, "reference_bin") === result.reference_bin) ?? null;
+    }
+    const set = result.set_id === null ? null : station.constantSet(result.set_id);
+    return arr(set?.raw, "current_bins").filter(isObject).find(row => num(row, "bin") === result.bin_number) ?? null;
 }
 
 function discover(release: Release, family: Family, query: URLSearchParams, f: StationFilters): CompatibilityReply {
@@ -251,6 +283,9 @@ export async function executeCompatibility(plan: CompatibilityPlan, release: Rel
     const f = filters(query, family);
     if (plan.kind === "compat-stations") return discover(release, family, query, f);
     if (plan.kind === "compat-openapi") throw new Error("OpenAPI routing does not need a release cursor");
+    const commercial = query.get("commercial_only");
+    const strict = plan.kind === "compat-prediction" && commercial === "true";
+    if (strict) release = strictPublicPredictionOwner(release);
     let depth: number | undefined, superseded: string | undefined, selected: Station | null, distance: number | undefined;
     if (plan.segments.length > 0) {
         const ref = stationRef(plan.segments, family);
@@ -269,9 +304,11 @@ export async function executeCompatibility(plan: CompatibilityPlan, release: Rel
         distance = near?.distance_km;
     }
     if (selected === null) throw new CompatibilityError(404, "station_not_found", "No admitted station matches the request.");
-    const body = stationBody(release, selected, family, true, depth, distance);
-    if (plan.kind === "compat-station") return { body, stations: [selected], superseded };
-    if (!body.predictions && providerRestricted(selected)) throw new CompatibilityError(451, "provider_restricted", unavailable(selected));
+    const station = selected;
+    if (plan.kind === "compat-station") return { body: stationBody(release, station, family, true, depth, distance), stations: [station], superseded };
+    if (providerRestricted(station) && !stationBody(release, station, family, true, depth, distance).predictions) {
+        throw new CompatibilityError(451, "provider_restricted", unavailable(station));
+    }
 
     const start = date(query, "start", plan.now);
     const end = date(query, "end", new Date(start.getTime() + 7 * DAY_MS));
@@ -285,16 +322,19 @@ export async function executeCompatibility(plan: CompatibilityPlan, release: Rel
     const offsetId = query.get("offset_id") ?? undefined;
     const profile = query.get("profile") ?? undefined;
     if (profile !== undefined && profile !== "observed-best" && profile !== "official") return invalid("profile", "profile must be observed-best or official");
-    const commercial = query.get("commercial_only");
     if (commercial !== null && commercial !== "true" && commercial !== "false") return invalid("commercial_only", "commercial_only must be true or false");
-    const requireCommercial = (rights: PublicRights): PublicRights => {
-        if (commercial === "true" && (rights.sets.length === 0 || rights.sets.some(set => set.noncommercial))) {
-            throw new CompatibilityError(451, "licence_restricted", "The selected prediction or its reference does not support strict commercial use.");
-        }
-        return rights;
-    };
-    const common = { station: body, ...(distance === undefined ? {} : { distance }),
+    const common = { ...(distance === undefined ? {} : { distance }),
         ...(superseded === undefined ? {} : { superseded_station_id: superseded }) };
+    const reply = (result: Parameters<typeof encodePredictionRights>[2], options: Parameters<typeof encodePredictionRights>[3],
+        fields: Record<string, unknown>): CompatibilityReply => {
+        const otc = commercialPredictionRights(encodePredictionRights(release, station, result, options), strict);
+        const current = "bin_number" in result ? currentPredictionRow(station, result) : null;
+        return { stations: [station], prediction: otc, body: {
+            station: stationBody(release, station, family, true, depth, distance, { rights: otc, current }), ...common, ...fields,
+            ...optional("floodDirection", num(current, "mean_flood_dir_deg")),
+            ...optional("ebbDirection", num(current, "mean_ebb_dir_deg")), otc,
+        } };
+    };
     const unitsValue = query.get("units");
     if (family === "tides") {
         if (unitsValue !== null && unitsValue !== "meters" && unitsValue !== "feet") return invalid("units", "units must be meters or feet");
@@ -302,40 +342,32 @@ export async function executeCompatibility(plan: CompatibilityPlan, release: Rel
         const datum = tideDatum(query.get("datum"));
         const opts: Omit<HeightWindowOptions, "stepS"> = { start, stop, setId, offsetId, profile, datum, units };
         if (plan.operation === "timeline") {
-            const result = await release.heights(selected, { ...opts, stepS: INTERVAL_S });
-            const otc = requireCommercial(encodePredictionRights(release, selected, result, opts));
-            return { body: { ...common, datum: result.datum_name, units, otc,
+            const result = await release.heights(station, { ...opts, stepS: INTERVAL_S });
+            return reply(result, opts, { datum: result.datum_name, units,
                 timeline: result.items.filter(row => row.time <= end).map(row => ({
                     time: row.time.toISOString(), hour: (row.time.getTime() - (result.items[0]?.time.getTime() ?? start.getTime())) / 3_600_000, level: row.height,
-                })) }, stations: [selected] };
+                })) });
         }
-        const result = await release.extremes(selected, opts);
-        const otc = requireCommercial(encodePredictionRights(release, selected, result, opts));
-        return { body: { ...common, datum: result.datum_name, units, otc,
+        const result = await release.extremes(station, opts);
+        return reply(result, opts, { datum: result.datum_name, units,
             extremes: result.items.filter(row => row.time <= end).map(row => ({
                 time: row.time.toISOString(), level: row.height, high: row.type === "high", low: row.type === "low",
                 label: row.type === "high" ? "High" : "Low",
-            })) }, stations: [selected] };
+            })) });
     }
     if (unitsValue !== null && unitsValue !== "knots" && unitsValue !== "m/s") return invalid("units", "units must be knots or m/s");
     const units = unitsValue ?? "knots";
     const opts: Omit<CurrentWindowOptions, "stepS"> = { start, stop, setId, profile, units, binNumber: depth };
-    const directions = {
-        ...optional("floodDirection", body.current?.flood_direction ?? null),
-        ...optional("ebbDirection", body.current?.ebb_direction ?? null),
-    };
     if (plan.operation === "timeline") {
-        const result = await release.currents(selected, { ...opts, stepS: INTERVAL_S });
-        const otc = requireCommercial(encodePredictionRights(release, selected, result, opts));
-        return { body: { ...common, units, ...directions, otc,
+        const result = await release.currents(station, { ...opts, stepS: INTERVAL_S });
+        return reply(result, opts, { units,
             timeline: result.items.filter(row => row.time <= end).map(row => ({ time: row.time.toISOString(),
                 hour: (row.time.getTime() - (result.items[0]?.time.getTime() ?? start.getTime())) / 3_600_000, speed: row.velocity_major,
-                magnitude: row.speed, ...optional("direction", row.direction_deg) })) }, stations: [selected] };
+                magnitude: row.speed, ...optional("direction", row.direction_deg) })) });
     }
-    const result = await release.currentEvents(selected, opts);
-    const otc = requireCommercial(encodePredictionRights(release, selected, result, opts));
-    return { body: { ...common, units, ...directions, otc,
+    const result = await release.currentEvents(station, opts);
+    return reply(result, opts, { units,
         events: result.items.filter(row => row.time <= end).map(row => ({ time: row.time.toISOString(),
             kind: row.type === "max_flood" ? "maxFlood" : row.type === "max_ebb" ? "maxEbb" : "slack", type: row.type,
-            speed: row.velocity, ...optional("direction", row.direction_deg) })) }, stations: [selected] };
+            speed: row.velocity, ...optional("direction", row.direction_deg) })) });
 }

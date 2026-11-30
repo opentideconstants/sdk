@@ -4,11 +4,11 @@ import {
     type HeightSeries, type ExtremeList, type CurrentSeries, type CurrentEventList,
 } from "../index.js";
 import document from "./openapi.json" with { type: "json" };
-import { queryPublicStations, type PublicStationQuery } from "../release.js";
-import { compatibilityPlan, CompatibilityError, executeCompatibility, filters, page, type CompatibilityPlan } from "./compatibility.js";
-import { encodePredictionRights, encodeStationRights } from "./public-rights.js";
+import { publicPredictionAttribution, queryPublicStations, strictPublicPredictionOwner, type PublicStationQuery } from "../release.js";
+import { commercialPredictionError, commercialPredictionRights, compatibilityPlan, CompatibilityError, executeCompatibility, filters, page, type CompatibilityPlan } from "./compatibility.js";
+import { encodePredictionRights, encodeStationRights, type PublicRights } from "./public-rights.js";
 export { encodePredictionRights, encodeStationRights, type PublicRights } from "./public-rights.js";
-import { planNativeRoute, planPrediction, planStations, type NativeRoutePlan } from "./plan.js";
+import { planNativeRoute, planPrediction, planStations, type NativeRoutePlan, type PredictionOperation } from "./plan.js";
 
 export interface RouteContext {
     getClient(): Promise<OpenTideConstants>;
@@ -154,22 +154,32 @@ function encError(error: unknown) {
     return { ok: false, error: { code: error.code, message: error.message, fields: finite(fields) } };
 }
 
-function metadata(release: Release | undefined, stations?: readonly (Station | null)[]): HeadersInit {
+function metadata(release: Release | undefined, stations?: readonly (Station | null)[], prediction?: PublicRights): HeadersInit {
     if (release === undefined) return {};
+    const attribution = prediction === undefined ? release.attribution(stations)
+        : publicPredictionAttribution(release, prediction.sets.map(set => set.licence_id));
     return {
-        Attribution: encodeURIComponent(release.attribution(stations)),
+        Attribution: encodeURIComponent(attribution),
         DATESTAMP: release.datestamp, "OTC-Release": release.datestamp,
     };
 }
 
-async function reply(context: PlannedRouteContext, run: (release: Release, selected: (Station | null)[]) => Promise<unknown> | unknown): Promise<Response> {
+interface ReplyMetadata {
+    stations: (Station | null)[];
+    prediction?: PublicRights;
+}
+
+async function reply(context: PlannedRouteContext, strict: boolean,
+    run: (release: Release, selected: ReplyMetadata) => Promise<unknown> | unknown): Promise<Response> {
     let release: Release | undefined;
-    const selected: (Station | null)[] = [];
+    const selected: ReplyMetadata = { stations: [] };
     try {
         release = await context.getRelease();
-        return Response.json({ ok: true, result: finite(await run(release, selected)) }, { headers: metadata(release, selected) });
-    } catch (error) {
-        if (context.defer?.(error)) throw error;
+        const result = finite(await run(release, selected));
+        return Response.json({ ok: true, result }, { headers: metadata(release, selected.stations, selected.prediction) });
+    } catch (cause) {
+        if (context.defer?.(cause)) throw cause;
+        const error = strict ? commercialPredictionError(cause) : cause;
         const known = error instanceof OpenTideConstantsError || error instanceof CompatibilityError;
         const code = known ? error.code : "internal_error";
         const status = error instanceof CompatibilityError ? error.status : known ? 400 : 500;
@@ -202,13 +212,15 @@ async function compatibilityReply(plan: CompatibilityPlan, context: PlannedRoute
         }
         release = await context.getRelease();
         const result = await executeCompatibility(plan, release);
-        const headers = new Headers(metadata(release, result.stations));
+        const headers = new Headers(metadata(release, result.stations, result.prediction));
         if (result.next !== undefined) headers.set("Link", nextLink("/" + plan.family + "/stations", plan.query, result.next));
         const body = result.superseded === undefined || plan.kind !== "compat-station" ? result.body
             : { ...(result.body as Record<string, unknown>), superseded_station_id: result.superseded };
         return Response.json(finite(body), { headers });
-    } catch (error) {
-        if (context.defer?.(error)) throw error;
+    } catch (cause) {
+        if (context.defer?.(cause)) throw cause;
+        const error = plan.kind === "compat-prediction" && plan.query.get("commercial_only") === "true"
+            ? commercialPredictionError(cause) : cause;
         const typed = error instanceof CompatibilityError || error instanceof OpenTideConstantsError;
         const message = typed ? error.message : "The request could not be completed.";
         const code = typed ? error.code : "internal_error";
@@ -249,7 +261,9 @@ async function execute(plan: RoutePlan, context: PlannedRouteContext): Promise<R
         }
     }
     let link: string | undefined;
-    const response = await reply(context, async (release, selected) => {
+    const strict = plan.kind === "prediction" && plan.commercial === "true";
+    const response = await reply(context, strict, async (release, headers) => {
+        const selected = headers.stations;
         if (plan.kind === "native-release") {
             return { release: release.datestamp, concept_doi: release.concept_doi, zenodo_version_doi: release.zenodo_version_doi,
                 citation: release.citation, licences: release.licences.map(({ raw: _raw, ...licence }) => licence) };
@@ -267,11 +281,14 @@ async function execute(plan: RoutePlan, context: PlannedRouteContext): Promise<R
             return { station: found === null ? null : { ...encStation(found), otc: encodeStationRights(release, found) } };
         }
         if (plan.kind === "prediction") {
+            if (strict) release = strictPublicPredictionOwner(release);
             const target = plan.target();
             const found = "id" in target ? release.station(target.id) : release.nearest(target.nearest)?.station ?? null;
             if (found === null) return { prediction: null };
-            selected.push(found);
             const { height, current, stepS, includeUnits } = plan.options();
+            if (plan.commercial != null && plan.commercial !== "true" && plan.commercial !== "false") {
+                throw new InvalidArgumentError("commercial_only must be true or false");
+            }
             let result: Prediction;
             switch (plan.operation) {
                 case "timeline": result = await release.heights(found, { ...height, stepS }); break;
@@ -279,13 +296,8 @@ async function execute(plan: RoutePlan, context: PlannedRouteContext): Promise<R
                 case "currents": result = await release.currents(found, { ...current, stepS }); break;
                 case "current-events": result = await release.currentEvents(found, current); break;
             }
-            const otc = encodePredictionRights(release, found, result, "bin_number" in result ? current : height);
-            if (plan.commercial != null && plan.commercial !== "true" && plan.commercial !== "false") {
-                throw new InvalidArgumentError("commercial_only must be true or false");
-            }
-            if (plan.commercial === "true" && (otc.sets.length === 0 || otc.sets.some(set => set.noncommercial))) {
-                throw new CompatibilityError(451, "licence_restricted", "The selected prediction or its reference does not support strict commercial use.");
-            }
+            const otc = commercialPredictionRights(encodePredictionRights(release, found, result, "bin_number" in result ? current : height), strict);
+            headers.prediction = otc;
             return { prediction: { ...encPrediction(result, includeUnits), otc } };
         }
         if (plan.kind !== "native-discovery" && plan.kind !== "stations") throw new Error("Unrecognised discovery route");
@@ -322,23 +334,28 @@ export async function station(_request: Request, context: RouteContext, id: stri
     return executeRoute({ kind: "station", id }, plannedContext(context));
 }
 
+function nativePrediction(request: Request, operation: PredictionOperation, id?: string): RoutePlan {
+    const query = requestQuery(request);
+    return { ...planPrediction(query, operation, id), commercial: query.get("commercial_only") };
+}
+
 export async function stationExtremes(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return executeRoute(planPrediction(requestQuery(request), "extremes", id), plannedContext(context));
+    return executeRoute(nativePrediction(request, "extremes", id), plannedContext(context));
 }
 export async function stationTimeline(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return executeRoute(planPrediction(requestQuery(request), "timeline", id), plannedContext(context));
+    return executeRoute(nativePrediction(request, "timeline", id), plannedContext(context));
 }
 export async function positionExtremes(request: Request, context: RouteContext): Promise<Response> {
-    return executeRoute(planPrediction(requestQuery(request), "extremes"), plannedContext(context));
+    return executeRoute(nativePrediction(request, "extremes"), plannedContext(context));
 }
 export async function positionTimeline(request: Request, context: RouteContext): Promise<Response> {
-    return executeRoute(planPrediction(requestQuery(request), "timeline"), plannedContext(context));
+    return executeRoute(nativePrediction(request, "timeline"), plannedContext(context));
 }
 export async function stationCurrents(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return executeRoute(planPrediction(requestQuery(request), "currents", id), plannedContext(context));
+    return executeRoute(nativePrediction(request, "currents", id), plannedContext(context));
 }
 export async function stationCurrentEvents(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return executeRoute(planPrediction(requestQuery(request), "current-events", id), plannedContext(context));
+    return executeRoute(nativePrediction(request, "current-events", id), plannedContext(context));
 }
 
 export async function handleRoute(request: Request, context: RouteContext): Promise<Response | null> {
