@@ -68,10 +68,10 @@ function profileContext(release:Release,input:Station|string,quantity:string,opt
             selected=opts.setId??id;selectedOffset=opts.offsetId??offset;status=value;evidence=str(binding,'selection_evidence');
             const bound=id===null?null:station.constantSet(id);
             if(profile===undefined&&opts.setId==null&&opts.offsetId==null&&release._commercialOnly&&release._commercialBasis==='strict'&&bound&&(!bound.licence.commercial_use||bound.fallback?.reason==='licence_reading')){
-                selected=station.recommendedSet?.set_id??null;status='unmeasured';evidence=null;policyAlternative=true;
+                selected=chosen(release,station,null)?.set_id??null;status='unmeasured';evidence=null;policyAlternative=true;
             }
         } else {
-            if(opts.setId!=null&&opts.setId!==station.recommendedSet?.set_id)throw new X.InvalidArgumentError('setId conflicts with profile');
+            if(opts.setId!=null&&opts.setId!==chosen(release,station,null)?.set_id)throw new X.InvalidArgumentError('setId conflicts with profile');
             if(opts.offsetId!=null)throw new X.InvalidArgumentError('offsetId conflicts with profile');
             status='unmeasured';
         }
@@ -115,8 +115,11 @@ function subordinateDatum(offsets:JsonObject,datum:string|null|undefined,context
 }
 function reference(release:Release,offsets:JsonObject,quantity:string,binNumber:number|null=null):readonly[Station,ConstantSet] {
     const id=str(offsets,'reference_station_id'),station=id===null?null:release.station(id);
-    const candidates=station?.constantSets({includeNoConstants:true}).filter(s=>s.quantity===quantity&&(s.qc_status==='ok'||s.qc_status==='flagged')&&(!release._commercialOnly||release._commercialBasis!=='strict'||s.fallback?.reason!=='licence_reading')&&(quantity==='water_level'?s.source==='noaa':objects(s.raw,'current_bins').some(b=>b['bin']===binNumber)))??[];
-    const constants=release._commercialOnly&&release._commercialBasis==='strict'?candidates.find(s=>s.licence.commercial_use)??candidates[0]:candidates[0];
+    const strict=release._commercialOnly&&release._commercialBasis==='strict';
+    const candidates=station?.constantSets({includeNoConstants:true}).filter(s=>s.quantity===quantity&&(s.qc_status==='ok'||s.qc_status==='flagged')&&(!strict||s.fallback?.reason!=='licence_reading')&&(quantity==='water_level'?s.source==='noaa':objects(s.raw,'current_bins').some(b=>b['bin']===binNumber)))??[];
+    // A catalogue recommendation displaced by strict policy was filtered above; the rest retain set_id order.
+    const preferred=strict&&station?chosen(release,station,null)?.set_id:undefined;
+    const constants=strict?candidates.find(s=>s.set_id===preferred)??candidates.find(s=>s.licence.commercial_use)??candidates[0]:candidates[0];
     if(!station||!constants)throw new X.ReferenceUnavailableError(`reference ${id} has no usable set`,{reference_station_id:id});
     if(release._commercialOnly)for(const licenceId of [str(offsets,'licence_id'),constants.licence.licence_id])if(licenceId!==null&&!release.licence(licenceId)?.commercial_use)throw new X.ReferenceUnavailableError(`commercial_only refuses reference licence ${licenceId}`,{reference_station_id:id});return [station,constants];
 }
