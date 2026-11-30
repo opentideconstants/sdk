@@ -4399,7 +4399,7 @@ def group_predict_commercial_only():
                     explicit.update(requested_profile=None, resolved_profile=None, selection_status=None, selection_evidence=None)
                     steps.append(prediction(op, "OTC-P-0001", explicit, args, set_id="OTC-P-0001/noaa"))
         steps.append(step("close"))
-        extra = {"runners": ["python", "ruby", "typescript", "kotlin", "swift"]} if explicit_reference else {}
+        extra = {"runners": ["python", "ruby", "typescript", "kotlin", "kotlin-android", "swift"]} if explicit_reference else {}
         return case(f"predict-commercial-only/{name}", "commercial basis applies to prediction selection", "prediction selection", steps, requires=["fs", "stream", "predict"], **extra)
 
     def followup_fixture(kind):

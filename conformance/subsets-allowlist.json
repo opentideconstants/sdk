@@ -105,6 +105,86 @@
   "entries": [
     {
       "category": "platform",
+      "reason": "Change detection runs on Ubuntu and makes no SDK capability claim.",
+      "value": "ubuntu-24.04",
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/changes/runs-on",
+        ".github/workflows/cross.yml/jobs/changes/runs-on",
+        ".github/workflows/python.yml/jobs/changes/runs-on",
+        ".github/workflows/ruby.yml/jobs/changes/runs-on",
+        ".github/workflows/typescript.yml/jobs/changes/runs-on"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "The quick build runs for relevant changes. Its required aggregate reports for every pull request.",
+      "value": "needs.changes.outputs.relevant == 'true'",
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/build-test/if",
+        ".github/workflows/cross.yml/jobs/quick/if",
+        ".github/workflows/python.yml/jobs/build-test/if",
+        ".github/workflows/ruby.yml/jobs/build-test/if",
+        ".github/workflows/typescript.yml/jobs/build-test/if"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "These commercial prediction cases write temporary JSONL and metadata, open the files in stream mode, and call prediction.",
+      "value": [
+        "fs",
+        "predict",
+        "stream"
+      ],
+      "surfaces": [
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-default-basis/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-default-options/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-noncommercial/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-unrelated/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-upstream/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-profile-default/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-profile-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-profile-upstream/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-fallback-default/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-fallback-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-fallback-upstream/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-nc-default/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-nc-no-alternative/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-nc-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-nc-upstream/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-default-basis/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-default-options/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-default-basis/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-default-options/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-unrelated/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-upstream/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-unrelated/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-upstream/requires"
+      ]
+    },
+    {
+      "category": "c-scope",
+      "reason": "Explicit subordinate offset selection uses native filesystem streams. The current C API omits the offset selector.",
+      "value": [
+        "kotlin",
+        "kotlin-android",
+        "python",
+        "ruby",
+        "swift",
+        "typescript"
+      ],
+      "surfaces": [
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-default-basis/runners",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-default-options/runners",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-strict/runners",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-unrelated/runners",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-upstream/runners"
+      ]
+    },
+    {
+      "category": "platform",
       "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
       "value": "ubuntu-latest",
       "surfaces": [
