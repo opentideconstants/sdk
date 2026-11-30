@@ -21,6 +21,7 @@
 #include "opentideconstants.h"
 #include "cJSON.h"
 
+#include <locale.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -656,17 +657,45 @@ static cJSON *enc_set(const otc_set *set, int *bad)
     return o;
 }
 
+static cJSON *constituent_number(double value)
+{
+    char text[64], *point;
+    const char *decimal;
+    int written;
+    if (!isfinite(value)) return cJSON_CreateNull();
+    written = snprintf(text, sizeof text, "%.17g", value);
+    if (written <= 0 || (size_t)written >= sizeof text) return NULL;
+    decimal = localeconv()->decimal_point;
+    if (decimal && *decimal && strcmp(decimal, ".") && (point = strstr(text, decimal))) {
+        memmove(point + 1, point + strlen(decimal), strlen(point + strlen(decimal)) + 1);
+        *point = '.';
+    }
+    return cJSON_CreateRaw(text);
+}
+
+static int add_constituent_number(cJSON *object, const char *key, double value)
+{
+    cJSON *number = constituent_number(value);
+    if (cJSON_AddItemToObject(object, key, number)) return 1;
+    cJSON_Delete(number);
+    return 0;
+}
+
 static cJSON *enc_constituent(const otc_constituent_t *c)
 {
     cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
     cJSON_AddItemToObject(o, "name", j_fixed(c->name));
     cJSON_AddItemToObject(o, "source_name", j_fixed(c->source_name));
     cJSON_AddItemToObject(o, "doodson", j_fixed(c->doodson));
-    cJSON_AddItemToObject(o, "speed_deg_per_hour", j_num(c->speed_deg_per_hour));
-    cJSON_AddItemToObject(o, "amplitude_m", j_num(c->amplitude_m));
-    cJSON_AddItemToObject(o, "phase_deg", j_num(c->phase_deg));
-    cJSON_AddItemToObject(o, "amp_uncertainty_m", j_num(c->amp_uncertainty_m));
-    cJSON_AddItemToObject(o, "phase_uncertainty_deg", j_num(c->phase_uncertainty_deg));
+    if (!add_constituent_number(o, "speed_deg_per_hour", c->speed_deg_per_hour) ||
+        !add_constituent_number(o, "amplitude_m", c->amplitude_m) ||
+        !add_constituent_number(o, "phase_deg", c->phase_deg) ||
+        !add_constituent_number(o, "amp_uncertainty_m", c->amp_uncertainty_m) ||
+        !add_constituent_number(o, "phase_uncertainty_deg", c->phase_uncertainty_deg)) {
+        cJSON_Delete(o);
+        return NULL;
+    }
     cJSON_AddItemToObject(o, "kept_reason", j_fixed(c->kept_reason));
     return o;
 }
@@ -1141,6 +1170,11 @@ static cJSON *p_metadata(const otc_prediction_info *info)
 #define FIELD(name) cJSON_AddItemToObject(o,#name,j_cstr(info->name))
     FIELD(station_id); FIELD(timezone); FIELD(set_id); FIELD(convention_id); FIELD(astro_table_id); FIELD(reference_station_id);
     FIELD(datum); FIELD(datum_name); FIELD(datum_kind); FIELD(release); FIELD(algorithm);
+    cJSON_AddItemToObject(o,"requested_profile",j_cstr(otc_prediction_info_requested_profile(info)));
+    cJSON_AddItemToObject(o,"resolved_profile",j_cstr(otc_prediction_info_resolved_profile(info)));
+    cJSON_AddItemToObject(o,"selection_status",j_cstr(otc_prediction_info_selection_status(info)));
+    cJSON_AddItemToObject(o,"selection_evidence",j_cstr(otc_prediction_info_selection_evidence(info)));
+    cJSON_AddItemToObject(o,"source",j_cstr(otc_prediction_info_source(info)));
     cJSON_AddItemToObject(o,"method",j_cstr(otc_prediction_method_name(info->method)));
     cJSON_AddItemToObject(o,"datum_uncertainty_m",j_num(info->datum_uncertainty_m));
     cJSON_AddItemToObject(o,"reference_bin",info->reference_bin ? cJSON_CreateNumber((double)info->reference_bin) : cJSON_CreateNull());
@@ -1181,6 +1215,7 @@ static void p_status(reply *r, otc_release *rel, otc_status status)
         char *end=strstr(message+10," has no usable set");
         if (end) { *end='\0'; r->fields=cJSON_CreateObject(); cJSON_AddStringToObject(r->fields,"reference_station_id",message+10); }
     }
+    if (status==OTC_E_EXTREMES_ONLY && !r->fields) r->fields=cJSON_CreateObject();
 }
 
 static void op_prediction(request *q, reply *r)
@@ -1196,7 +1231,8 @@ static void op_prediction(request *q, reply *r)
     const cJSON *array,*item;
     double d;
     const char *id=arg_str(&q->a,"station_id");
-    otc_predict_opts_init(&opts); otc_prediction_info_init(&info); opts.info=&info;
+    (void)otc_predict_opts_init_sized(&opts,sizeof opts); otc_prediction_info_init(&info); opts.info=&info;
+    opts.profile=arg_str(&q->a,"profile");
     opts.set_id=arg_str(&q->a,"set_id"); opts.offset_id=arg_str(&q->a,"offset_id"); opts.datum=arg_str(&q->a,"datum");
     d=arg_num(&q->a,"bin_number",0);
     if (d<0 || d>9007199254740991.0 || floor(d)!=d) q->a.bad=1;
@@ -1320,6 +1356,23 @@ static cJSON *datum_object(request *q, const otc_station_t *station, const char 
         cJSON_AddItemToObject(result,"msl_offset_m",j_num(info.msl_offset_m)); array=cJSON_CreateArray();
         for (i=0;i<n;i++) {
             otc_datum_level *l=&levels[i]; cJSON *level=cJSON_CreateObject(), *epoch, *span, *flag_array=cJSON_CreateArray();
+            size_t needed=0;
+            char *fallback=NULL;
+            *status=otc_datum_level_fallback_json(q->rel,station,set_id,l->key,NULL,0,&needed);
+            if (*status==OTC_OK && !(fallback=malloc(needed))) *status=OTC_E_NOMEM;
+            if (*status==OTC_OK) *status=otc_datum_level_fallback_json(q->rel,station,set_id,l->key,fallback,needed,&needed);
+            if (*status==OTC_OK && strcmp(fallback,"null")) {
+                cJSON *parsed=cJSON_Parse(fallback);
+                if (!parsed || !cJSON_AddItemToObject(level,"fallback",parsed)) {
+                    cJSON_Delete(parsed);
+                    *status=OTC_E_NOMEM;
+                }
+            }
+            free(fallback);
+            if (*status!=OTC_OK) {
+                cJSON_Delete(level); cJSON_Delete(flag_array); cJSON_Delete(array); cJSON_Delete(result);
+                free(levels); return NULL;
+            }
 #define DSTR(field) cJSON_AddItemToObject(level,#field,j_cstr(l->field))
             DSTR(key); DSTR(kind); DSTR(method); DSTR(source_name); DSTR(control_station_id); DSTR(control_set_id); DSTR(control_source_id); DSTR(uncertainty_basis);
 #undef DSTR
@@ -1831,17 +1884,20 @@ static void op_query(request *q, reply *r)
             size_t i, n = set ? otc_set_constituent_count(set) : 0;
             for (i = 0; i < n; i++) {
                 const otc_constituent_t *c = NULL;
+                cJSON *encoded;
                 if (otc_set_constituent_at(set, i, &c) != OTC_OK) { bad = 1; break; }
-                cJSON_AddItemToArray(arr, enc_constituent(c));
+                encoded = enc_constituent(c);
+                if (!cJSON_AddItemToArray(arr, encoded)) { cJSON_Delete(encoded); bad = 1; break; }
             }
             cJSON_AddItemToObject(o, "constituents", arr);
         } else if (!strcmp(op, "constituent")) {
             const otc_set *set = find_set(q, st, &bad);
             const char *name = arg_str(&q->a, "name");
             const otc_constituent_t *c = NULL;
-            if (set && name && found(otc_set_constituent(set, name, &c), &bad))
-                cJSON_AddItemToObject(o, "constituent", enc_constituent(c));
-            else
+            if (set && name && found(otc_set_constituent(set, name, &c), &bad)) {
+                cJSON *encoded = enc_constituent(c);
+                if (!cJSON_AddItemToObject(o, "constituent", encoded)) { cJSON_Delete(encoded); bad = 1; }
+            } else
                 cJSON_AddNullToObject(o, "constituent");
         } else if (!strcmp(op, "provenance")) {
             const otc_set *set = find_set(q, st, &bad);

@@ -2693,11 +2693,13 @@
         "official"
        ],
        "languages": [
+        "c",
         "ruby",
         "python",
         "typescript",
         "swift"
        ],
+       "c": "(C: otc_predict_opts.profile)",
        "note": "Named prediction profile: observed-best is the default when profile and set_id are omitted; official is opt-in. A set_id supplied with a profile must match its binding. Unknown profiles or conflicting sets return invalid_argument; omitting profile with set_id selects that set.",
        "swift": "profile",
        "swift_type": "String?",
@@ -2734,7 +2736,7 @@
      "c": "otc_heights",
      "forwarded_to_client": true,
      "typescript_async": true,
-     "note": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init: step_s, datum, set_id, bin_number, info) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); items at start, start + step_s, ... before stop; extremes_only at a station predicted by the event method",
+     "note": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init_sized: step_s, datum, set_id, bin_number, info, offset_id, profile) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); items at start, start + step_s, ... before stop; extremes_only at a station predicted by the event method",
      "swift": "heights",
      "swift_returns": "HeightSeries",
      "swift_async": false,
@@ -2859,11 +2861,13 @@
         "official"
        ],
        "languages": [
+        "c",
         "ruby",
         "python",
         "typescript",
         "swift"
        ],
+       "c": "(C: otc_predict_opts.profile)",
        "note": "Named prediction profile: observed-best is the default when profile and set_id are omitted; official is opt-in. A set_id supplied with a profile must match its binding. Unknown profiles or conflicting sets return invalid_argument; omitting profile with set_id selects that set.",
        "swift": "profile",
        "swift_type": "String?",
@@ -2900,7 +2904,7 @@
      "c": "otc_heights_at",
      "forwarded_to_client": true,
      "typescript_async": true,
-     "note": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init: step_s, datum, set_id, bin_number, info) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included)",
+     "note": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init_sized: step_s, datum, set_id, bin_number, info, offset_id, profile) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included)",
      "swift": "heightsAt",
      "swift_returns": "HeightSeries",
      "swift_async": false,
@@ -3038,11 +3042,13 @@
         "official"
        ],
        "languages": [
+        "c",
         "ruby",
         "python",
         "typescript",
         "swift"
        ],
+       "c": "(C: otc_predict_opts.profile)",
        "note": "Named prediction profile: observed-best is the default when profile and set_id are omitted; official is opt-in. A set_id supplied with a profile must match its binding. Unknown profiles or conflicting sets return invalid_argument; omitting profile with set_id selects that set.",
        "swift": "profile",
        "swift_type": "String?",
@@ -3078,7 +3084,7 @@
      "c": "otc_extremes",
      "forwarded_to_client": true,
      "typescript_async": true,
-     "note": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init: step_s, datum, set_id, bin_number, info) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); high and low water",
+     "note": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init_sized: step_s, datum, set_id, bin_number, info, offset_id, profile) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); high and low water",
      "swift": "extremes",
      "swift_returns": "ExtremeList",
      "swift_async": false,
@@ -3211,11 +3217,13 @@
         "official"
        ],
        "languages": [
+        "c",
         "ruby",
         "python",
         "typescript",
         "swift"
        ],
+       "c": "(C: otc_predict_opts.profile)",
        "note": "Named prediction profile: observed-best is the default when profile and set_id are omitted; official is opt-in. A set_id supplied with a profile must match its binding. Unknown profiles or conflicting sets return invalid_argument; omitting profile with set_id selects that set.",
        "swift": "profile",
        "swift_type": "String?",
@@ -3251,7 +3259,7 @@
      "c": "otc_currents",
      "forwarded_to_client": true,
      "typescript_async": true,
-     "note": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init: step_s, datum, set_id, bin_number, info) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); extremes_only at any subordinate current station",
+     "note": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init_sized: step_s, datum, set_id, bin_number, info, offset_id, profile) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); extremes_only at any subordinate current station",
      "swift": "currents",
      "swift_returns": "CurrentSeries",
      "swift_async": false,
@@ -3370,11 +3378,13 @@
         "official"
        ],
        "languages": [
+        "c",
         "ruby",
         "python",
         "typescript",
         "swift"
        ],
+       "c": "(C: otc_predict_opts.profile)",
        "note": "Named prediction profile: observed-best is the default when profile and set_id are omitted; official is opt-in. A set_id supplied with a profile must match its binding. Unknown profiles or conflicting sets return invalid_argument; omitting profile with set_id selects that set.",
        "swift": "profile",
        "swift_type": "String?",
@@ -3409,7 +3419,7 @@
      "c": "otc_current_events",
      "forwarded_to_client": true,
      "typescript_async": true,
-     "note": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init: step_s, datum, set_id, bin_number, info) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); max_flood, max_ebb and the slacks",
+     "note": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init_sized: step_s, datum, set_id, bin_number, info, offset_id, profile) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); max_flood, max_ebb and the slacks",
      "swift": "currentEvents",
      "swift_returns": "CurrentEventList",
      "swift_async": false,
@@ -7359,11 +7369,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_requested_profile",
      "note": "Requested named profile, including the observed-best default; null for set-only selection.",
      "swift": "requestedProfile",
      "swift_returns": "String?",
@@ -7380,11 +7392,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_resolved_profile",
      "note": "Resolved named profile; null for set-only selection.",
      "swift": "resolvedProfile",
      "swift_returns": "String?",
@@ -7401,11 +7415,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_selection_status",
      "note": "Measured or unmeasured profile selection status; null for set-only selection.",
      "swift": "selectionStatus",
      "swift_returns": "String?",
@@ -7422,11 +7438,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_selection_evidence",
      "note": "Measured selection receipt reference, otherwise null.",
      "swift": "selectionEvidence",
      "swift_returns": "String?",
@@ -7443,11 +7461,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_source",
      "note": "Actual selected model source where available.",
      "swift": "source",
      "swift_returns": "String?",
@@ -7959,11 +7979,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_requested_profile",
      "note": "Requested named profile, including the observed-best default; null for set-only selection.",
      "swift": "requestedProfile",
      "swift_returns": "String?",
@@ -7980,11 +8002,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_resolved_profile",
      "note": "Resolved named profile; null for set-only selection.",
      "swift": "resolvedProfile",
      "swift_returns": "String?",
@@ -8001,11 +8025,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_selection_status",
      "note": "Measured or unmeasured profile selection status; null for set-only selection.",
      "swift": "selectionStatus",
      "swift_returns": "String?",
@@ -8022,11 +8048,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_selection_evidence",
      "note": "Measured selection receipt reference, otherwise null.",
      "swift": "selectionEvidence",
      "swift_returns": "String?",
@@ -8043,11 +8071,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_source",
      "note": "Actual selected model source where available.",
      "swift": "source",
      "swift_returns": "String?",
@@ -8559,11 +8589,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_requested_profile",
      "note": "Requested named profile, including the observed-best default; null for set-only selection.",
      "swift": "requestedProfile",
      "swift_returns": "String?",
@@ -8580,11 +8612,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_resolved_profile",
      "note": "Resolved named profile; null for set-only selection.",
      "swift": "resolvedProfile",
      "swift_returns": "String?",
@@ -8601,11 +8635,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_selection_status",
      "note": "Measured or unmeasured profile selection status; null for set-only selection.",
      "swift": "selectionStatus",
      "swift_returns": "String?",
@@ -8622,11 +8658,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_selection_evidence",
      "note": "Measured selection receipt reference, otherwise null.",
      "swift": "selectionEvidence",
      "swift_returns": "String?",
@@ -8643,11 +8681,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_source",
      "note": "Actual selected model source where available.",
      "swift": "source",
      "swift_returns": "String?",
@@ -9025,11 +9065,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_requested_profile",
      "note": "Requested named profile, including the observed-best default; null for set-only selection.",
      "swift": "requestedProfile",
      "swift_returns": "String?",
@@ -9046,11 +9088,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_resolved_profile",
      "note": "Resolved named profile; null for set-only selection.",
      "swift": "resolvedProfile",
      "swift_returns": "String?",
@@ -9067,11 +9111,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_selection_status",
      "note": "Measured or unmeasured profile selection status; null for set-only selection.",
      "swift": "selectionStatus",
      "swift_returns": "String?",
@@ -9088,11 +9134,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_selection_evidence",
      "note": "Measured selection receipt reference, otherwise null.",
      "swift": "selectionEvidence",
      "swift_returns": "String?",
@@ -9109,11 +9157,13 @@
      "type": "string",
      "nullable": true,
      "languages": [
+      "c",
       "ruby",
       "python",
       "typescript",
       "swift"
      ],
+     "c": "otc_prediction_info_source",
      "note": "Actual selected model source where available.",
      "swift": "source",
      "swift_returns": "String?",
@@ -9816,11 +9866,13 @@
      "type": "object",
      "nullable": true,
      "languages": [
+      "c",
       "python",
       "ruby",
       "typescript",
       "swift"
      ],
+     "c": "otc_datum_level_fallback_json",
      "note": "Complete per-level basis fallback metadata; null when absent.",
      "swift": "fallback",
      "swift_returns": "JSONValue?",
@@ -12133,7 +12185,8 @@
     "set_id",
     "bin_number",
     "info",
-    "offset_id"
+    "offset_id",
+    "profile"
    ],
    "note": "step_s int64_t (600), datum const char * (NULL = default), set_id const char * (NULL = recommended), bin_number int64_t (0 = default), otc_prediction_info *info (NULL = not wanted); defined also without otc_predict, so callers compile; offset_id const char * (NULL = default), mutually exclusive with set_id"
   },

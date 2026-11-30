@@ -118,11 +118,10 @@ def number(value):
         return False
 
 
-def compare_prediction(row, actual, runner_name=None):
+def compare_prediction(row, actual):
     """Metadata, event pairing and types are exact; only expected behavior quantities have tolerances."""
     expected = row["expect"]["prediction"]
-    # The paused C port retains the original prediction metadata contract.
-    metadata = METADATA if runner_name in {"c", "c-fetch"} else METADATA | PROFILE_METADATA
+    metadata = METADATA | PROFILE_METADATA
     if not isinstance(actual, dict) or set(actual) != metadata | {"items"}:
         return ["prediction keys differ from the complete expected metadata/items"]
     problems = driver.match({k: expected[k] for k in metadata},
@@ -231,7 +230,7 @@ def run_vectors(bundle, document, release, command, no_expected_failures, timeou
                         problems = [f"unexpected SDK refusal {reply['error']['code']}"]
                     else:
                         result = reply["result"]
-                        problems = compare_prediction(row, result.get("prediction"), name) if set(result) == {"prediction"} else ["result keys differ"]
+                        problems = compare_prediction(row, result.get("prediction")) if set(result) == {"prediction"} else ["result keys differ"]
                 # A pending prediction port cannot hide a broken release reader.
                 if open_errors:
                     problems = [f"open: {p}" for p in open_errors] + problems

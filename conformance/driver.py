@@ -1367,12 +1367,6 @@ def run_case(case, runners, srv, proxy, keep_tmp, all_steps, stats, recording=No
                 if not reply["ok"] else [])
         else:
             stats["steps_compared"] += 1
-            if (runner_names.get(role) in {"c", "c-fetch"} and case.get("scientific_gate_ready")
-                    and isinstance(expect.get("prediction"), dict)):
-                # The paused C port still exposes the original prediction contract.
-                expect = copy.deepcopy(expect)
-                for field in ("requested_profile", "resolved_profile", "selection_status", "selection_evidence", "source"):
-                    expect["prediction"].pop(field, None)
             problems = evaluate(subst(expect, ctx), reply, case=case)
         if problems:
             stats["steps_failed"] += 1

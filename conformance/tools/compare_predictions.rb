@@ -24,7 +24,6 @@ module RequirementSelection
 end
 
 module PredictionComparison
-    C_PREDICTION_OMISSIONS = %w[requested_profile resolved_profile selection_evidence selection_status source].freeze
 
     def self.assertion_matches?(assertion, value)
         return assertion == value unless assertion.is_a?(Hash)
@@ -66,12 +65,6 @@ module PredictionComparison
             if path == 'reply.error'
                 left = { 'fields' => {} }.merge(left)
                 right = { 'fields' => {} }.merge(right)
-            elsif path == 'reply.result.prediction'
-                left, right = left.dup, right.dup
-                C_PREDICTION_OMISSIONS.each do |key|
-                    right.delete(key) if %w[c c-fetch].include?(context[:left_profile]) && !left.key?(key)
-                    left.delete(key) if %w[c c-fetch].include?(context[:right_profile]) && !right.key?(key)
-                end
             end
             unless left.keys.sort == right.keys.sort
                 return ["#{path}: object keys differ (left-only=#{(left.keys - right.keys).sort.join(',')}; right-only=#{(right.keys - left.keys).sort.join(',')})"]
@@ -288,7 +281,7 @@ module PredictionComparison
                 operation = origin && origin.fetch('op')
             end
             failures = pair['skip'] ? [] : differences(a.fetch('reply'), b.fetch('reply'),
-                operation: operation, left_profile: left, right_profile: right,
+                operation: operation,
                 message_assertion: assertions.fetch(call_id))
             { 'id' => id, 'status' => pair['skip'] ? 'SKIP' : failures.empty? ? 'PASS' : 'FAIL',
               'failures' => failures, **(pair['skip'] ? { 'skip_reason' => pair['skip'] } : {}) }
