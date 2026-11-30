@@ -1540,7 +1540,7 @@ def coverage_fingerprint():
     paths = [HERE / "driver.py", HERE / "api.json", HERE / "subsets-allowlist.json", HERE / "kotlin-non-mutating-exclusions.json"]
     paths += sorted(CASES_DIR.glob("*.json")) + sorted(CROSS_DIR.glob("*.json"))
     for path in paths:
-        digest.update(str(path.relative_to(HERE)).encode() + b"\0" + path.read_bytes() + b"\0")
+        digest.update(path.relative_to(HERE).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
     return digest.hexdigest()
 
 
