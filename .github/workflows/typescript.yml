@@ -81,7 +81,9 @@ jobs:
         run: node scripts/check-api.mjs
       - name: Portable unit tests
         working-directory: js
-        run: npm run test:unit
+        run: |
+          npm run test:unit
+          node --test test/cli.test.mjs test/http-contract.test.mjs test/http-plan.test.mjs
       - name: Immutable prediction vectors (all 60, no expected failures)
         run: uv run conformance/tools/run_vectors.py --runner "node conformance/runners/node/runner.mjs" --no-expected-failures --report ts-vectors-report.json
       # --profile: a runner that says hello under another name, or loses a
@@ -207,7 +209,10 @@ jobs:
           cache: npm
           cache-dependency-path: js/package-lock.json
       - run: npm ci --prefix js && npm run build --prefix js
-      - run: npm run test:unit --prefix js
+      - working-directory: js
+        run: |
+          npm run test:unit
+          node --test test/cli.test.mjs test/http-contract.test.mjs test/http-plan.test.mjs
       - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
         with: { ruby-version: "3.4" }
       - name: Check installed npm distribution
