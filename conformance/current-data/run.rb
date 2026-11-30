@@ -9,6 +9,7 @@ require 'timeout'
 require 'tmpdir'
 require 'time'
 require 'rbconfig'
+require_relative 'public_release'
 
 $stdout.sync = true
 
@@ -21,21 +22,39 @@ COMMANDS = {
     'kotlin' => [RbConfig.ruby, 'conformance/runners/kotlin/run.rb', '--installed'],
     'swift' => ['swift', 'run', '--skip-build', '--configuration', 'release', '--package-path', 'conformance/runners/otc-swift', 'Runner']
 }.freeze
+PUBLIC_COMMANDS = COMMANDS.merge('kotlin' => [RbConfig.ruby, 'conformance/runners/kotlin/run.rb'],
+                                 'c' => ['c/build/otc_runner']).freeze
+PUBLIC_REFUSAL_FIELDS = {'extremes_only' => {}, 'datum_unavailable' => {'missing' => 'msl_offset_m'}}.freeze
+PUBLIC_RESULT_KEYS = %w[heights heights_at extremes currents current_events].to_h { |name| [name, 'prediction'] }
+    .merge('datums' => 'datums', 'constituents' => 'constituents').freeze
 
 def require_equal(want, got, where)
-    raise "#{where}: exact value/type differs" unless exact?(want, got)
+    path = difference_path(want, got, where)
+    raise "#{path}: exact value/type differs" if path
 end
 
-def exact?(want, got)
+def difference_path(want, got, path)
     case want
     when Hash
-        got.is_a?(Hash) && want.keys.sort == got.keys.sort && want.all? { |key, value| exact?(value, got[key]) }
+        return path unless got.is_a?(Hash) && want.keys.sort == got.keys.sort
+
+        want.each do |key, value|
+            difference = difference_path(value, got.fetch(key), "#{path}.#{key}")
+            return difference if difference
+        end
+        nil
     when Array
-        got.is_a?(Array) && want.length == got.length && want.zip(got).all? { |a, b| exact?(a, b) }
+        return path unless got.is_a?(Array) && want.length == got.length
+
+        want.each_with_index do |value, index|
+            difference = difference_path(value, got.fetch(index), "#{path}[#{index}]")
+            return difference if difference
+        end
+        nil
     when Numeric
-        got.is_a?(Numeric) && got.finite? && want == got
+        path unless got.is_a?(Numeric) && got.finite? && want == got
     else
-        want.class == got.class && want == got
+        path unless want.class == got.class && want == got
     end
 end
 
@@ -172,10 +191,10 @@ def prediction_reference(cohort, directory = __dir__)
 end
 
 # Six datum cells independently bind source values/labels and actual height shifts.
-def value_checks(cohort, replies, directory = __dir__)
-    return routing_value_checks(cohort, replies, directory) if cohort['group'] == 'noaa_events'
+def value_checks(cohort, replies, directory = __dir__, records = nil)
+    records ||= File.foreach(File.join(directory, 'OTC_20261011.jsonl')).map { |line| JSON.parse(line) }.to_h { |station| [station.fetch('station_id'), station] }
+    return routing_value_checks(cohort, replies, records) if cohort['group'] == 'noaa_events'
 
-    records = File.foreach(File.join(directory, 'OTC_20261011.jsonl')).map { |line| JSON.parse(line) }.to_h { |station| [station.fetch('station_id'), station] }
     rows = cohort.fetch('requests').to_h { |row| [row.fetch('id'), row] }
     %w[noaa ticon belfast].each do |label|
         args = rows.fetch(label + '-datums').fetch('request').fetch('args')
@@ -217,8 +236,7 @@ def value_checks(cohort, replies, directory = __dir__)
 end
 
 # Paired routing checks supplement the complete reference comparison.
-def routing_value_checks(cohort, replies, directory)
-    records = File.foreach(File.join(directory, 'OTC_20261011.jsonl')).map { |line| JSON.parse(line) }.to_h { |record| [record.fetch('station_id'), record] }
+def routing_value_checks(cohort, replies, records)
     cohort.fetch('cells').each do |cell|
         station_id = cell.fetch('station_id')
         calls = cell.fetch('calls').transform_values { |id| replies.fetch(id) }
@@ -253,7 +271,8 @@ def routing_value_checks(cohort, replies, directory)
     end
 end
 
-def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir__, kotlin_sha256 = nil)
+def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir__, kotlin_sha256 = nil,
+            release: '20261011', records: nil, references: {})
     replies = {}
     Dir.mktmpdir('otc-current-data-') do |cache|
         env = {'PYTHONDONTWRITEBYTECODE' => '1', 'OPENTIDECONSTANTS_OFFLINE' => '1', 'XDG_CACHE_HOME' => cache}
@@ -262,6 +281,9 @@ def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir_
             begin
                 read = lambda { Timeout.timeout(180) { JSON.parse(stdout.gets || raise('runner closed early')) } }
                 hello = read.call.fetch('hello')
+                if records && hello.fetch('runner') != name
+                    raise "#{name}: expected runner identity #{name}, got #{hello.fetch('runner')}"
+                end
                 raise 'prediction feature absent' unless hello.fetch('features').include?('predict')
                 require_equal(kotlin_sha256, hello.fetch('sdk_sha256'), 'installed Kotlin artifact') if name == 'kotlin'
                 calls = [{'id' => 'open', 'request' => {'op' => 'open', 'args' => {'file' => input, 'mode' => 'stream'}}}] + cohort.fetch('requests') + [{'id' => 'close', 'request' => {'op' => 'close'}}]
@@ -274,13 +296,26 @@ def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir_
                         log.flush
                         if row['expected_error']
                             raise "#{row['id']}: expected typed refusal" unless reply['ok'] == false && reply.dig('error', 'code') == row['expected_error']
+                            if records
+                                error = reply.fetch('error')
+                                require_equal(%w[code fields message], error.keys.sort, row.fetch('id') + ' refusal keys')
+                                require_equal(PUBLIC_REFUSAL_FIELDS.fetch(row.fetch('expected_error')), error.fetch('fields'), row.fetch('id') + ' refusal fields')
+                                raise "#{row['id']}: missing refusal message" unless error['message'].is_a?(String) && !error['message'].empty?
+                            end
                         else
                             raise "#{row['id']}: native operation failed: #{reply.dig('error', 'code')}" unless reply['ok'] == true
+                            if records && !%w[open close].include?(row.fetch('id'))
+                                key = PUBLIC_RESULT_KEYS.fetch(row.fetch('request').fetch('op'))
+                                result = reply['result']
+                                raise "#{row['id']}: expected a successful result object" unless result.is_a?(Hash)
+                                require_equal([key], result.keys, row.fetch('id') + ' result keys')
+                                validate_public_result(row.fetch('id'), key, result.fetch(key), references)
+                            end
                             prediction = reply.dig('result', 'prediction')
                             raise "#{row['id']}: no prediction items" if prediction && prediction.fetch('items').empty?
                         end
                         if row['id'] == 'open'
-                            require_equal('20261011', reply.fetch('result').fetch('datestamp'), 'opened release')
+                            require_equal(release, reply.fetch('result').fetch('datestamp'), 'opened release')
                             require_equal('file', reply.fetch('result').fetch('loaded_from'), 'opened source')
                         elsif row['id'] != 'close'
                             compare_reply(row, reference.fetch(row.fetch('id')), reply, cohort.fetch('tolerances')) if reference
@@ -301,9 +336,123 @@ def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir_
             end
         end
     end
-    value_checks(cohort, replies, directory)
+    value_checks(cohort, replies, directory, records)
     puts "#{name}: #{replies.length}/#{cohort.fetch('requests').length} fixed requests PASS (zero skips)"
     replies
+end
+
+def validate_public_result(id, key, value, references)
+    case key
+    when 'prediction'
+        items = value['items'] if value.is_a?(Hash)
+        raise "#{id}: expected a nonempty prediction item array" unless items.is_a?(Array) && !items.empty?
+        require_equal(references.fetch(id), value['reference_station_id'], id + ' native offset reference') if references.key?(id)
+    when 'datums'
+        raise "#{id}: expected datum information" unless value.is_a?(Hash) && !value.empty?
+    when 'constituents'
+        raise "#{id}: expected a nonempty constituent array" unless value.is_a?(Array) && !value.empty?
+    end
+end
+
+def public_station_records(native, requests)
+    requested = requests.map { |row| row.fetch('request').fetch('args').fetch('station_id') }.uniq.to_h { |id| [id, true] }
+    records = {}
+    ids = {}
+    references = {}
+    File.foreach(native) do |line|
+        station = JSON.parse(line)
+        id = station.fetch('station_id')
+        raise 'duplicate public station ID' if ids.key?(id)
+
+        ids[id] = true
+        records[id] = station if requested.key?(id)
+    end
+    requests.each do |row|
+        args = row.fetch('request').fetch('args')
+        id = args.fetch('station_id')
+        station = records.fetch(id)
+        if args['set_id'] && station.fetch('constant_sets').none? { |set| set.fetch('set_id') == args['set_id'] }
+            raise "#{row.fetch('id')}: selected set is absent from the verified public release"
+        end
+        next unless args['offset_id']
+
+        offsets = [station['subordinate_offsets'], *station.fetch('subordinate_offset_alternatives', [])].compact
+        offset = offsets.find { |candidate| ids[candidate.fetch('reference_station_id')] && "#{id}/subordinate-offsets/#{candidate.fetch('reference_station_id')}" == args['offset_id'] }
+        unless offset
+            raise "#{row.fetch('id')}: selected offset or reference is absent from the verified public release"
+        end
+        references[row.fetch('id')] = offset.fetch('reference_station_id') unless row.key?('expected_error')
+    end
+    [records, ids, references]
+end
+
+def public_subject
+    subject, errors, status = Open3.capture3('git', 'rev-parse', 'HEAD', chdir: ROOT)
+    raise "cannot bind public parity source: #{errors}" unless status.success?
+    tracked, errors, status = Open3.capture3('git', 'status', '--porcelain=v1', '--untracked-files=no', chdir: ROOT)
+    raise "cannot inspect public parity tracked source: #{errors}" unless status.success?
+
+    # Generated SDK builds are not checkout source. Reject untracked code in the loaded source roots.
+    paths = %w[conformance/current-data conformance/runners/python conformance/runners/ruby conformance/runners/node
+               conformance/runners/c conformance/runners/kotlin/src conformance/runners/otc-swift/Sources
+               python/src ruby/lib js/src c/src c/include kotlin/src swift/Sources]
+    untracked, errors, status = Open3.capture3('git', 'ls-files', '--others', '--exclude-standard', '--', *paths, chdir: ROOT)
+    raise "cannot inspect public parity untracked source: #{errors}" unless status.success?
+    raise 'public parity requires a clean source checkout' unless tracked.empty? && untracked.empty?
+
+    subject.strip
+end
+
+def public_run(options, cohort_path)
+    subject = public_subject
+    native = options.fetch(:native)
+    raise 'public mode requires the verified dated JSONL path' unless File.basename(native) == PublicParity::NATIVE
+    raise 'public mode does not accept frozen references, continuations or raw logs' if options[:capture] || options[:continuation] || options[:logs]
+    config = PublicParity.cohort(cohort_path)
+    raise 'public mode requires the checked-in cohort bytes' unless Digest::SHA256.file(cohort_path).hexdigest == Digest::SHA256.file(PublicParity::COHORT).hexdigest
+    group = options.fetch(:group)
+    cohort = config.fetch('groups').fetch(group).merge('tolerances' => config.fetch('tolerances'))
+    cohort['group'] = 'noaa_events' if group == 'noaa-events'
+    directory = File.dirname(native)
+    PublicParity.verify(directory)
+    records, station_ids, references = public_station_records(native, cohort.fetch('requests'))
+    cohort.fetch('cells', []).each do |cell|
+        calls = cell.fetch('calls')
+        native_reference = references.fetch(calls.fetch('explicit_noaa_events'))
+        %w[default_events default_chart_events].each { |name| references[calls.fetch(name)] = native_reference }
+    end
+    puts "BINDING: verified public release #{PublicParity::DATE} and #{records.size} requested station records PASS"
+
+    selected = options.fetch(:sdks)
+    raise 'public mode requires an explicit unique SDK selection' if selected.empty? || selected.uniq != selected
+
+    policy = ENV.fetch('OTC_REQUIREMENT', 'local')
+    binding = PublicParity.workflow_identity(subject, policy: policy)
+    leg = ENV.fetch('GITHUB_JOB', 'local')
+    if policy != 'local' && PublicParity::ROSTERS.fetch(leg) != selected
+        raise 'public parity selected SDKs differ from the required leg'
+    end
+    kotlin_sha256 = Digest::SHA256.file(ENV.fetch('OTC_KOTLIN_SDK_JAR')).hexdigest if selected.include?('kotlin')
+    result = Dir.mktmpdir('otc-public-parity-') do |logs|
+        # Generate the oracle on this runner from the authenticated public data.
+        reference = run_sdk('python', PUBLIC_COMMANDS.fetch('python'), native, cohort, logs, nil,
+                            release: PublicParity::DATE, records: records, references: references)
+        selected.to_h do |name|
+            replies = name == 'python' ? reference : run_sdk(name, PUBLIC_COMMANDS.fetch(name), native, cohort, logs,
+                reference, directory, kotlin_sha256, release: PublicParity::DATE, records: records, references: references)
+            rows = replies.map do |id, reply|
+                reference_id = reply.dig('result', 'prediction', 'reference_station_id')
+                raise "#{id}: output reference is absent from the verified public release" if reference_id && !station_ids[reference_id]
+
+                {'id' => id, 'status' => reply.fetch('ok') ? 'PASS' : reply.fetch('error').fetch('code')}
+            end
+            [name, rows]
+        end
+    end
+    raise 'public parity source changed during the run' unless public_subject == subject
+    report = PublicParity.receipt(binding, group, leg, result)
+    File.write(options[:report], JSON.pretty_generate(report) + "\n") if options[:report]
+    puts "GREEN: #{selected.join(', ')} passed all #{cohort.fetch('requests').length} public #{group} requests (zero skips)"
 end
 
 # Verify recorded outputs for the other SDKs, then run only Swift.
@@ -343,7 +492,8 @@ end
 options = {sdks: []}
 OptionParser.new do |parser|
     parser.on('--cohort PATH') { |value| options[:cohort] = File.expand_path(value) }
-    parser.on('--sdk NAME', COMMANDS.keys) { |value| options[:sdks] << value }
+    parser.on('--sdk NAME', PUBLIC_COMMANDS.keys) { |value| options[:sdks] << value }
+    parser.on('--group NAME', PublicParity::GROUP_COUNTS.keys) { |value| options[:group] = value }
     parser.on('--native PATH') { |value| options[:native] = File.expand_path(value) }
     parser.on('--capture-reference') { options[:capture] = true }
     parser.on('--report PATH') { |value| options[:report] = value }
@@ -357,6 +507,12 @@ raise 'Swift continuation requires native input and retained reference' if optio
 cohort_path = options[:cohort] || COHORT_PATH
 directory = File.dirname(cohort_path)
 cohort = JSON.parse(File.read(cohort_path))
+if cohort['kind'] == 'public_full_release'
+    public_run(options, cohort_path)
+    exit
+end
+raise '--group requires a public cohort descriptor' if options[:group]
+raise 'C requires the public parity input' if options[:sdks].include?('c')
 raise 'routing input group requires --cohort' if cohort['group'] == 'noaa_events' && !options[:cohort]
 authenticate(cohort, options[:native], directory)
 puts "BINDING: frozen source pins and #{cohort.fetch('slice').fetch('stations').length} complete test-subset station records PASS"

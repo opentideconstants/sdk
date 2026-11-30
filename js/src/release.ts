@@ -884,6 +884,7 @@ export class ConstantSet {
 }
 
 const releaseOrigins = new WeakMap<Release, symbol>();
+const stationPredictionRecommendations = new WeakMap<Station, ConstantSet | null>();
 
 function originOf(release: Release): symbol {
     let token = releaseOrigins.get(release);
@@ -931,8 +932,8 @@ export class Station {
         this.aliases = Object.freeze(Object.fromEntries(Object.entries(entry.aliases).map(([k, v]) => [k, Object.freeze([...v])])));
         this.status = en(entry.status, ["active", "removed"] as const) ?? "other";   // "active" for a line with no status
         this.#validation = Object.freeze(arr(raw, "validation").filter(isObject).map(validationOf));
-        // the effective recommended set under commercial_only, else the release's
-        const recId = release._recommendedId(entry);
+        const recId = release._recommendedId(entry, true);
+        const predictionRecId = release._recommendedId(entry);
         this.#sets = Object.freeze(arr(raw, "constant_sets").filter(isObject).map((cs) => {
             const setId = str(cs, "set_id");
             const rows = this.#validation.filter((v) => v.set_id === setId)
@@ -945,6 +946,9 @@ export class Station {
             return new ConstantSet(cs, recId !== null && setId === recId, conv, lic, Object.freeze(rows));
         }));
         this.#recommended = this.#sets.find((s) => s.isRecommended) ?? null;
+        if (predictionRecId !== recId) {
+            stationPredictionRecommendations.set(this, predictionRecId === null ? null : this.constantSet(predictionRecId));
+        }
         const off = obj(raw, "subordinate_offsets");
         this.#offsets = off === null ? null : subordinateOffsetsOf(off, entry.station_id);
         this.subordinateOffsetAlternatives = Object.freeze(objects(raw, "subordinate_offset_alternatives").map(wrapper =>
@@ -1633,9 +1637,12 @@ get historicalOffsetsPolicy()
      * quantity, qc_status ok, with a commercial licence; then the same with flagged; otherwise null. A set with no
      * quantity never matches.
      */
-    /** @internal The set_id a Station of this entry gives as recommended (the effective one under commercial_only). */
-    _recommendedId(e: IndexEntry): string | null {
+    /** @internal The prediction recommendation, or the licence-only catalogue recommendation. */
+    _recommendedId(e: IndexEntry, catalogue = false): string | null {
         if (this.#effective === null) return e.recommended_set_id;
+        if (catalogue && this.#commercialBasis === 'strict') {
+            return releaseEffectiveSet(this.#fields, e, 'as_published_upstream')?.set_id ?? null;
+        }
         return this.#effectiveSet(e)?.set_id ?? null;
     }
 
@@ -2437,7 +2444,10 @@ function predictionRanges(release:Release,input:Station|string,opts:prediction.R
 }
 /** @internal Shared set selection for metadata and prediction. */
 export function predictionChosen(release:Release,station:Station,setId:string|null|undefined):ConstantSet|null {
-    if(setId===null||setId===undefined)return station.recommendedSet;
+    if(setId===null||setId===undefined){
+        const effective=stationPredictionRecommendations.get(station);
+        return effective===undefined?station.recommendedSet:effective;
+    }
     const constants=station.constantSet(setId);if(!constants)throw new X.InvalidArgumentError(`setId ${setId} is not a set of ${station.station_id}`);
     if(release._commercialOnly&&(!constants.licence.commercial_use||release._commercialBasis==='strict'&&constants.fallback?.reason==='licence_reading'))throw new X.InvalidArgumentError(`commercial_only refuses set_id ${setId}`);return constants;
 }

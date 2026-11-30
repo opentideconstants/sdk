@@ -18,6 +18,7 @@ conformance/tools/predict_expected.json -text
 conformance/api.json -text
 conformance/driver.py -text
 conformance/subsets-allowlist.json -text
+conformance/kotlin-non-mutating-exclusions.json -text
 conformance/cases/*.json -text
 conformance/cross/*.json -text
 conformance/canonical/platform-default-cases.json -text

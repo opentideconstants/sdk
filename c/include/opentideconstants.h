@@ -795,6 +795,11 @@ typedef struct otc_datum_level {
 } otc_datum_level;
 /* Datum strings borrow from st; ranges require matching kind and epoch. */
 OTC_API otc_status otc_datums(otc_release *rel, const otc_station_t *st, const char *set_id, otc_datum_info *info, otc_datum_level *out, size_t cap, size_t *count);
+/* Complete fallback JSON for a named level, or JSON null when absent.
+ * needed may be NULL when the caller already has a sufficient buffer. */
+OTC_API otc_status otc_datum_level_fallback_json(otc_release *rel, const otc_station_t *st,
+                                               const char *set_id, const char *key,
+                                               char *buf, size_t len, size_t *needed);
 /* Source datum discovery, independent of prediction support. The caller-buffer
  * JSON contains station_id, selected_set_id, prediction_binding, declarations
  * and alternative_paths. Original source candidates/provenance keep their
@@ -837,10 +842,22 @@ typedef struct otc_predict_opts {
     int64_t bin_number;
     otc_prediction_info *info;
     const char *offset_id;
+    const char *profile; /* optional: "observed-best" or "official" */
 } otc_predict_opts;
+/* The original initializer initializes the original options prefix. Pass
+ * sizeof(options) to the sized initializer before using profile. */
 OTC_API void otc_predict_opts_init(otc_predict_opts *opts);
+OTC_API otc_status otc_predict_opts_init_sized(otc_predict_opts *opts, size_t size);
 OTC_API void otc_prediction_info_init(otc_prediction_info *info);
 OTC_API void otc_prediction_info_clear(otc_prediction_info *info);
+OTC_API const char *otc_prediction_info_requested_profile(const otc_prediction_info *info);
+OTC_API const char *otc_prediction_info_resolved_profile(const otc_prediction_info *info);
+OTC_API const char *otc_prediction_info_selection_status(const otc_prediction_info *info);
+OTC_API const char *otc_prediction_info_selection_evidence(const otc_prediction_info *info);
+/* Borrowed evidence and its byte length, excluding the final NUL. The length
+ * includes any NUL inside the evidence and is zero when evidence is absent. */
+OTC_API const char *otc_prediction_info_selection_evidence_n(const otc_prediction_info *info, size_t *length);
+OTC_API const char *otc_prediction_info_source(const otc_prediction_info *info);
 OTC_API const char *otc_prediction_method_name(otc_prediction_method value);
 OTC_API const char *otc_extreme_type_name(otc_extreme_type_t value);
 OTC_API const char *otc_current_event_type_name(otc_current_event_type_t value);

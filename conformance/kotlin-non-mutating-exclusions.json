@@ -169,6 +169,10 @@
       "reason": "Contains fixture-changing driver actions: json_set."
     },
     {
+      "id": "knc/strict-catalogue-recommendation",
+      "reason": "Contains fixture-changing driver actions: json_set."
+    },
+    {
       "id": "load/file-json-gz-json-row-mismatch",
       "reason": "Contains fixture-changing driver actions: write."
     },

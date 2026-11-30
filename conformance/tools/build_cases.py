@@ -3476,6 +3476,39 @@ def group_knc():
     NP = Rel("bad/licence-provider-null", "20991231")
     CO = {"commercial_only": True}
 
+    station_id = "OTC-P-0001"
+    noaa_id = f"{station_id}/noaa"
+    gesla_id = f"{station_id}/gesla-fit"
+    strict_catalogue = "${tmp}/strict-catalogue/OTC_20991231.7.json"
+    prediction_fixture = Rel("predict", "20991231.7", commercial_only=True)
+    prediction_station = prediction_fixture.by_id[station_id]
+    noaa, gesla = (enc_set(prediction_fixture, prediction_station, cs) for cs in prediction_station["constant_sets"])
+    fallback_label = {"reason": "licence_reading", "basis": "Synthetic policy control"}
+    noaa["fallback"] = {key: fallback_label.get(key) for key in ("reason", "basis", "otc_finding", "preferred_set_id")}
+    search_args = {"name": "Prediction Basic", "match": "exact", "limit": 1,
+                   "include_flagged": True, "include_fallback": True}
+    out.append(case(
+        "knc/strict-catalogue-recommendation",
+        "Strict commercial discovery and attribution keep their policy while the catalogue recommends NOAA",
+        "source-type filter",
+        [drv("copy", files=[f"{FIX}/predict/OTC_20991231.7.json"], to="${tmp}/strict-catalogue"),
+         drv("json_set", path=strict_catalogue, pointer="/stations/0/constant_sets/0/fallback",
+             value=fallback_label),
+         step("open", {"loaded_from": "file_unverified", "datestamp": "20991231.7"},
+              file=strict_catalogue, mode="eager", commercial_only=True, commercial_basis="strict"),
+         step("recommended_set", {"set_id": noaa_id}, station_id=station_id),
+         step("constant_set", {"set": noaa}, station_id=station_id, set_id=noaa_id),
+         step("constant_set", {"set": gesla}, station_id=station_id, set_id=gesla_id),
+         step("constant_sets", {"set_ids": [noaa_id, gesla_id]}, station_id=station_id),
+         step("search", {"station_ids": []}, source="noaa", **search_args),
+         step("search", {"station_ids": [station_id]}, source="gesla-fit", **search_args),
+         step("attribution", {"attribution": "Tidal constants: OpenTideConstants 20991231.7, "
+              "https://data.opentideconstants.org/OTC_20991231.7.json, CC BY 4.0. "
+              "Sources: Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4."},
+              station_ids=[station_id])],
+        requires=["fs", "json", "eager"],
+    ))
+
     def att(rel, ids=None):
         return step("attribution", {"attribution": attribution(rel, ids)}, **({} if ids is None else {"station_ids": ids}))
 
@@ -4347,7 +4380,7 @@ def group_predict_commercial_only():
     """Exercise commercial-basis selection on real prediction routes."""
     release = load_release("predict", "20991231.7")
     release["stations"] = [s for s in release["stations"] if s["station_id"] in ("OTC-P-0001", "OTC-P-0035")]
-    expected = json.loads((FIXTURES / "predict-commercial-expected.json").read_text(encoding="utf-8"))
+    expected = json.loads((ROOT / "tools" / "predict-commercial-expected.json").read_text(encoding="utf-8"))
     preferred, alternate = expected["preferred"], expected["alternate"]
     time_args = {"times": ["2027-01-01T12:00:00Z"]}
     event_args = {"start": "2027-01-01T08:00:00Z", "stop": "2027-01-02T08:00:00Z"}
@@ -4355,12 +4388,7 @@ def group_predict_commercial_only():
     meta_path = "${tmp}/commercial/OTC_20991231.7.meta.json"
 
     def prediction(op, station, expect, args, **extra):
-        # C's public prediction info omits the profile and source extensions.
-        # Compare its common metadata and values while retaining the richer
-        # checks for SDKs that expose those fields.
-        common = {k: v for k, v in expect.items() if k not in
-                  ("requested_profile", "resolved_profile", "selection_status", "selection_evidence", "source")}
-        return step(op, {"prediction": {"$any_of": [expect, common]}}, station_id=station, **args, **extra)
+        return step(op, {"prediction": expect}, station_id=station, **args, **extra)
 
     def fixture(reason, reference_only=False, noncommercial=False):
         doc = copy.deepcopy(release)
@@ -4399,7 +4427,9 @@ def group_predict_commercial_only():
                     explicit.update(requested_profile=None, resolved_profile=None, selection_status=None, selection_evidence=None)
                     steps.append(prediction(op, "OTC-P-0001", explicit, args, set_id="OTC-P-0001/noaa"))
         steps.append(step("close"))
-        extra = {"runners": ["python", "ruby", "typescript", "kotlin", "swift"]} if explicit_reference else {}
+        extra = {
+            "runners": ["python", "ruby", "typescript", "kotlin", "kotlin-android", "swift", "c", "c-fetch"]
+        } if explicit_reference else {}
         return case(f"predict-commercial-only/{name}", "commercial basis applies to prediction selection", "prediction selection", steps, requires=["fs", "stream", "predict"], **extra)
 
     def followup_fixture(kind):
@@ -4438,10 +4468,7 @@ def group_predict_commercial_only():
                 if kind == "profile" and select_alternate:
                     without_profile = copy.deepcopy(row)
                     without_profile.update(requested_profile=None, resolved_profile=None, selection_status=None, selection_evidence=None)
-                    unresolved_profile = copy.deepcopy(row)
-                    unresolved_profile.update(resolved_profile=None, selection_status="unmeasured", selection_evidence=None)
-                    common = {k: v for k, v in row.items() if k not in ("requested_profile", "resolved_profile", "selection_status", "selection_evidence", "source")}
-                    steps.append(step(op, {"prediction": {"$any_of": [without_profile, unresolved_profile, common]}}, station_id=station, **args))
+                    steps.append(step(op, {"prediction": {"$any_of": [without_profile, row]}}, station_id=station, **args))
                 else:
                     steps.append(prediction(op, station, row, args))
             if kind == "profile":
@@ -4772,11 +4799,12 @@ def platform_default_cases():
 def build(outdir: Path, crossdir: Path):
     predictions = prediction_cases()
     units = units_cases(predictions)
+    commercial = group_predict_commercial_only()
     R2, R1 = Rel("good", "20991231.2"), Rel("good", "20991231")
     sys.path.insert(0, str(ROOT))
     import driver
     controls = [case for name, fn in GROUPS.items() if name.startswith(("predict-", "units-")) for case in fn(R2, R1)]
-    corpus = driver.prediction_calls(predictions + units + units_browser_cases(units) + controls)
+    corpus = driver.prediction_calls(predictions + units + units_browser_cases(units) + controls + commercial)
     crossdir.mkdir(parents=True, exist_ok=True)
     (crossdir / "predict.json").write_bytes((json.dumps(corpus, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     cross = group_cross(R2)
@@ -4811,7 +4839,7 @@ def build(outdir: Path, crossdir: Path):
         name = c["id"].split("/", 1)[0]
         name = name if name.startswith(("predict-", "units-")) else f"predict-{name}"
         prediction_groups.setdefault(name, []).append(c)
-    for c in group_predict_commercial_only():
+    for c in commercial:
         if c["id"] in seen:
             raise SystemExit(f"duplicate case id {c['id']}")
         seen.add(c["id"])

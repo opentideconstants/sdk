@@ -44,6 +44,7 @@ jobs:
           require 'fileutils'
           require 'digest'
           require_relative './conformance/tools/check_coverage'
+          require_relative './conformance/current-data/public_release'
           mode = ENV.fetch('GATE_MODE')
           subject = ENV.fetch('SUBJECT')
           abort 'invalid subject' unless subject.match?(/\A[0-9a-f]{40}\z/)
@@ -53,7 +54,12 @@ jobs:
           producer_event = ENV.fetch('GITHUB_EVENT_NAME')
           rows = RequirementSelection.select(JSON.parse(File.read('conformance/runs.json')).fetch('runs'),
               requirement: mode, event: producer_event)
-          paths = rows.map { |row| ".github/workflows/#{row.fetch('job').split('/').first}" }.uniq.sort
+          producer_path = lambda do |row|
+              workflow = row.fetch('job').split('/').first
+              # FULL parity calls the canonical Kotlin JVM workflow and owns its retained artifact.
+              ".github/workflows/#{workflow == 'kotlin.yml' ? 'parity.yml' : workflow}"
+          end
+          paths = rows.map(&producer_path).uniq.sort
           abort 'empty required producer set' if paths.empty?
           deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 1200
           selected = nil
@@ -100,12 +106,17 @@ jobs:
                   job == 'conformance-no-tz-windows' ? 'ruby-no-tz-report.json' : 'ruby-report.json'
               when 'typescript.yml' then 'ts-node-report.json'
               when 'cross.yml' then 'cross-report.json'
+              when 'kotlin.yml' then "profiles/#{row.fetch('id')}.json"
               else abort "no authoritative artifact contract: #{row.fetch('job')}"
               end
-              steps = YAML.safe_load(File.read(".github/workflows/#{workflow}")).fetch('jobs').fetch(job).fetch('steps')
+              upload_job = workflow == 'kotlin.yml' ? 'ci' : job
+              steps = YAML.safe_load(File.read(".github/workflows/#{workflow}")).fetch('jobs').fetch(upload_job).fetch('steps')
               upload = steps.find do |step|
                   step.fetch('uses', '').start_with?('actions/upload-artifact@') &&
-                      (workflow == 'parity.yml' || step.fetch('with').fetch('path').lines.map(&:strip).include?(filename))
+                      (workflow == 'parity.yml' ||
+                       (workflow == 'kotlin.yml' && step.dig('with', 'name') == 'kotlin-jvm-profiles' &&
+                        step.fetch('with').fetch('path').lines.map(&:strip).include?('artifacts/profiles/')) ||
+                       step.fetch('with').fetch('path').lines.map(&:strip).include?(filename))
               end
               abort "missing producer upload contract: #{row.fetch('job')}" unless upload
               values = { 'os' => row.fetch('os'), 'python' => row.fetch('runtime_instance').delete_prefix('python-'),
@@ -156,6 +167,8 @@ jobs:
                   id = document.dig('metadata', 'run_id')
                   abort "unknown producer evidence: #{path}" if id && !all_rows.any? { |row| row.fetch('id') == id }
                   relative = path.delete_prefix("#{raw_root}/")
+                  # The shared public verifier authenticates this separate receipt before staging reports.
+                  next if relative == 'parity-comparison/current-data-summary.json' && required_rows.any? { |row| row.fetch('job') == 'parity.yml/compare' }
                   report_like = document.key?('runner') || document.key?('cases') && document.key?('counts')
                   vector = document.key?('vectors') && document.key?('pins') && !document.key?('cases') && !document.key?('metadata')
                   if report_like && !vector && !expected.key?(relative) && !diagnostic_paths.include?(relative)
@@ -181,17 +194,25 @@ jobs:
               end
           end
           # END authoritative artifact contract.
+          all_public_evidence = nil
           selected.each do |run|
-              required_rows = rows.select { |row| ".github/workflows/#{row.fetch('job').split('/').first}" == run.fetch('path') }
-              stage_reports.call(required_rows, "gate-evidence/raw/#{run.fetch('id')}", "gate-evidence/reports/#{run.fetch('id')}", subject, producer_event)
+              required_rows = rows.select { |row| producer_path.call(row) == run.fetch('path') }
+              raw_root = "gate-evidence/raw/#{run.fetch('id')}"
+              if run.fetch('path') == '.github/workflows/parity.yml'
+                  binding = PublicParity.workflow_identity(subject, policy: mode, event: producer_event,
+                      run_id: run.fetch('id'), run_attempt: run.fetch('run_attempt'))
+                  all_public_evidence = PublicParity.verify_summary(raw_root, binding)
+              end
+              stage_reports.call(required_rows, raw_root, "gate-evidence/reports/#{run.fetch('id')}", subject, producer_event)
           end
+          abort 'required public current-data summary not verified' unless all_public_evidence
           hashes = Dir.glob('gate-evidence/reports/**/*').select { |path| File.file?(path) }
               .sort.to_h { |path| [path, Digest::SHA256.file(path).hexdigest] }
           tree, _, status = Open3.capture3('git', 'rev-parse', 'HEAD^{tree}')
           abort 'cannot bind source tree' unless status.success?
           receipt = { 'subject' => subject, 'tree' => tree.strip, 'version' => File.read('VERSION').strip,
               'mode' => mode, 'event' => producer_event, 'required_rows' => rows.map { |row| row.fetch('id') },
-              'artifact_sha256' => hashes, 'raw_artifact_sha256' => raw_hashes }
+              'artifact_sha256' => hashes, 'raw_artifact_sha256' => raw_hashes, 'public_current_data' => all_public_evidence }
           File.write('gate-evidence/input-receipt.json', JSON.pretty_generate(receipt) + "\n")
           RUBY
       - name: Same nonpublishing PR/full gate

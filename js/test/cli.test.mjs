@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { OpenTideConstants, VERSION } from "../dist/index.js";
@@ -118,4 +121,45 @@ test("licence filtering selects a matching model and strict commercial mode chec
         "extremes", "OTC-T-0187", "--commercial-only", "--from", "2099-01-01T00:00:00-08:00",
         "--to", "2099-01-02T00:00:00-08:00",
     ], restrictedFile), "reference_unavailable");
+});
+
+test("strict licensed CLI predictions and datums prefer the effective model", (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "otc-cli-licence-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const file = join(directory, "OTC_20991231.7.json");
+    const release = JSON.parse(readFileSync(new URL("../../tests/fixtures/predict/OTC_20991231.7.json", import.meta.url), "utf8"));
+    const station = release.stations.find((row) => row.station_id === tide);
+    const published = station.constant_sets.find((set) => set.set_id === tide + "/noaa");
+    published.fallback = { reason: "licence_reading", basis: "Synthetic policy control" };
+    const preferredId = tide + "/gesla-fit";
+    const alternate = structuredClone(station.constant_sets.find((set) => set.set_id === preferredId));
+    alternate.set_id = tide + "/a-other";
+    alternate.constituents.find((item) => item.name === "M2").amplitude_m *= 2;
+    station.constant_sets.push(alternate);
+    writeFileSync(file, JSON.stringify(release));
+
+    const run = (command, args = []) => {
+        const result = spawnSync(process.execPath, [
+            executable, command, tide, "--file", file, "--mode", "eager", "--commercial-only", ...args, "--json",
+        ], { encoding: "utf8" });
+        assert.equal(result.status, 0, result.stderr);
+        return JSON.parse(result.stdout);
+    };
+    const licence = ["--licence", "gesla-derived"];
+    const window = ["--from", "2010-02-28T16:00:00-08:00", "--to", "2010-03-01T02:00:00-08:00", "--step", "600"];
+    const preferred = run("timeline", window).prediction;
+    assert.equal(preferred.set_id, preferredId);
+    assert.equal(preferred.items.length, 60);
+    const prediction = run("timeline", [...window, ...licence]).prediction;
+    assert.equal(prediction.set_id, preferredId);
+    assert.deepEqual(prediction.items, preferred.items);
+    const explicit = run("timeline", [...window, ...licence, "--set", alternate.set_id]).prediction;
+    assert.equal(explicit.set_id, alternate.set_id);
+    assert.notEqual(explicit.items[0].height_m, preferred.items[0].height_m);
+
+    const datums = run("datums", licence);
+    assert.equal(datums.datums.set_id, preferredId);
+    assert.deepEqual(datums.otc.sets.map((set) => set.set_id), [preferredId]);
+    assert.equal(run("datums", [...licence, "--set", alternate.set_id]).datums.set_id, alternate.set_id);
+    assert.deepEqual(run("info", licence).sets.map((set) => set.set_id), [alternate.set_id, preferredId]);
 });

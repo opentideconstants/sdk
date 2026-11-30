@@ -21,11 +21,17 @@ begin
     end
     Dir.mktmpdir("otc-gradle-http-") do |cache|
         env = { "XDG_CACHE_HOME" => cache, "OPENTIDECONSTANTS_CACHE_DIR" => cache }
-        %w[HttpTest HttpPublicTest HttpBootstrapTest RemoteCatalogTest CatalogPublicTest].each do |name|
-            puts "RUN #{name}"
-            $stdout.flush
-            ok = system(env, java, "-cp", classpath, "org.opentideconstants.#{name}Kt", "http://127.0.0.1:#{port}/good/", chdir: __dir__)
-            abort "FAIL #{name}" unless ok
+        Socket.open(:INET, :STREAM) do |unavailable|
+            unavailable.bind(Socket.sockaddr_in(0, "127.0.0.1"))
+            fixtures = %w[HttpTest HttpPublicTest HttpBootstrapTest RemoteCatalogTest CatalogPublicTest OfflinePublicIntegrationTest]
+            fixtures.each do |name|
+                puts "RUN #{name}"
+                $stdout.flush
+                urls = ["http://127.0.0.1:#{port}/good/"]
+                urls << "http://127.0.0.1:#{unavailable.local_address.ip_port}/" if name == "OfflinePublicIntegrationTest"
+                ok = system(env, java, "-cp", classpath, "org.opentideconstants.#{name}Kt", *urls, chdir: __dir__)
+                abort "FAIL #{name}" unless ok
+            end
         end
     end
 ensure
