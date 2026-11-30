@@ -75,11 +75,17 @@ test("prediction attribution and compatibility licence describe an explicitly ch
     assert.equal(station.license.type, "CC-BY-4.0");
     assert.equal(station.source.id, "gesla-fit");
     assert.equal(otc.sets[0].licence_id, "gesla-derived");
+    for (const field of ["region", "continent"]) assert.equal(Object.hasOwn(station, field), false);
+    assert.equal(Object.hasOwn(station.license, "notes"), false);
+    assert.equal(station.license.url, "https://example.org/gesla-test");
+    assert.equal(station.source.url, station.license.url);
+    assert.equal(station.otc.selection, null);
     const datums = await get(`/stations/OTC-T-0001/datums?set_id=${setId}`);
     assert.equal(datums.status, 200);
     const { result } = await datums.json();
     assert.equal(result.datums.set_id, setId);
-    assert.equal(station.defaultDatum, result.datums.chart_datum);
+    assert.equal(Object.hasOwn(station, "defaultDatum"), result.datums.chart_datum !== null);
+    assert.equal(station.defaultDatum ?? null, result.datums.chart_datum);
     assert.deepEqual(station.datums, Object.fromEntries(result.datums.levels.map(level => [level.key, level.value_m])));
     const attribution = decodeURIComponent(datums.headers.get("attribution"));
     assert.match(attribution, /GESLA/);

@@ -198,8 +198,8 @@ function unavailable(station: Station): string {
         : "This release has no usable prediction model for this station.";
 }
 
-function optional<K extends string>(key: K, value: number | null): { [P in K]?: number } {
-    return value === null ? {} : { [key]: value } as { [P in K]?: number };
+function optional<K extends string, V extends string | number>(key: K, value: V | null): { [P in K]?: V } {
+    return value === null ? {} : { [key]: value } as { [P in K]?: V };
 }
 
 function stationBody(release: Release, station: Station, family: Family, detail: boolean, depth?: number, distance?: number,
@@ -225,16 +225,17 @@ function stationBody(release: Release, station: Station, family: Family, detail:
     const id = depth === undefined || depth === primary ? station.station_id : station.station_id + "@" + depth;
     return {
         id, name: station.name, latitude: station.lat, longitude: station.lon, country: station.country,
-        region: str(station.raw, "region"), continent: str(station.raw, "continent"), timezone: station.timezone, type: station.type,
+        ...optional("region", str(station.raw, "region")), ...optional("continent", str(station.raw, "continent")),
+        timezone: station.timezone, type: station.type,
         ...(licence && { license: { type: licence.spdx ?? licence.licence_id,
             commercial_use: evaluated === undefined ? licence.commercial_use : allowsCommercialPrediction(evaluated.rights),
-            url: licence.url, notes: licence.restriction }, attribution: licence.attribution ?? licence.citation }),
+            ...optional("url", licence.url), ...optional("notes", licence.restriction) }, attribution: licence.attribution ?? licence.citation }),
         predictions, ...(!predictions && { unavailable: unavailable(station) }),
         ...(family === "currents" && { bins: [...bins].sort((a, b) => Number(b === primary) - Number(a === primary) || a - b)
             .map(n => n === primary ? { id: station.station_id } : { id: station.station_id + "@" + n, bin: n }) }),
         ...(distance !== undefined && { distance }),
-        ...(detail && source && { source: { id: source, name: licence?.provider ?? source, url: licence?.url ?? null } }),
-        ...(datum && { defaultDatum: datum.chart_datum, datums: Object.fromEntries(datum.levels.map(row => [row.key, row.value_m])) }),
+        ...(detail && source && { source: { id: source, name: licence?.provider ?? source, ...optional("url", licence?.url ?? null) } }),
+        ...(datum && { ...optional("defaultDatum", datum.chart_datum), datums: Object.fromEntries(datum.levels.map(row => [row.key, row.value_m])) }),
         ...(detail && family === "currents" && { kind: "current", current: {
             ...optional("flood_direction", num(currentRow, "mean_flood_dir_deg")),
             ...optional("ebb_direction", num(currentRow, "mean_ebb_dir_deg")),
