@@ -148,7 +148,7 @@ tasks.test {
     doLast {
         val registered = standaloneCases.map { it.first }.toSet() + setOf(
             "IndexTest", "StationRecordCacheTest", "CacheLockTest", "HttpTest",
-            "HttpPublicTest", "HttpBootstrapTest", "RemoteCatalogTest", "CatalogPublicTest"
+            "HttpPublicTest", "HttpBootstrapTest", "RemoteCatalogTest", "CatalogPublicTest", "OfflinePublicIntegrationTest"
         )
         val remaining = fileTree("src/test/kotlin") { include("**/*Test.kt") }.files
             .map { it.nameWithoutExtension }.filterNot { it in registered }.sorted()
