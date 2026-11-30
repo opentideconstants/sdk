@@ -18,7 +18,7 @@ defaults:
     shell: bash
 concurrency:
   group: "${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name
-    || github.repository }}-${{ github.head_ref || github.ref_name }}"
+    || github.repository }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}"
   cancel-in-progress: "${{ github.ref != 'refs/heads/main' }}"
 env:
   OTC_REQUIREMENT: "${{ github.event_name == 'pull_request' && 'pr' || 'full' }}"
@@ -387,7 +387,7 @@ jobs:
       with:
         pattern: kotlin-jvm-profiles
         path: producer-artifacts
-    - name: Require canonical native and Chromium recordings with original identities
+    - name: Require canonical profiles and event-selected recordings from their producers
       run: |
         require 'json'
         require 'fileutils'
@@ -401,20 +401,6 @@ jobs:
         policy = ENV.fetch('OTC_REQUIREMENT')
         binding = PublicParity.workflow_identity(source_commit, policy: policy)
         current_data = PublicParity.read_receipts('producer-artifacts', binding)
-        artifacts = policy == 'full' ? %w[parity-linux parity-macos kotlin-jvm-profiles] : ['parity-linux']
-        abort 'unexpected parity producer artifact inventory' unless Dir.children('producer-artifacts').sort == artifacts.sort
-        artifacts.each do |artifact|
-            %w[profiles recordings].each do |family|
-                Dir.glob("producer-artifacts/#{artifact}/#{family}/*.json").sort.each do |path|
-                    destination = File.join('artifacts', family, File.basename(path))
-                    abort "duplicate parity evidence: #{destination}" if File.exist?(destination)
-                    FileUtils.mkdir_p(File.dirname(destination))
-                    FileUtils.cp(path, destination)
-                end
-            end
-        end
-        system('ruby', 'conformance/tools/compare_predictions.rb', '--runs', 'conformance/runs.json', '--recordings', 'artifacts',
-            '--requirement', ENV.fetch('OTC_REQUIREMENT'), '--event', ENV.fetch('OTC_EVENT'), '--report', 'artifacts/comparison/prediction-report.json', exception: true)
         # Standalone Kotlin CI owns PR quick coverage; FULL includes its reusable JVM matrix.
         runs = JSON.parse(File.read('conformance/runs.json'))
         runs['runs'].select! do |row|
@@ -422,10 +408,13 @@ jobs:
             job.start_with?('parity.yml/') || policy == 'full' && job == 'kotlin.yml/jvm'
         end
         File.write('artifacts/parity-runs.json', JSON.pretty_generate(runs) + "\n")
-        # Only prescribed evidence enters Coverage; diagnostics remain in artifacts/.
         selected = RequirementSelection.select(runs.fetch('runs'), requirement: ENV.fetch('OTC_REQUIREMENT'), event: ENV.fetch('OTC_EVENT'))
-        expected_profiles = selected.reject { |row| row['kind'] == 'prediction-comparison' }.map { |row| "artifacts/profiles/#{row.fetch('id')}.json" }
-        abort 'unprescribed parity profile evidence' unless (Dir.glob('artifacts/profiles/**/*.json') - expected_profiles).empty?
+        key = RequirementSelection.event_key(requirement: ENV.fetch('OTC_REQUIREMENT'), event: ENV.fetch('OTC_EVENT'))
+        PublicParity.stage_comparison('producer-artifacts', 'artifacts', selected, key)
+        system('ruby', 'conformance/tools/compare_predictions.rb', '--runs', 'conformance/runs.json', '--recordings', 'artifacts',
+            '--requirement', ENV.fetch('OTC_REQUIREMENT'), '--event', ENV.fetch('OTC_EVENT'), '--report', 'artifacts/comparison/prediction-report.json', exception: true)
+
+        # Only prescribed evidence enters Coverage; diagnostics remain in the producer artifacts.
         selected.each do |row|
             path = row['kind'] == 'prediction-comparison' ? 'artifacts/comparison/prediction-report.json' : "artifacts/profiles/#{row.fetch('id')}.json"
             abort "missing authoritative parity report: #{path}" unless File.file?(path)
@@ -433,7 +422,6 @@ jobs:
             FileUtils.cp(path, "parity-evidence/reports/#{row.fetch('id')}.json")
         end
         comparison = selected.find { |row| row['kind'] == 'prediction-comparison' }
-        key = RequirementSelection.event_key(requirement: ENV.fetch('OTC_REQUIREMENT'), event: ENV.fetch('OTC_EVENT'))
         comparison.fetch('members').each do |name, member|
             next if member.key?('events') && !member.fetch('events').include?(key)
             path = "artifacts/recordings/#{name}.json"

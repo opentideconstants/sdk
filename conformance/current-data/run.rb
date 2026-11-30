@@ -25,6 +25,8 @@ COMMANDS = {
 PUBLIC_COMMANDS = COMMANDS.merge('kotlin' => [RbConfig.ruby, 'conformance/runners/kotlin/run.rb'],
                                  'c' => ['c/build/otc_runner']).freeze
 PUBLIC_REFUSAL_FIELDS = {'extremes_only' => {}, 'datum_unavailable' => {'missing' => 'msl_offset_m'}}.freeze
+PUBLIC_RESULT_KEYS = %w[heights heights_at extremes currents current_events].to_h { |name| [name, 'prediction'] }
+    .merge('datums' => 'datums', 'constituents' => 'constituents').freeze
 
 def require_equal(want, got, where)
     path = difference_path(want, got, where)
@@ -270,7 +272,7 @@ def routing_value_checks(cohort, replies, records)
 end
 
 def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir__, kotlin_sha256 = nil,
-            release: '20261011', records: nil)
+            release: '20261011', records: nil, references: {})
     replies = {}
     Dir.mktmpdir('otc-current-data-') do |cache|
         env = {'PYTHONDONTWRITEBYTECODE' => '1', 'OPENTIDECONSTANTS_OFFLINE' => '1', 'XDG_CACHE_HOME' => cache}
@@ -279,6 +281,9 @@ def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir_
             begin
                 read = lambda { Timeout.timeout(180) { JSON.parse(stdout.gets || raise('runner closed early')) } }
                 hello = read.call.fetch('hello')
+                if records && hello.fetch('runner') != name
+                    raise "#{name}: expected runner identity #{name}, got #{hello.fetch('runner')}"
+                end
                 raise 'prediction feature absent' unless hello.fetch('features').include?('predict')
                 require_equal(kotlin_sha256, hello.fetch('sdk_sha256'), 'installed Kotlin artifact') if name == 'kotlin'
                 calls = [{'id' => 'open', 'request' => {'op' => 'open', 'args' => {'file' => input, 'mode' => 'stream'}}}] + cohort.fetch('requests') + [{'id' => 'close', 'request' => {'op' => 'close'}}]
@@ -299,6 +304,13 @@ def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir_
                             end
                         else
                             raise "#{row['id']}: native operation failed: #{reply.dig('error', 'code')}" unless reply['ok'] == true
+                            if records && !%w[open close].include?(row.fetch('id'))
+                                key = PUBLIC_RESULT_KEYS.fetch(row.fetch('request').fetch('op'))
+                                result = reply['result']
+                                raise "#{row['id']}: expected a successful result object" unless result.is_a?(Hash)
+                                require_equal([key], result.keys, row.fetch('id') + ' result keys')
+                                validate_public_result(row.fetch('id'), key, result.fetch(key), references)
+                            end
                             prediction = reply.dig('result', 'prediction')
                             raise "#{row['id']}: no prediction items" if prediction && prediction.fetch('items').empty?
                         end
@@ -329,10 +341,24 @@ def run_sdk(name, command, input, cohort, log_dir, reference, directory = __dir_
     replies
 end
 
+def validate_public_result(id, key, value, references)
+    case key
+    when 'prediction'
+        items = value['items'] if value.is_a?(Hash)
+        raise "#{id}: expected a nonempty prediction item array" unless items.is_a?(Array) && !items.empty?
+        require_equal(references.fetch(id), value['reference_station_id'], id + ' native offset reference') if references.key?(id)
+    when 'datums'
+        raise "#{id}: expected datum information" unless value.is_a?(Hash) && !value.empty?
+    when 'constituents'
+        raise "#{id}: expected a nonempty constituent array" unless value.is_a?(Array) && !value.empty?
+    end
+end
+
 def public_station_records(native, requests)
     requested = requests.map { |row| row.fetch('request').fetch('args').fetch('station_id') }.uniq.to_h { |id| [id, true] }
     records = {}
     ids = {}
+    references = {}
     File.foreach(native) do |line|
         station = JSON.parse(line)
         id = station.fetch('station_id')
@@ -351,14 +377,34 @@ def public_station_records(native, requests)
         next unless args['offset_id']
 
         offsets = [station['subordinate_offsets'], *station.fetch('subordinate_offset_alternatives', [])].compact
-        if offsets.none? { |offset| ids[offset.fetch('reference_station_id')] && "#{id}/subordinate-offsets/#{offset.fetch('reference_station_id')}" == args['offset_id'] }
+        offset = offsets.find { |candidate| ids[candidate.fetch('reference_station_id')] && "#{id}/subordinate-offsets/#{candidate.fetch('reference_station_id')}" == args['offset_id'] }
+        unless offset
             raise "#{row.fetch('id')}: selected offset or reference is absent from the verified public release"
         end
+        references[row.fetch('id')] = offset.fetch('reference_station_id') unless row.key?('expected_error')
     end
-    [records, ids]
+    [records, ids, references]
+end
+
+def public_subject
+    subject, errors, status = Open3.capture3('git', 'rev-parse', 'HEAD', chdir: ROOT)
+    raise "cannot bind public parity source: #{errors}" unless status.success?
+    tracked, errors, status = Open3.capture3('git', 'status', '--porcelain=v1', '--untracked-files=no', chdir: ROOT)
+    raise "cannot inspect public parity tracked source: #{errors}" unless status.success?
+
+    # Generated SDK builds are not checkout source. Reject untracked code in the loaded source roots.
+    paths = %w[conformance/current-data conformance/runners/python conformance/runners/ruby conformance/runners/node
+               conformance/runners/c conformance/runners/kotlin/src conformance/runners/otc-swift/Sources
+               python/src ruby/lib js/src c/src c/include kotlin/src swift/Sources]
+    untracked, errors, status = Open3.capture3('git', 'ls-files', '--others', '--exclude-standard', '--', *paths, chdir: ROOT)
+    raise "cannot inspect public parity untracked source: #{errors}" unless status.success?
+    raise 'public parity requires a clean source checkout' unless tracked.empty? && untracked.empty?
+
+    subject.strip
 end
 
 def public_run(options, cohort_path)
+    subject = public_subject
     native = options.fetch(:native)
     raise 'public mode requires the verified dated JSONL path' unless File.basename(native) == PublicParity::NATIVE
     raise 'public mode does not accept frozen references, continuations or raw logs' if options[:capture] || options[:continuation] || options[:logs]
@@ -369,16 +415,19 @@ def public_run(options, cohort_path)
     cohort['group'] = 'noaa_events' if group == 'noaa-events'
     directory = File.dirname(native)
     PublicParity.verify(directory)
-    records, station_ids = public_station_records(native, cohort.fetch('requests'))
+    records, station_ids, references = public_station_records(native, cohort.fetch('requests'))
+    cohort.fetch('cells', []).each do |cell|
+        calls = cell.fetch('calls')
+        native_reference = references.fetch(calls.fetch('explicit_noaa_events'))
+        %w[default_events default_chart_events].each { |name| references[calls.fetch(name)] = native_reference }
+    end
     puts "BINDING: verified public release #{PublicParity::DATE} and #{records.size} requested station records PASS"
 
     selected = options.fetch(:sdks)
     raise 'public mode requires an explicit unique SDK selection' if selected.empty? || selected.uniq != selected
 
-    subject, errors, status = Open3.capture3('git', 'rev-parse', 'HEAD', chdir: ROOT)
-    raise "cannot bind public parity source: #{errors}" unless status.success?
     policy = ENV.fetch('OTC_REQUIREMENT', 'local')
-    binding = PublicParity.workflow_identity(subject.strip, policy: policy)
+    binding = PublicParity.workflow_identity(subject, policy: policy)
     leg = ENV.fetch('GITHUB_JOB', 'local')
     if policy != 'local' && PublicParity::ROSTERS.fetch(leg) != selected
         raise 'public parity selected SDKs differ from the required leg'
@@ -387,10 +436,10 @@ def public_run(options, cohort_path)
     result = Dir.mktmpdir('otc-public-parity-') do |logs|
         # Generate the oracle on this runner from the authenticated public data.
         reference = run_sdk('python', PUBLIC_COMMANDS.fetch('python'), native, cohort, logs, nil,
-                            release: PublicParity::DATE, records: records)
+                            release: PublicParity::DATE, records: records, references: references)
         selected.to_h do |name|
             replies = name == 'python' ? reference : run_sdk(name, PUBLIC_COMMANDS.fetch(name), native, cohort, logs,
-                reference, directory, kotlin_sha256, release: PublicParity::DATE, records: records)
+                reference, directory, kotlin_sha256, release: PublicParity::DATE, records: records, references: references)
             rows = replies.map do |id, reply|
                 reference_id = reply.dig('result', 'prediction', 'reference_station_id')
                 raise "#{id}: output reference is absent from the verified public release" if reference_id && !station_ids[reference_id]
@@ -400,6 +449,7 @@ def public_run(options, cohort_path)
             [name, rows]
         end
     end
+    raise 'public parity source changed during the run' unless public_subject == subject
     report = PublicParity.receipt(binding, group, leg, result)
     File.write(options[:report], JSON.pretty_generate(report) + "\n") if options[:report]
     puts "GREEN: #{selected.join(', ')} passed all #{cohort.fetch('requests').length} public #{group} requests (zero skips)"
@@ -461,6 +511,7 @@ if cohort['kind'] == 'public_full_release'
     public_run(options, cohort_path)
     exit
 end
+raise '--group requires a public cohort descriptor' if options[:group]
 raise 'C requires the public parity input' if options[:sdks].include?('c')
 raise 'routing input group requires --cohort' if cohort['group'] == 'noaa_events' && !options[:cohort]
 authenticate(cohort, options[:native], directory)

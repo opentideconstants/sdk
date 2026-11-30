@@ -24,6 +24,16 @@ module PublicParity
     COHORT = File.join(__dir__, 'public-cohorts.json')
     GROUP_COUNTS = {'existing' => 25, 'noaa-events' => 33}.freeze
     ROSTERS = {'linux' => %w[python ruby typescript kotlin c], 'macos' => %w[swift]}.freeze
+    COMPARISON_PRODUCERS = {'parity.yml/linux' => 'parity-linux', 'parity.yml/macos' => 'parity-macos',
+                           'kotlin.yml/jvm' => 'kotlin-jvm-profiles'}.freeze
+
+    class UniqueObject < Hash
+        def []=(key, value)
+            raise JSON::ParserError, "duplicate JSON member: #{key.inspect}" if key?(key)
+
+            super
+        end
+    end
 
     module_function
 
@@ -91,7 +101,8 @@ module PublicParity
             raise 'public parity needs exact run identity' unless [run_id, run_attempt].all? { |value| value.match?(/\A[1-9][0-9]*\z/) }
         end
 
-        {'source_commit' => subject, 'event' => event, 'policy' => policy, 'run_id' => run_id, 'run_attempt' => run_attempt,
+        {'source_commit' => subject, 'source_kind' => policy == 'local' ? 'checkout_only' : 'workflow_checkout_and_build',
+         'event' => event, 'policy' => policy, 'run_id' => run_id, 'run_attempt' => run_attempt,
          'release' => DATE, 'sidecar_sha256' => PINS.fetch(SIDECAR).last, 'input_sha256' => PINS.fetch(NATIVE).last,
          'metadata_sha256' => PINS.fetch(METADATA).last, 'cohort_sha256' => Digest::SHA256.file(COHORT).hexdigest,
          'concept_doi' => CONCEPT_DOI, 'version_doi' => VERSION_DOI}
@@ -106,6 +117,52 @@ module PublicParity
         {'schema_version' => 1, 'group' => group, 'leg' => leg, 'binding' => binding, 'status' => 'PASS',
          'sdk_count' => reports.length, 'sdks' => reports.keys, 'requests_per_sdk' => GROUP_COUNTS.fetch(group),
          'skips' => 0, 'results' => reports}
+    end
+
+    def stage_comparison(root, destination, rows, key)
+        comparisons, profiles = rows.partition { |row| row['kind'] == 'prediction-comparison' }
+        raise 'expected exactly one selected prediction-comparison row' unless comparisons.length == 1
+
+        by_id = profiles.to_h { |row| [row.fetch('id'), row] }
+        inventory = profiles.group_by { |row| COMPARISON_PRODUCERS.fetch(row.fetch('job')) }.transform_values do |producer_rows|
+            {'profiles' => producer_rows.map { |row| "#{row.fetch('id')}.json" }, 'recordings' => []}
+        end
+        comparisons.first.fetch('members').each do |name, member|
+            next if member.key?('events') && !member.fetch('events').include?(key)
+
+            source = by_id.fetch(member.fetch('source_run'))
+            producer = COMPARISON_PRODUCERS.fetch(source.fetch('job'))
+            inventory.fetch(producer).fetch('recordings') << "#{name}.json"
+        end
+        raise 'unexpected parity producer artifact inventory' unless Dir.children(root).sort == inventory.keys.sort
+
+        paths = inventory.flat_map do |producer, families|
+            artifact = File.join(root, producer)
+            raise "invalid parity producer directory: #{producer}" if File.symlink?(artifact) || !File.directory?(artifact)
+
+            families.flat_map do |family, expected|
+                directory = File.join(artifact, family)
+                next [] if expected.empty? && !File.exist?(directory) && !File.symlink?(directory)
+                if File.symlink?(directory) || !File.directory?(directory) || Dir.children(directory).sort != expected.sort
+                    raise "unexpected parity evidence inventory: #{producer}/#{family}"
+                end
+
+                expected.map do |name|
+                    path = File.join(directory, name)
+                    raise "invalid authoritative parity file: #{producer}/#{family}/#{name}" unless File.file?(path) && !File.symlink?(path)
+
+                    [path, File.join(destination, family, name)]
+                end
+            end
+        end
+        raise 'duplicate staged parity evidence' unless paths.map(&:last).uniq.length == paths.length
+
+        paths.each do |source, target|
+            raise "duplicate parity evidence: #{target}" if File.exist?(target) || File.symlink?(target)
+
+            FileUtils.mkdir_p(File.dirname(target))
+            FileUtils.cp(source, target)
+        end
     end
 
     def read_receipts(root, binding)
@@ -123,7 +180,7 @@ module PublicParity
                 path = File.join(directory, "#{group}-#{leg}.json")
                 raise "#{group}/#{leg}: invalid public parity receipt file" unless File.file?(path) && !File.symlink?(path)
                 bytes = File.binread(path)
-                observed = JSON.parse(bytes)
+                observed = JSON.parse(bytes, object_class: UniqueObject)
                 requests = config.fetch('groups').fetch(group).fetch('requests').map do |row|
                     {'id' => row.fetch('id'), 'status' => row.fetch('expected_error', 'PASS')}
                 end
@@ -143,7 +200,7 @@ module PublicParity
         raise 'duplicate authoritative public current-data summary' unless Dir.glob(File.join(root, '**', File.basename(path))) == [path]
 
         bytes = File.binread(path)
-        summary = JSON.parse(bytes)
+        summary = JSON.parse(bytes, object_class: UniqueObject)
         raise 'public current-data summary differs from independently verified leg receipts' unless summary == read_receipts(root, binding)
 
         {'summary' => summary, 'sha256' => Digest::SHA256.hexdigest(bytes)}
