@@ -68,7 +68,7 @@ function profileContext(release:Release,input:Station|string,quantity:string,opt
             selected=opts.setId??id;selectedOffset=opts.offsetId??offset;status=value;evidence=str(binding,'selection_evidence');
             const bound=id===null?null:station.constantSet(id);
             if(profile===undefined&&opts.setId==null&&opts.offsetId==null&&release._commercialOnly&&release._commercialBasis==='strict'&&bound&&(!bound.licence.commercial_use||bound.fallback?.reason==='licence_reading')){
-                selected=station.recommendedSet?.set_id??null;status=null;evidence=null;policyAlternative=true;
+                selected=station.recommendedSet?.set_id??null;status='unmeasured';evidence=null;policyAlternative=true;
             }
         } else {
             if(opts.setId!=null&&opts.setId!==station.recommendedSet?.set_id)throw new X.InvalidArgumentError('setId conflicts with profile');
@@ -83,7 +83,12 @@ function profileContext(release:Release,input:Station|string,quantity:string,opt
     }
     const result=context(release,station,quantity,selected,opts.datum,opts.binNumber,series,selectedOffset);
     result.defaultEventOffsets=eventDefault&&opts.offsetId==null&&selectedOffset!=null&&profiles===undefined;
-    if(!policyAlternative&&requested!==null&&(!result.offsets&&station.constantSet(result.constants.set_id)||result.selectedOffsetId!==null&&subordinateOffsetModels(station.raw).has(result.selectedOffsetId))){result.requestedProfile=requested;result.resolvedProfile=requested;result.selectionStatus=status;result.selectionEvidence=evidence;}
+    if(requested!==null&&(!result.offsets&&station.constantSet(result.constants.set_id)||result.selectedOffsetId!==null&&subordinateOffsetModels(station.raw).has(result.selectedOffsetId))){
+        result.requestedProfile=requested;
+        result.resolvedProfile=policyAlternative?null:requested;
+        result.selectionStatus=status;
+        result.selectionEvidence=evidence;
+    }
     return result;
 }
 function unavailable(missing:string):never {throw new X.DatumUnavailableError(`datum is missing ${missing}`,{missing});}

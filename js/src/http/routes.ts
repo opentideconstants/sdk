@@ -1,21 +1,73 @@
 import {
     InvalidArgumentError, OpenTideConstantsError,
-    type OpenTideConstants, type Station, type HeightOptions, type CurrentOptions,
+    type OpenTideConstants, type Release, type Station,
     type HeightSeries, type ExtremeList, type CurrentSeries, type CurrentEventList,
 } from "../index.js";
 import document from "./openapi.json" with { type: "json" };
-import { collectAttribution } from "../release.js";
+import { publicPredictionAttribution, queryPublicStations, strictPublicPredictionOwner, type PublicStationQuery } from "../release.js";
+import { commercialPredictionError, commercialPredictionRights, compatibilityPlan, CompatibilityError, executeCompatibility, filters, page, type CompatibilityPlan } from "./compatibility.js";
+import { encodePredictionRights, encodeStationRights, type PublicRights } from "./public-rights.js";
+export { encodePredictionRights, encodeStationRights, type PublicRights } from "./public-rights.js";
+import { planNativeRoute, planPrediction, planStations, type NativeRoutePlan, type PredictionOperation } from "./plan.js";
 
 export interface RouteContext {
     getClient(): Promise<OpenTideConstants>;
+    now?(): Date;
+}
+
+/** @internal Choose a pinned owner for the plan; the Worker may suspend for a station row. */
+export interface PlannedRouteContext {
+    getRelease(): Promise<Release>;
+    defer?(error: unknown): boolean;
+}
+
+/** @internal Shared route planning entry used by both execution environments. */
+export function planRoute(request: Request, now = new Date()): RoutePlan | null {
+    const { pathname, searchParams } = new URL(request.url);
+    if (request.method === "OPTIONS") {
+        return planRoute(new Request(request.url), now) === null ? null : { kind: "preflight" };
+    }
+    const compat = compatibilityPlan(request, now);
+    if (compat !== null) return compat;
+    if (request.method !== "GET") return null;
+    if (pathname === "/release" || pathname === "/licences") return { kind: "native-release" };
+    const match = /^\/stations\/([^/]+)\/datums$/.exec(pathname);
+    try {
+        if (match) return { kind: "native-datums", id: decodeURIComponent(match[1]), setId: searchParams.get("set_id") ?? undefined };
+        if (pathname === "/stations") return nativeDiscovery(searchParams);
+        const native = planNativeRoute(request);
+        return native?.kind === "prediction" ? { ...native, commercial: searchParams.get("commercial_only") } : native;
+    } catch (error) {
+        if (error instanceof URIError) return { kind: "native-invalid" };
+        throw error;
+    }
+}
+
+type RoutePlan = (NativeRoutePlan & { commercial?: string | null }) | CompatibilityPlan | { kind: "preflight" | "native-invalid" | "native-release" }
+    | { kind: "native-datums"; id: string; setId: string | undefined }
+    | { kind: "native-discovery"; query: URLSearchParams; route: ReturnType<typeof planStations> };
+
+function nativeDiscovery(query: URLSearchParams): RoutePlan {
+    return { kind: "native-discovery", query, route: planStations(query) };
+}
+
+/** Apply the same public header contract to transport- and router-produced responses. */
+export function applyCors(response: Response): Response {
+    const headers = new Headers(response.headers);
+    headers.set("Access-Control-Allow-Origin", "*");
+    headers.set("Access-Control-Allow-Methods", "GET, OPTIONS");
+    headers.set("Access-Control-Allow-Headers", "Accept, Content-Type, User-Agent");
+    headers.set("Access-Control-Expose-Headers", "OTC-Release, Link, Retry-After, Attribution, DATESTAMP");
+    const stamp = headers.get("DATESTAMP");
+    if (stamp !== null && !headers.has("OTC-Release")) headers.set("OTC-Release", stamp);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 type Prediction = HeightSeries | ExtremeList | CurrentSeries | CurrentEventList;
 
 // The encodings below expose the public SDK result fields.
-// HTTP adds metadata headers; it does not add fields to that wire body.
-function encStation(station: Station | null): unknown {
-    if (station === null) return null;
+// Preserve native SDK fields and attach HTTP-only metadata at the route boundary.
+function encStation(station: Station) {
     return {
         station_id: station.station_id, name: station.name, country: station.country,
         lat: station.lat, lon: station.lon, type: station.type, kind: station.kind,
@@ -29,7 +81,7 @@ function encStation(station: Station | null): unknown {
     };
 }
 
-function encPrediction(result: Prediction, units: boolean): unknown {
+function encPrediction(result: Prediction, units: boolean) {
     const names = [
         "station_id", "timezone", "method", "set_id", "convention_id", "astro_table_id",
         "requested_profile", "resolved_profile", "selection_status", "selection_evidence", "source",
@@ -78,12 +130,12 @@ function finite(value: unknown): unknown {
     return value;
 }
 
-function encError(error: unknown): unknown {
+function encError(error: unknown) {
     if (!(error instanceof OpenTideConstantsError)) {
         const name = error instanceof Error ? error.constructor.name : typeof error;
         return { ok: false, error: {
             code: `uncaught:${name}`,
-            message: String(error instanceof Error ? error.stack ?? error : error),
+            message: "The request could not be completed.",
         } };
     }
     const fields = Object.fromEntries(Object.entries(error).filter(([key, value]) =>
@@ -102,186 +154,212 @@ function encError(error: unknown): unknown {
     return { ok: false, error: { code: error.code, message: error.message, fields: finite(fields) } };
 }
 
-function metadata(client: OpenTideConstants | undefined, stations?: readonly (Station | null)[], attribution?: string): HeadersInit {
-    if (client === undefined) return {};
+function metadata(release: Release | undefined, stations?: readonly (Station | null)[], rights?: PublicRights): HeadersInit {
+    if (release === undefined) return {};
+    const attribution = rights === undefined ? release.attribution(stations)
+        : publicPredictionAttribution(release, rights.sets.map(set => set.licence_id));
     return {
-        Attribution: encodeURIComponent(attribution ?? client.attribution(stations)),
-        DATESTAMP: client.release.datestamp,
+        Attribution: encodeURIComponent(attribution),
+        DATESTAMP: release.datestamp, "OTC-Release": release.datestamp,
     };
 }
 
-async function reply(context: RouteContext, run: (client: OpenTideConstants, selected: (Station | null)[], setAttribution: (text: string) => void) => Promise<unknown> | unknown): Promise<Response> {
-    let client: OpenTideConstants | undefined;
-    let attribution: string | undefined;
-    const selected: (Station | null)[] = [];
+interface ReplyMetadata {
+    stations: (Station | null)[];
+    rights?: PublicRights;
+}
+
+async function reply(context: PlannedRouteContext, strict: boolean,
+    run: (release: Release, selected: ReplyMetadata) => Promise<unknown> | unknown): Promise<Response> {
+    let release: Release | undefined;
+    const selected: ReplyMetadata = { stations: [] };
     try {
-        client = await context.getClient();
-        return Response.json({ ok: true, result: finite(await run(client, selected, text => { attribution = text; })) }, { headers: metadata(client, selected, attribution) });
-    } catch (error) {
-        return Response.json(encError(error), { status: 400, headers: metadata(client, selected) });
+        release = await context.getRelease();
+        const result = finite(await run(release, selected));
+        return Response.json({ ok: true, result }, { headers: metadata(release, selected.stations, selected.rights) });
+    } catch (cause) {
+        if (context.defer?.(cause)) throw cause;
+        const error = strict ? commercialPredictionError(cause) : cause;
+        const known = error instanceof OpenTideConstantsError || error instanceof CompatibilityError;
+        const code = known ? error.code : "internal_error";
+        const status = error instanceof CompatibilityError ? error.status : known ? 400 : 500;
+        const body = error instanceof CompatibilityError ? { ok: false, error: { code, message: error.message, fields: {} } } : encError(error);
+        return Response.json({ ...body, otc: { code, release: release?.datestamp ?? null,
+            ...(status === 451 && error instanceof Error ? { restriction: error.message } : {}) } },
+            { status, headers: metadata(release, []) });
     }
 }
 
-function params(request: Request): URLSearchParams {
+function plannedContext(context: RouteContext): PlannedRouteContext {
+    return { getRelease: async () => (await context.getClient()).release };
+}
+
+function requestQuery(request: Request): URLSearchParams {
     return new URL(request.url).searchParams;
 }
 
-function required(query: URLSearchParams, name: string): string {
-    const value = query.get(name);
-    if (value === null || value.trim() === "") throw new InvalidArgumentError(`${name} is required`);
-    return value;
+/** @internal The installed server and bounded Worker run the same parsed plan. */
+export async function executeRoute(plan: RoutePlan, context: PlannedRouteContext): Promise<Response> {
+    return applyCors(await execute(plan, context));
 }
 
-function number(query: URLSearchParams, name: string): number {
-    return Number(required(query, name));
-}
-
-function timestamp(query: URLSearchParams, name: string): Date {
-    const value = required(query, name);
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) {
-        throw new InvalidArgumentError(`${name} must be an ISO 8601 timestamp with an explicit offset`);
+async function compatibilityReply(plan: CompatibilityPlan, context: PlannedRouteContext): Promise<Response> {
+    let release: Release | undefined;
+    try {
+        if (plan.kind === "compat-openapi") {
+            const prefix = "/" + plan.family + "/";
+            return Response.json({ ...document, paths: Object.fromEntries(Object.entries(document.paths).filter(([path]) => path.startsWith(prefix))) });
+        }
+        release = await context.getRelease();
+        const result = await executeCompatibility(plan, release);
+        const headers = new Headers(metadata(release, result.stations, result.prediction));
+        if (result.next !== undefined) headers.set("Link", nextLink("/" + plan.family + "/stations", plan.query, result.next));
+        const body = result.superseded === undefined || plan.kind !== "compat-station" ? result.body
+            : { ...(result.body as Record<string, unknown>), superseded_station_id: result.superseded };
+        return Response.json(finite(body), { headers });
+    } catch (cause) {
+        if (context.defer?.(cause)) throw cause;
+        const error = plan.kind === "compat-prediction" && plan.query.get("commercial_only") === "true"
+            ? commercialPredictionError(cause) : cause;
+        const typed = error instanceof CompatibilityError || error instanceof OpenTideConstantsError;
+        const message = typed ? error.message : "The request could not be completed.";
+        const code = typed ? error.code : "internal_error";
+        const status = error instanceof CompatibilityError ? error.status : typed ? 400 : 500;
+        const errors = error instanceof CompatibilityError && error.field
+            ? [{ path: error.field, message, errorCode: code }] : [];
+        return Response.json({ message, ...(errors.length ? { errors } : {}), otc: { code, release: release?.datestamp ?? null,
+            ...(status === 451 ? { restriction: message } : {}) } }, { status, headers: metadata(release, []) });
     }
-    return new Date(value);
+}
+
+function nextLink(path: string, query: URLSearchParams, next: number): string {
+    const params = new URLSearchParams(query);
+    params.set("cursor", String(next));
+    return "<" + path + "?" + params.toString() + '>; rel="next"';
+}
+
+function encodeDatums(result: ReturnType<Release["datums"]>): unknown {
+    if (result === null) return null;
+    if (!("levels" in result)) return result.map(encodeDatums);
+    return { ...result, levels: result.levels.map(level => ({ ...level })) };
+}
+
+async function execute(plan: RoutePlan, context: PlannedRouteContext): Promise<Response> {
+    if (plan.kind === "preflight") return new Response(null, { status: 204 });
+    if (plan.kind === "native-invalid") return Response.json({ ok: false, error: {
+        code: "invalid_argument", message: "Malformed path segment", fields: {} } }, { status: 400 });
+    if (plan.kind === "compat-openapi" || plan.kind === "compat-stations"
+        || plan.kind === "compat-station" || plan.kind === "compat-prediction") return compatibilityReply(plan, context);
+    if (plan.kind === "openapi") {
+        let release: Release | undefined;
+        try {
+            release = await context.getRelease();
+            return Response.json(document, { headers: metadata(release, []) });
+        } catch (error) {
+            if (context.defer?.(error)) throw error;
+            return Response.json(encError(error), { status: 400, headers: metadata(release, []) });
+        }
+    }
+    let link: string | undefined;
+    const strict = plan.kind === "prediction" && plan.commercial === "true";
+    const response = await reply(context, strict, async (release, headers) => {
+        const selected = headers.stations;
+        if (plan.kind === "native-release") {
+            return { release: release.datestamp, concept_doi: release.concept_doi, zenodo_version_doi: release.zenodo_version_doi,
+                citation: release.citation, licences: release.licences.map(({ raw: _raw, ...licence }) => licence) };
+        }
+        if (plan.kind === "native-datums") {
+            const found = release.station(plan.id);
+            if (found !== null) selected.push(found);
+            const datums = found === null ? null : encodeDatums(release.datums(found, { setId: plan.setId }));
+            const otc = found === null ? null : encodeStationRights(release, found, plan.setId === undefined ? undefined : [plan.setId]);
+            if (plan.setId !== undefined && otc !== null) headers.rights = otc;
+            return { station_id: found?.station_id ?? null, datums, otc };
+        }
+        if (plan.kind === "station") {
+            const found = release.station(plan.id);
+            if (found !== null) selected.push(found);
+            return { station: found === null ? null : { ...encStation(found), otc: encodeStationRights(release, found) } };
+        }
+        if (plan.kind === "prediction") {
+            if (strict) release = strictPublicPredictionOwner(release);
+            const target = plan.target();
+            const found = "id" in target ? release.station(target.id) : release.nearest(target.nearest)?.station ?? null;
+            if (found === null) return { prediction: null };
+            const { height, current, stepS, includeUnits } = plan.options();
+            if (plan.commercial != null && plan.commercial !== "true" && plan.commercial !== "false") {
+                throw new InvalidArgumentError("commercial_only must be true or false");
+            }
+            let result: Prediction;
+            switch (plan.operation) {
+                case "timeline": result = await release.heights(found, { ...height, stepS }); break;
+                case "extremes": result = await release.extremes(found, height); break;
+                case "currents": result = await release.currents(found, { ...current, stepS }); break;
+                case "current-events": result = await release.currentEvents(found, current); break;
+            }
+            const otc = commercialPredictionRights(encodePredictionRights(release, found, result, "bin_number" in result ? current : height), strict);
+            headers.rights = otc;
+            return { prediction: { ...encPrediction(result, includeUnits), otc } };
+        }
+        if (plan.kind !== "native-discovery" && plan.kind !== "stations") throw new Error("Unrecognised discovery route");
+        const query = plan.kind === "native-discovery" ? plan.query : new URLSearchParams();
+        const discovery = (plan.kind === "native-discovery" ? plan.route : plan).discovery();
+        const paging = page(query, "limit");
+        const f = filters(query);
+        const request: PublicStationQuery = discovery.kind === "list"
+            ? { kind: "list", options: f }
+            : discovery.kind === "near" ? { kind: "near", options: { ...discovery.options, ...f } }
+            : discovery.kind === "search" ? { kind: "search", options: { ...discovery.options, ...f } }
+            : { kind: "bbox", options: { ...discovery.options, ...f } };
+        const hits = queryPublicStations(release, request, paging.offset, paging.size);
+        if (hits.length > paging.limit) link = nextLink("/stations", query, paging.offset + paging.limit);
+        const rows = hits.slice(0, paging.limit);
+        selected.push(...rows.map(hit => hit.station));
+        return { station_ids: rows.map(hit => hit.station.station_id),
+            ...(discovery.kind === "near" && { distance_km: rows.map(hit => hit.distance_km) }),
+            stations: rows.map(({ station }) => ({ station_id: station.station_id, otc: encodeStationRights(release, station) })) };
+    });
+    if (link !== undefined && response.ok) response.headers.set("Link", link);
+    return response;
 }
 
 export async function openapi(_request: Request, context: RouteContext): Promise<Response> {
-    let client: OpenTideConstants | undefined;
-    try {
-        client = await context.getClient();
-        return Response.json(document, { headers: metadata(client, []) });
-    } catch (error) {
-        return Response.json(encError(error), { status: 400, headers: metadata(client, []) });
-    }
+    return executeRoute({ kind: "openapi" }, plannedContext(context));
 }
 
 export async function stations(request: Request, context: RouteContext): Promise<Response> {
-    return reply(context, (client, selected, setAttribution) => {
-        const query = params(request);
-        const search = query.has("q"), bbox = query.has("bbox");
-        const near = query.has("lat") || query.has("lon") || query.has("radius_km");
-        if (Number(search) + Number(bbox) + Number(near) > 1) {
-            throw new InvalidArgumentError("choose search, near or bbox");
-        }
-        const limit = query.has("limit") ? number(query, "limit") : undefined;
-        if (near) {
-            const hits = client.near({
-                lat: number(query, "lat"), lon: number(query, "lon"),
-                radiusKm: number(query, "radius_km"), limit,
-            });
-            selected.push(...hits.map(hit => hit.station));
-            return { station_ids: hits.map(hit => hit.station.station_id), distance_km: hits.map(hit => hit.distance_km) };
-        }
-        if (bbox) {
-            const values = required(query, "bbox").split(",");
-            if (values.length !== 4 || values.some(value => value.trim() === "")) {
-                throw new InvalidArgumentError("bbox requires west,south,east,north");
-            }
-            const [west, south, east, north] = values.map(Number);
-            const found = client.bbox({ west, south, east, north, limit });
-            selected.push(...found);
-            return { station_ids: found.map(station => station.station_id) };
-        }
-        if (!search && limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
-            throw new InvalidArgumentError(`limit must be an integer of 1 or more, or null; got ${JSON.stringify(limit)}`);
-        }
-        if (search) {
-            const found = client.search({ name: required(query, "q"), limit });
-            selected.push(...found);
-            return { station_ids: found.map(station => station.station_id) };
-        }
-        const station_ids: string[] = [];
-        const attribution = collectAttribution(client.release);
-        for (const station of client.iterStations()) {
-            station_ids.push(station.station_id);
-            attribution.add(station);
-            if (limit !== undefined && station_ids.length === limit) break;
-        }
-        setAttribution(attribution.text());
-        return { station_ids };
-    });
+    return executeRoute(nativeDiscovery(requestQuery(request)), plannedContext(context));
 }
 
 export async function station(_request: Request, context: RouteContext, id: string): Promise<Response> {
-    return reply(context, (client, selected) => {
-        const found = client.station(id);
-        if (found !== null) selected.push(found);
-        return { station: encStation(found) };
-    });
+    return executeRoute({ kind: "station", id }, plannedContext(context));
 }
 
-type Operation = "extremes" | "timeline" | "currents" | "current-events";
-
-async function predict(request: Request, context: RouteContext, operation: Operation, id?: string): Promise<Response> {
-    return reply(context, async (client, used) => {
-        const query = params(request);
-        const selected = id === undefined ? client.nearest({
-            lat: number(query, "lat"), lon: number(query, "lon"),
-            ...(query.has("radius_km") ? { maxKm: number(query, "radius_km") } : {}),
-        })?.station ?? null : client.station(id);
-        if (selected === null) return { prediction: null };
-        used.push(selected);
-        const window = { start: timestamp(query, "from"), stop: timestamp(query, "to") };
-        const units = query.get("units") ?? undefined;
-        const stepS = query.has("step") ? number(query, "step") : undefined;
-        if (operation === "timeline" && stepS === undefined) throw new InvalidArgumentError("timeline requires step in seconds");
-        if ((operation === "extremes" || operation === "current-events") && stepS !== undefined) {
-            throw new InvalidArgumentError("step applies to timeline and currents");
-        }
-        const current = operation === "currents" || operation === "current-events";
-        if (current && query.has("datum")) throw new InvalidArgumentError("datum applies to height predictions");
-        if (!current && query.has("bin")) throw new InvalidArgumentError("bin applies to current predictions");
-        const heightOptions = {
-            ...window, datum: query.get("datum") ?? undefined, units: units as HeightOptions["units"],
-            setId: query.get("set_id") ?? undefined, offsetId: query.get("offset_id") ?? undefined,
-            profile: (query.get("profile") ?? undefined) as HeightOptions["profile"],
-        };
-        const currentOptions = {
-            ...window, units: units as CurrentOptions["units"], setId: query.get("set_id") ?? undefined,
-            profile: (query.get("profile") ?? undefined) as CurrentOptions["profile"],
-            ...(query.has("bin") ? { binNumber: number(query, "bin") } : {}),
-        };
-        const result = operation === "timeline" ? await client.heights(selected, { ...heightOptions, stepS }) :
-            operation === "extremes" ? await client.extremes(selected, heightOptions) :
-                operation === "currents" ? await client.currents(selected, { ...currentOptions, stepS }) :
-                    await client.currentEvents(selected, currentOptions);
-        return { prediction: encPrediction(result, query.has("units")) };
-    });
+function nativePrediction(request: Request, operation: PredictionOperation, id?: string): RoutePlan {
+    const query = requestQuery(request);
+    return { ...planPrediction(query, operation, id), commercial: query.get("commercial_only") };
 }
 
 export async function stationExtremes(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return predict(request, context, "extremes", id);
+    return executeRoute(nativePrediction(request, "extremes", id), plannedContext(context));
 }
 export async function stationTimeline(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return predict(request, context, "timeline", id);
+    return executeRoute(nativePrediction(request, "timeline", id), plannedContext(context));
 }
 export async function positionExtremes(request: Request, context: RouteContext): Promise<Response> {
-    return predict(request, context, "extremes");
+    return executeRoute(nativePrediction(request, "extremes"), plannedContext(context));
 }
 export async function positionTimeline(request: Request, context: RouteContext): Promise<Response> {
-    return predict(request, context, "timeline");
+    return executeRoute(nativePrediction(request, "timeline"), plannedContext(context));
 }
 export async function stationCurrents(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return predict(request, context, "currents", id);
+    return executeRoute(nativePrediction(request, "currents", id), plannedContext(context));
 }
 export async function stationCurrentEvents(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return predict(request, context, "current-events", id);
+    return executeRoute(nativePrediction(request, "current-events", id), plannedContext(context));
 }
 
 export async function handleRoute(request: Request, context: RouteContext): Promise<Response | null> {
-    if (request.method !== "GET") return null;
-    const path = new URL(request.url).pathname;
-    if (path === "/openapi.json") return openapi(request, context);
-    if (path === "/stations") return stations(request, context);
-    if (path === "/extremes") return positionExtremes(request, context);
-    if (path === "/timeline") return positionTimeline(request, context);
-    const match = /^\/stations\/([^/]+)(?:\/(extremes|timeline|currents|current-events))?$/.exec(path);
-    if (!match) return null;
-    const id = decodeURIComponent(match[1]);
-    switch (match[2]) {
-        case "extremes": return stationExtremes(request, context, id);
-        case "timeline": return stationTimeline(request, context, id);
-        case "currents": return stationCurrents(request, context, id);
-        case "current-events": return stationCurrentEvents(request, context, id);
-        default: return station(request, context, id);
-    }
+    const plan = planRoute(request, context.now?.());
+    return plan === null ? null : executeRoute(plan, plannedContext(context));
 }

@@ -7,8 +7,12 @@ export async function runServe(client: OpenTideConstants, port: number): Promise
     await new Promise<void>((resolve, reject) => {
         const server = createServer((incoming, outgoing) => {
             const respond = async (): Promise<void> => {
+                const headers = new Headers();
+                for (let index = 0; index < incoming.rawHeaders.length; index += 2) {
+                    headers.append(incoming.rawHeaders[index], incoming.rawHeaders[index + 1]);
+                }
                 const request = new Request(new URL(incoming.url ?? "/", "http://127.0.0.1"), {
-                    method: incoming.method,
+                    method: incoming.method, headers,
                 });
                 const response = await handleRoute(request, { getClient: async () => client })
                     ?? new Response("Not found\n", { status: 404 });

@@ -90,51 +90,84 @@ Method and option names are camelCase; data fields keep the schema's snake_case 
 
 ## Station commands
 
-The npm package provides the `otc` executable. In a project with the package installed, run it with `npx otc`.
+The npm package provides the `otc` executable. If the package is installed in a
+project, you can also run it with `npx otc`.
 
 ```sh
-npx otc stations --file data/OTC_20261011.jsonl --mode stream
-npx otc stations --file data/OTC_20261011.jsonl --query "SAN FRANCISCO" --json
-npx otc search "SAN FRANCISCO" --file data/OTC_20261011.jsonl --limit 3
-npx otc search "SAN FRANCISCO" --release 20261011 --cache-dir data/cache --offline --json
+otc stations --query 'SAN FRANCISCO' --limit 3 --json
+otc stations --near=37.8,-122.4 --country USA --limit 5
+otc currents stations 'Golden Gate'
+otc info OTC-ee4593cd --release 20261130 --json
+otc datums OTC-ee4593cd --release 20261130 --json
 ```
 
-`stations` lists the SDK's discovery-eligible stations in station-ID order. `--query` uses the SDK's name search and preserves its ranking. `search <name>` is an alias for that query. Quote names that contain spaces. `--limit` applies to name searches.
+`stations` lists discovery-eligible stations in station-ID order. A name search,
+also available as `search <name>`, follows the SDK's ranking. Nearby results are
+ordered by distance within 50 km unless you set `--radius-km`. Use
+`--near=<lat,lon>` when the latitude is negative. Use three-letter
+country codes such as `USA` or `GBR`. `US` also selects `USA`. Filters apply before
+`--limit`. The CLI accepts explicit coordinates. IP geolocation is deferred.
 
-Text output is a tab-separated table. `--json` writes an object with a `stations` array containing `station_id`, `name`, `lat`, `lon`, `country`, `type` and `kind`. Both formats contain the same stations. Errors go to standard error and return a nonzero exit status.
+`info` reports the installed SDK version, the release and station IDs, and the
+sources of retained sets. `datums` shows published levels, their bases, and datum
+source declarations for the selected model. `--licence <code>` matches a release
+licence ID without regard to case. `--commercial-only` also checks model and
+reference eligibility according to the SDK's strict policy. Station results
+and predictions carry an `otc` object with release, licence, attribution,
+provenance, and restriction fields. Prediction rights identify the selected
+model and any reference model separately.
 
-`--file`, `--release`, `--cache-dir`, `--offline`, `--base-url` and `--mode` forward to the existing SDK open options. A pinned offline release must already be in the SDK cache. Use `otc --help` for the options. These commands do not change discovery filters or data permissions.
-
+Station text output is tab-separated. `--json` writes its result to standard
+output. Errors return a nonzero status and, with `--json`, write a JSON error
+object with the SDK error code to standard error.
 
 ## Prediction commands
 
-`extremes` returns high and low tides. `timeline` returns sampled heights through the SDK's `heights` method. `currents` returns sampled current vectors. Each command accepts a station ID, `--from` and `--to`. Use timestamps with explicit offsets. The interval includes the start and excludes the end.
-
 ```sh
-npx otc extremes OTC-873d5222 --file data/OTC_20261011.jsonl --from '2010-02-28T16:00:00-08:00' --to '2010-03-31T17:00:00-07:00' --datum mean_level --units meters --json
-npx otc timeline OTC-873d5222 --file data/OTC_20261011.jsonl --from '2010-02-28T16:00:00-08:00' --to '2010-03-31T17:00:00-07:00' --step 10800 --datum mean_level --units feet
-npx otc currents OTC-f2ecceab --file data/OTC_20261011.jsonl --from '2010-02-28T16:00:00-08:00' --to '2010-03-31T17:00:00-07:00' --step 10800 --bin 15 --units knots --json
+otc extremes OTC-ee4593cd --release 20261130 \
+    --from '2026-11-30T00:00:00-08:00' --to '2026-12-01T00:00:00-08:00' --json
+otc timeline OTC-ee4593cd --release 20261130 --step 3600 --units feet
+otc currents events OTC-0cfcf1db --release 20261130 --bin 13 --units knots
+otc currents slack OTC-0cfcf1db --release 20261130 --bin 13 --threshold 0.5 --json
 ```
 
-`--step` is in seconds and is required for `timeline`. `currents` uses the SDK's default step when omitted. Height commands accept `--datum` and `--units meters|feet`. Currents accepts `--bin` and `--units m/s|knots`. The SDK validates these values and computes the results.
+The example timestamps use Pacific Standard Time (PST). Specify window endpoints with an explicit offset. The SDK
+includes the start and excludes the end. If omitted, the start is the current
+time. `timeline` and `currents timeline` default to a 24-hour window at 60-minute
+steps. The earlier `currents <station>` spelling keeps the SDK's sampling
+default. Extrema, current events, and slack default to a 72-hour window.
 
-`--json` writes an object with a `prediction` member containing native metadata and ordered `items`. Items retain their SI fields and selected-unit values, such as `height` or `speed`. Text output contains the same metadata and values in a table, with timestamps displayed in the system's local timezone. The existing file, pinned release, cache and offline options also apply to predictions.
+`currents slack` returns canonical SDK slack events. The separate
+`threshold_intervals` field groups adjacent samples at or below the specified
+speed, in knots. These intervals use a 10-minute step unless you supply
+`--step`. For an events-only model, the interval field explains that sampling
+is unavailable.
 
+Predictions keep their original SI fields and expose values in the selected
+units. Use `--set` or `--profile` to request a specific model selection. Use
+`--licence` to constrain the selected model. A reference model can have a
+separate licence. Use `--commercial-only` when both must qualify.
 
-## Local HTTP server
+## Offline use and local server
+
+While online, download the release bundle:
 
 ```sh
-npx otc serve --file data/OTC_20261011.jsonl --mode stream --port 8787
+otc download --release 20261130 --to data
+otc info OTC-ee4593cd --offline --file data/OTC_20261130.jsonl.gz --json
+otc serve --offline --file data/OTC_20261130.jsonl.gz --port 8787
 ```
 
-The command prints its listening URL and serves the same request handler as the
-hosted API. It binds to `127.0.0.1` only. `/openapi.json` describes the routes;
-`/stations` lists stations, and station prediction routes return native SDK
-values. Attribution and DATESTAMP are response headers. Press Ctrl-C to stop
-the server and close its SDK client.
+Keep the release and all of its checksum, metadata, and index files together.
+A full verified bundle can read stations that were never previously queried.
+Use `--offline --release 20261130 --cache-dir <path>` to use the SDK's existing
+cache instead. An uncached station or reference record fails in offline mode.
+Use `--base-url` while preparing data from a release mirror.
 
-The existing file, release, cache, offline and mirror options also apply.
-`--port` defaults to `8787`; use `0` to choose an available port.
+The server prints its listening URL and binds to `127.0.0.1`. It uses the shared
+API handler. See `/openapi.json` for routes, inputs, and result formats.
+Press Ctrl-C to close the server and its SDK client. The default port is
+`8787`. Use `--port 0` to choose an available port.
 
 ## Bounding-box discovery
 
