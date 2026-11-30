@@ -259,6 +259,37 @@ export function compareIndexedSource(v: JsonObject, e: IndexEntry, header: Relea
     return deepFreeze(v);
 }
 
+/** @internal A request-local reader for records in a validated JSONL index. */
+export function jsonlLineSource(header: ReleaseHeader, read: LineReader, opts: {
+    fromIndex: boolean;
+    dropIndex?: () => void;
+    close?: () => void;
+}): StationSource {
+    const convs = new Set(header.conventions.map(c => String(c["convention_id"])));
+    const lics = new Set(header.licences.map(l => String(l["licence_id"])));
+    const bad = (why: string, cause?: unknown): InvalidReleaseError => {
+        const where = opts.fromIndex ? "index-v1.json" : "the .jsonl index";
+        if (opts.fromIndex) opts.dropIndex?.();
+        return new InvalidReleaseError(`${where} does not match the .jsonl: ${why}`, cause === undefined ? undefined : { cause });
+    };
+    return {
+        doc: (e) => {
+            const bytes = read(e.offset, e.length);
+            if (bytes.length !== e.length) throw bad(`the line of ${e.station_id} is ${bytes.length} bytes, not ${e.length}`);
+            let v: unknown;
+            try {
+                v = parseJson(bytes, `the line of ${e.station_id}`);
+            } catch (x) {
+                throw bad(`the line of ${e.station_id} at offset ${e.offset} is not JSON`, x);
+            }
+            if (!isObject(v)) throw bad(`the line of ${e.station_id} is not a JSON object`);
+            if (v["station_id"] !== e.station_id) throw bad(`the line at offset ${e.offset} is ${JSON.stringify(v["station_id"])}, not ${e.station_id}`);
+            return opts.fromIndex ? compareIndexedSource(v, e, header, convs, lics, bad) : deepFreeze(v);
+        },
+        close: opts.close ?? (() => undefined),
+    };
+}
+
 /** @internal Existing authentic JSONL preparation and independently owned native fields. */
 export function prepareReleaseFromJsonl(meta: Uint8Array, jsonl: Uint8Array | null, opts: {
     eager: boolean;
@@ -294,35 +325,7 @@ export function prepareReleaseFromJsonl(meta: Uint8Array, jsonl: Uint8Array | nu
         source = { doc: (_e, i) => docs[i] as JsonObject, close: () => undefined };
     } else {
         const read: LineReader = opts.reader ?? bufferLineReader(jsonl as Uint8Array);
-        const fromIndex = Boolean(opts.index);
-        const convs = new Set(header.conventions.map((c) => String(c["convention_id"])));
-        const lics = new Set(header.licences.map((l) => String(l["licence_id"])));
-        // a line read through the index must be the entry's line: whole, JSON, and the same station_id
-        const bad = (why: string, cause?: unknown): InvalidReleaseError => {
-            const where = fromIndex ? "index-v1.json" : "the .jsonl index";
-            if (fromIndex) opts.dropIndex?.();
-            return new InvalidReleaseError(`${where} does not match the .jsonl: ${why}`, cause === undefined ? undefined : { cause });
-        };
-        source = {
-            doc: (e) => {
-                const bytes = read(e.offset, e.length);
-                if (bytes.length !== e.length) throw bad(`the line of ${e.station_id} is ${bytes.length} bytes, not ${e.length}`);
-                let v: unknown;
-                try {
-                    v = parseJson(bytes, `the line of ${e.station_id}`);
-                } catch (x) {
-                    throw bad(`the line of ${e.station_id} at offset ${e.offset} is not JSON`, x);
-                }
-                if (!isObject(v)) throw bad(`the line of ${e.station_id} is not a JSON object`);
-                if (v["station_id"] !== e.station_id) throw bad(`the line at offset ${e.offset} is ${JSON.stringify(v["station_id"])}, not ${e.station_id}`);
-                if (fromIndex) {
-                    // the checks of the full pass, and the line gives its entry's status, references and sets
-                    return compareIndexedSource(v, e, header, convs, lics, bad);
-                }
-                return deepFreeze(v);
-            },
-            close: opts.close ?? (() => undefined),
-        };
+        source = jsonlLineSource(header, read, { fromIndex: Boolean(opts.index), dropIndex: opts.dropIndex, close: opts.close });
     }
     return prepareReleaseFields(header, entries, source, opts.files, opts.eager, opts.zenodoVersionDoi ?? null, opts.warn, opts.commercialOnly ?? false, opts.commercialBasis ?? "strict", opts.historicalOffsetsPolicy ?? "fallback");
 }

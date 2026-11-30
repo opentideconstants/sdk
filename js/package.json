@@ -33,6 +33,11 @@
       "types": "./dist/http/routes.d.ts",
       "import": "./dist/http/routes.js",
       "default": "./dist/http/routes.js"
+    },
+    "./http/worker": {
+      "types": "./dist/http/worker.d.ts",
+      "import": "./dist/http/worker.js",
+      "default": "./dist/http/worker.js"
     }
   },
   "imports": {

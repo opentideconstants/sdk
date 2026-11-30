@@ -95,7 +95,6 @@ export interface IndexEntry {
     /** Legacy discovery entries omit the own-offset payload; never serialized into index-v1.json. */
     legacyOffsets?: boolean;
     indexPresence?: IndexPresence;
-    policyHydrated?: boolean;
     offset: number;
     length: number;
     station_id: string;
@@ -1153,11 +1152,13 @@ export interface PreparedReleaseFields {
     readonly conventions: readonly Convention[];
     readonly licences: readonly Licence[];
     readonly effective: Map<string, StoredSet | null> | null;
+    readonly policy: Map<IndexEntry, StoredEntry>;
     readonly cache: Map<string, Station | Tombstone>;
 }
 type PreparedReleaseHeader = ReleaseHeader & { readonly [PREPARED_RELEASE]: PreparedReleaseFields };
 function preparedHeader(header: ReleaseHeader): header is PreparedReleaseHeader { return PREPARED_RELEASE in header; }
-type ReleasePolicyContext = Pick<PreparedReleaseFields, 'header' | 'source' | 'pos' | 'datestamp' | 'licences'>;
+type ReleaseSourceContext = Pick<PreparedReleaseFields, 'header' | 'source' | 'pos' | 'datestamp' | 'licences'>;
+type ReleasePolicyContext = ReleaseSourceContext & Pick<PreparedReleaseFields, 'policy'>;
 
 /** @internal Install private brands after graph preparation. */
 export function releaseFromPrepared(fields: PreparedReleaseFields): Release {
@@ -1213,34 +1214,40 @@ export function prepareReleaseFields(header: ReleaseHeader, entries: IndexEntry[
     }
     const prepared_conventions = Object.freeze(header.conventions.map(conventionOf));
     const prepared_licences = Object.freeze(header.licences.map(licenceOf));
-    const policy: ReleasePolicyContext = { header: prepared_header, source: prepared_source, pos: prepared_pos, datestamp: prepared_datestamp, licences: prepared_licences };
-    const prepared_effective = commercialOnly ? new Map(prepared_active.map((e) => [e.station_id, releaseEffectiveSet(policy, e, commercialBasis)])) : null;
+    const policy = new Map<IndexEntry, StoredEntry>();
+    const policyContext: ReleasePolicyContext = {
+        header: prepared_header, source: prepared_source, pos: prepared_pos, datestamp: prepared_datestamp, licences: prepared_licences, policy,
+    };
+    const prepared_effective = commercialOnly ? new Map(prepared_active.map((e) => [e.station_id, releaseEffectiveSet(policyContext, e, commercialBasis)])) : null;
 
-    return { authenticHeader: header, entries, eager, cache, header: prepared_header, commercialOnly: prepared_commercialOnly, commercialBasis: prepared_commercialBasis, historicalPolicy: prepared_historicalPolicy, source: prepared_source, lru: prepared_lru, datestamp: prepared_datestamp, created: prepared_created, format_version: prepared_format_version, concept_doi: prepared_concept_doi, zenodo_version_doi: prepared_zenodo_version_doi, source_versions: prepared_source_versions, build_commit: prepared_build_commit, changelog_url: prepared_changelog_url, files: prepared_files, pos: prepared_pos, active: prepared_active, byId: prepared_byId, tombById: prepared_tombById, alias: prepared_alias, subs: prepared_subs, conventions: prepared_conventions, licences: prepared_licences, effective: prepared_effective };
+    return { authenticHeader: header, entries, eager, cache, policy, header: prepared_header, commercialOnly: prepared_commercialOnly, commercialBasis: prepared_commercialBasis, historicalPolicy: prepared_historicalPolicy, source: prepared_source, lru: prepared_lru, datestamp: prepared_datestamp, created: prepared_created, format_version: prepared_format_version, concept_doi: prepared_concept_doi, zenodo_version_doi: prepared_zenodo_version_doi, source_versions: prepared_source_versions, build_commit: prepared_build_commit, changelog_url: prepared_changelog_url, files: prepared_files, pos: prepared_pos, active: prepared_active, byId: prepared_byId, tombById: prepared_tombById, alias: prepared_alias, subs: prepared_subs, conventions: prepared_conventions, licences: prepared_licences, effective: prepared_effective };
 }
 
-function releaseDoc(context: ReleasePolicyContext, e: IndexEntry): JsonObject {
+function releaseDoc(context: ReleaseSourceContext, e: IndexEntry): JsonObject {
     const i = context.pos.get(e);
     if (i === undefined) throw new InvalidReleaseError(`station ${e.station_id} is not an entry of release ${context.datestamp}`);
     return context.source.doc(e, i);
 }
 
-function releasePolicyEntry(context: ReleasePolicyContext, e: IndexEntry): void {
+function releasePolicyEntry(context: ReleasePolicyContext, e: IndexEntry): StoredEntry {
     const presence = e.indexPresence;
-    if (!presence || e.policyHydrated || presence.own !== "base" && presence.bins && presence.fallback.every(Boolean) && presence.retained?.length === 2) return;
+    if (!presence || presence.own !== "base" && presence.bins && presence.fallback.every(Boolean) && presence.retained?.length === 2) return e.stored;
+    const cached = context.policy.get(e);
+    if (cached !== undefined) return cached;
     const header = parseHeader(context.header);
     const doc = releaseDoc(context, e);
     const actual = indexDoc(doc, header, e.offset, e.length,
         new Set(header.conventions.map(c => String(c["convention_id"]))),
         new Set(header.licences.map(l => String(l["licence_id"]))));
-    e.stored = { ...e.stored, subordinate_offsets: presence.own === "base" ? actual.stored.subordinate_offsets : e.stored.subordinate_offsets,
+    const result = { ...e.stored, subordinate_offsets: presence.own === "base" ? actual.stored.subordinate_offsets : e.stored.subordinate_offsets,
         ...(!presence.retained?.includes("subordinate_offset_alternatives") && actual.stored.subordinate_offset_alternatives ? {subordinate_offset_alternatives: actual.stored.subordinate_offset_alternatives} : {}),
         ...(!presence.retained?.includes("prediction_profiles") && actual.stored.prediction_profiles ? {prediction_profiles: actual.stored.prediction_profiles} : {}),
         sets: e.stored.sets.map((cs, i) => ({ ...cs,
             fallback: presence.fallback[i] ? cs.fallback : actual.stored.sets[i]?.fallback ?? null,
             current_bins: presence.bins ? cs.current_bins : actual.stored.sets[i]?.current_bins ?? [],
         })) };
-    e.policyHydrated = true;
+    context.policy.set(e, result);
+    return result;
 }
 
 function releaseCommercial(licences: readonly Licence[], licenceId: string | null): boolean {
@@ -1248,8 +1255,7 @@ function releaseCommercial(licences: readonly Licence[], licenceId: string | nul
 }
 
 function releaseEffectiveSet(context: ReleasePolicyContext, e: IndexEntry, commercialBasis: "strict" | "as_published_upstream"): StoredSet | null {
-    releasePolicyEntry(context, e);
-    const sets = e.stored.sets;
+    const sets = releasePolicyEntry(context, e).sets;
     const rec = e.recommended_set_id === null ? undefined : sets.find((cs) => cs.set_id === e.recommended_set_id);
     if (!rec) return null;
     const eligible = (cs: StoredSet) => releaseCommercial(context.licences, cs.licence_id) && (commercialBasis !== 'strict' || cs.fallback?.['reason'] !== 'licence_reading');
@@ -1346,6 +1352,7 @@ export class Release {
     readonly #licences: readonly Licence[];
     /** commercial_only: station_id -> its effective recommended set (or null); null without it. */
     readonly #effective: Map<string, StoredSet | null> | null;
+    readonly #policy: Map<IndexEntry, StoredEntry>;
     readonly #cache: Map<string, Station | Tombstone>;
     readonly #lru: number;
     #closed = false;
@@ -1381,6 +1388,7 @@ export class Release {
         this.#conventions = fields.conventions;
         this.#licences = fields.licences;
         this.#effective = fields.effective;
+        this.#policy = fields.policy;
         this.#cache = fields.cache;
         sourceReceivers.set(this, {
             open: () => this.#open(),
@@ -1423,7 +1431,7 @@ _betterHistoricalPath(station: Station): boolean {
     this.#open(); const e=this.#byId.get(station.station_id);
     if(!e)return false;
     const rid=this._recommendedId(e);
-    return e.stored.sets.some(cs=>cs.set_id===rid&&cs.qc_status!==null&&WITH_CONSTANTS.has(cs.qc_status))
+    return this.#stored(e).sets.some(cs=>cs.set_id===rid&&cs.qc_status!==null&&WITH_CONSTANTS.has(cs.qc_status))
         ||this.#ordinaryPaths(e,{country:null,type:null,kind:null,source:null,sourceType:null,includeFlagged:false,includeFallback:false}).length>0;
 }
 async heights(station: Station|string, options: prediction.HeightWindowOptions): Promise<HeightSeries> { this.#open(); return (await import('./predict/engine.js')).heights(this,station,options); }
@@ -1449,16 +1457,16 @@ get historicalOffsetsPolicy()
         return true;
     }
     #historicalEligible(e: IndexEntry, paths: readonly StoredSet[]): boolean {
-        this.#policyEntry(e);
-        const own = e.stored.subordinate_offsets;
+        const stored = this.#stored(e);
+        const own = stored.subordinate_offsets;
         if (!own?.['offset_id'] || this.#historicalPolicy === 'exclude') return false;
         const rid = this._recommendedId(e);
-        if (e.stored.sets.some(cs => cs.set_id === rid && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status)) || paths.length > 0) return false;
+        if (stored.sets.some(cs => cs.set_id === rid && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status)) || paths.length > 0) return false;
         const reference = this.#byId.get(str(own,'reference_station_id') ?? '');
-        if (reference) this.#policyEntry(reference);
-        const cs = reference?.stored.sets.find(cs => cs.source === 'noaa' && cs.quantity === 'water_level' && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status));
-        if (!cs || cs.qc_status !== 'ok' || cs.fallback !== null || !cs.set_id?.startsWith(`${reference?.station_id}/`)) return false;
-        const raw = objects(this.#doc(reference as IndexEntry),'constant_sets').find(r => r['set_id'] === cs.set_id);
+        if (!reference) return false;
+        const cs = this.#stored(reference).sets.find(cs => cs.source === 'noaa' && cs.quantity === 'water_level' && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status));
+        if (!cs || cs.qc_status !== 'ok' || cs.fallback !== null || !cs.set_id?.startsWith(`${reference.station_id}/`)) return false;
+        const raw = objects(this.#doc(reference),'constant_sets').find(r => r['set_id'] === cs.set_id);
         const binding = obj(obj(own,'provenance'),'reference_binding');
         if (!raw || raw['source_record_id'] !== binding?.['noaa_id']) return false;
         if (this.#commercialOnly && (!this.#commercial(str(own,'licence_id')) || !this.#commercial(cs.licence_id))) return false;
@@ -1475,15 +1483,14 @@ get historicalOffsetsPolicy()
         } catch(error) {if(error instanceof X.OpenTideConstantsError)return false;throw error;}
     }
     #ordinaryPaths(e: IndexEntry, f: CheckedFilters): StoredSet[] {
-        this.#policyEntry(e);
-        const paths = e.stored.sets.filter(cs => this.#setEligible(cs,f));
-        if (!e.stored.subordinate_offsets?.['offset_id']) {
+        const stored = this.#stored(e);
+        const paths = stored.sets.filter(cs => this.#setEligible(cs,f));
+        if (!stored.subordinate_offsets?.['offset_id']) {
             const reference = this.#byId.get(e.reference_station_id ?? '');
-            if (reference) this.#policyEntry(reference);
-            const cs = reference?.stored.sets.find(cs => cs.source === 'noaa' && cs.quantity === 'water_level' && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status));
+            const cs = reference && this.#stored(reference).sets.find(cs => cs.source === 'noaa' && cs.quantity === 'water_level' && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status));
             if (cs && this.#setEligible(cs,f,e.offsets_licence_id)) paths.push(cs);
         }
-        for (const wrapper of e.stored.subordinate_offset_alternatives ?? []) {
+        for (const wrapper of stored.subordinate_offset_alternatives ?? []) {
             const off = wrapper.offsets, licence = str(off, 'licence_id');
             const policy: StoredSet = {set_id: null, source: str(off, 'source'), source_type: str(off, 'source_type'),
                 quantity: 'water_level', qc_status: Object.hasOwn(off, 'qc_status') ? str(off, 'qc_status') : 'ok',
@@ -1493,12 +1500,12 @@ get historicalOffsetsPolicy()
             const cs = reference && this.#retainedReferenceSet(reference);
             if (cs && this.#setEligible(cs, f, licence)) paths.push({...cs, source: str(off, 'source') || cs.source, source_type: str(off, 'source_type') || cs.source_type});
         }
-        for (const off of e.stored.current_offsets) {
+        for (const off of stored.current_offsets) {
             const reference = this.#byId.get(str(off,'reference_station_id') ?? '');
-            if (reference) this.#policyEntry(reference);
+            const referenceStored = reference && this.#stored(reference);
             const bin = num(off,'bin'), refBin = num(off,'reference_bin');
             if (bin === null || refBin === null || !Number.isSafeInteger(bin) || !Number.isSafeInteger(refBin) || bin < 1 || refBin < 1) continue;
-            const cs = reference?.stored.sets.find(cs => cs.quantity === 'current' && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status) && cs.current_bins.includes(refBin));
+            const cs = referenceStored?.sets.find(cs => cs.quantity === 'current' && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status) && cs.current_bins.includes(refBin));
             if (cs && this.#setEligible(cs,f,str(off,'licence_id'))) paths.push(cs);
         }
         return paths;
@@ -1507,7 +1514,10 @@ get historicalOffsetsPolicy()
         if (f.country !== null && e.country !== f.country || f.type !== null && en(e.type,STATION_TYPE_VALUES) !== f.type || f.kind !== null && en(e.kind,KINDS) !== f.kind) return false;
         const paths: (StoredSet | JsonObject)[] = this.#ordinaryPaths(e,f);
         const defaultPaths = this.#ordinaryPaths(e,{...f,includeFlagged:false,includeFallback:false});
-        if (this.#historicalEligible(e,defaultPaths) && e.stored.subordinate_offsets) paths.push(e.stored.subordinate_offsets);
+        if (this.#historicalEligible(e,defaultPaths)) {
+            const offsets = this.#stored(e).subordinate_offsets;
+            if (offsets) paths.push(offsets);
+        }
         return paths.some(cs => (f.source === null || cs.source === f.source) && (f.sourceType === null || en(cs.source_type,SOURCE_TYPES) === f.sourceType));
     }
 
@@ -1529,9 +1539,8 @@ get historicalOffsetsPolicy()
 
     /** Match prediction's constantSets ordering without materializing Station models during discovery. */
     #retainedReferenceSet(reference: IndexEntry): StoredSet | undefined {
-        this.#policyEntry(reference);
         const recommended = this._recommendedId(reference);
-        return reference.stored.sets
+        return this.#stored(reference).sets
             .filter(cs => cs.source === OFFSETS_SOURCE && cs.quantity === 'water_level' && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status))
             .sort((a, b) => Number(b.set_id === recommended) - Number(a.set_id === recommended) || cmp(a.set_id ?? '', b.set_id ?? ''))[0];
     }
@@ -1547,19 +1556,19 @@ get historicalOffsetsPolicy()
     #tideSourceLicences(e: IndexEntry, offsets: JsonObject | null = null): string[] {
         const eff = offsets === null ? this.#effective?.get(e.station_id) ?? null : null;
         if (eff !== null) return eff.licence_id === null ? [] : [eff.licence_id];
-        const refId = offsets === null ? e.stored.reference_station_id : str(offsets, 'reference_station_id');
+        const refId = offsets === null ? e.reference_station_id : str(offsets, 'reference_station_id');
         const licence = offsets === null ? e.offsets_licence_id : str(offsets, 'licence_id');
         if (refId === null && licence === null) return [];
         const ref = refId === null ? undefined : this.#byId.get(refId);
         if (!ref) return [];
-        this.#policyEntry(ref);
+        const refSets = this.#stored(ref).sets;
         const strict = this.#commercialOnly && this.#commercialBasis === 'strict';
         const recommended = this._recommendedId(ref);
-        const refSet = strict ? ref.stored.sets
+        const refSet = strict ? refSets
             .filter(cs => cs.source === OFFSETS_SOURCE && cs.quantity === 'water_level' && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status)
                 && cs.fallback?.['reason'] !== 'licence_reading' && this.#commercial(cs.licence_id))
             .sort((a, b) => Number(b.set_id === recommended) - Number(a.set_id === recommended) || cmp(a.set_id ?? '', b.set_id ?? ''))[0]
-            : offsets !== null ? this.#retainedReferenceSet(ref) : ref.stored.sets.find((cs) => cs.source === OFFSETS_SOURCE && en(cs.quantity, QUANTITIES) === "water_level"
+            : offsets !== null ? this.#retainedReferenceSet(ref) : refSets.find((cs) => cs.source === OFFSETS_SOURCE && en(cs.quantity, QUANTITIES) === "water_level"
                 && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status));
         if (!refSet || refSet.licence_id === null) return [];
         const out = [refSet.licence_id, ...(licence ? [licence] : [])];
@@ -1609,8 +1618,9 @@ get historicalOffsetsPolicy()
     }
 
     /** Fill only uncached policy summaries through the existing checked lazy read; no full station is retained. */
-    #policyEntry(e: IndexEntry): void {
-        releasePolicyEntry({ header: this.#header, source: this.#source, pos: this.#pos, datestamp: this.datestamp, licences: this.#licences }, e);
+    #stored(e: IndexEntry): StoredEntry {
+        return releasePolicyEntry({ header: this.#header, source: this.#source, pos: this.#pos, datestamp: this.datestamp,
+            licences: this.#licences, policy: this.#policy }, e);
     }
 
     #station(e: IndexEntry): Station {
@@ -1749,7 +1759,6 @@ get historicalOffsetsPolicy()
         const { f, limit, match, q } = validateSearchOptions(options);
         const ranked: [number, string, IndexEntry][] = [];
         for (const e of this.#active) {
-            if (!this.#matches(e, f)) continue;
             const n = e.name_folded;
             let r: number;
             if (n === q) r = 0;
@@ -1761,8 +1770,13 @@ get historicalOffsetsPolicy()
             ranked.push([r, n, e]);
         }
         ranked.sort((a, b) => a[0] - b[0] || cmp(a[1], b[1]) || cmp(a[2].station_id, b[2].station_id));
-        const hits = limit === null ? ranked : ranked.slice(0, limit);
-        return Object.freeze(hits.map((h) => this.#station(h[2])));
+        const hits: Station[] = [];
+        for (const [, , entry] of ranked) {
+            if (!this.#matches(entry, f)) continue;
+            hits.push(this.#station(entry));
+            if (hits.length === limit) break;
+        }
+        return Object.freeze(hits);
     }
 
     /** Stations inside inclusive bounds, ordered by station_id. West > east crosses the date line. */
@@ -1780,24 +1794,29 @@ get historicalOffsetsPolicy()
         return Object.freeze(hits.map((e) => this.#station(e)));
     }
 
-    #distances(lat: number, lon: number, maxKm: number | null, f: CheckedFilters): [number, IndexEntry][] {
+    #distances(lat: number, lon: number, maxKm: number | null, f: CheckedFilters, limit: number | null): [number, IndexEntry][] {
         const band = maxKm === null ? Infinity : maxKm / (EARTH_R_KM * DEG) + 1e-9;
         const hits: [number, IndexEntry][] = [];
         for (const e of this.#active) {
-            if (e.lat === null || e.lon === null || Math.abs(e.lat - lat) > band || !this.#matches(e, f)) continue;
+            if (e.lat === null || e.lon === null || Math.abs(e.lat - lat) > band) continue;
             const d = haversine(lat, lon, e.lat, e.lon);
             if (maxKm === null || d <= maxKm) hits.push([d, e]);
         }
         hits.sort((a, b) => a[0] - b[0] || cmp(a[1].station_id, b[1].station_id));
-        return hits;
+        const eligible: [number, IndexEntry][] = [];
+        for (const hit of hits) {
+            if (!this.#matches(hit[1], f)) continue;
+            eligible.push(hit);
+            if (eligible.length === limit) break;
+        }
+        return eligible;
     }
 
     /** Stations within radiusKm (great-circle), nearest first. */
     near(options: NearOptions): readonly Nearby<Station>[] {
         this.#open();
         const { lat, lon, radius, limit, f } = validateNearOptions(options);
-        let hits = this.#distances(lat, lon, radius, f);
-        if (limit !== null) hits = hits.slice(0, limit);
+        const hits = this.#distances(lat, lon, radius, f, limit);
         return Object.freeze(hits.map(([d, e]) => nearbyOf(this.#station(e), d)));
     }
 
@@ -1805,7 +1824,7 @@ get historicalOffsetsPolicy()
     nearest(options: NearestOptions): Nearby<Station> | null {
         this.#open();
         const { lat, lon, max, f } = validateNearestOptions(options);
-        const hits = this.#distances(lat, lon, max, f);
+        const hits = this.#distances(lat, lon, max, f, 1);
         const h = hits[0];
         return h ? nearbyOf(this.#station(h[1]), h[0]) : null;
     }
@@ -1893,8 +1912,7 @@ get historicalOffsetsPolicy()
 
     #addAttribution(ids: Set<string>, station: Station | null): void {
         const e = this.#attributionEntry(station);
-        this.#policyEntry(e);
-        for (const wrapper of e.stored.subordinate_offset_alternatives ?? []) {
+        for (const wrapper of this.#stored(e).subordinate_offset_alternatives ?? []) {
             for (const id of this.#tideSourceLicences(e, wrapper.offsets)) ids.add(id);
         }
         if (this.#effective !== null) {

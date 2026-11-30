@@ -1,14 +1,24 @@
 import {
-    InvalidArgumentError, OpenTideConstantsError,
-    type OpenTideConstants, type Station, type HeightOptions, type CurrentOptions,
+    OpenTideConstantsError,
+    type OpenTideConstants, type Release, type Station,
     type HeightSeries, type ExtremeList, type CurrentSeries, type CurrentEventList,
 } from "../index.js";
 import document from "./openapi.json" with { type: "json" };
 import { collectAttribution } from "../release.js";
+import { planNativeRoute, planPrediction, planStations, type NativeRoutePlan } from "./plan.js";
 
 export interface RouteContext {
     getClient(): Promise<OpenTideConstants>;
 }
+
+/** @internal Choose a pinned owner for the plan; the Worker may suspend for a station row. */
+export interface PlannedRouteContext {
+    getRelease(): Promise<Release>;
+    defer?(error: unknown): boolean;
+}
+
+/** @internal Shared route planning entry used by both execution environments. */
+export const planRoute = planNativeRoute;
 
 type Prediction = HeightSeries | ExtremeList | CurrentSeries | CurrentEventList;
 
@@ -102,186 +112,123 @@ function encError(error: unknown): unknown {
     return { ok: false, error: { code: error.code, message: error.message, fields: finite(fields) } };
 }
 
-function metadata(client: OpenTideConstants | undefined, stations?: readonly (Station | null)[], attribution?: string): HeadersInit {
-    if (client === undefined) return {};
+function metadata(release: Release | undefined, stations?: readonly (Station | null)[], attribution?: string): HeadersInit {
+    if (release === undefined) return {};
     return {
-        Attribution: encodeURIComponent(attribution ?? client.attribution(stations)),
-        DATESTAMP: client.release.datestamp,
+        Attribution: encodeURIComponent(attribution ?? release.attribution(stations)),
+        DATESTAMP: release.datestamp,
     };
 }
 
-async function reply(context: RouteContext, run: (client: OpenTideConstants, selected: (Station | null)[], setAttribution: (text: string) => void) => Promise<unknown> | unknown): Promise<Response> {
-    let client: OpenTideConstants | undefined;
+async function reply(context: PlannedRouteContext, run: (release: Release, selected: (Station | null)[], setAttribution: (text: string) => void) => Promise<unknown> | unknown): Promise<Response> {
+    let release: Release | undefined;
     let attribution: string | undefined;
     const selected: (Station | null)[] = [];
     try {
-        client = await context.getClient();
-        return Response.json({ ok: true, result: finite(await run(client, selected, text => { attribution = text; })) }, { headers: metadata(client, selected, attribution) });
+        release = await context.getRelease();
+        return Response.json({ ok: true, result: finite(await run(release, selected, text => { attribution = text; })) }, { headers: metadata(release, selected, attribution) });
     } catch (error) {
-        return Response.json(encError(error), { status: 400, headers: metadata(client, selected) });
+        if (context.defer?.(error)) throw error;
+        return Response.json(encError(error), { status: 400, headers: metadata(release, selected) });
     }
 }
 
-function params(request: Request): URLSearchParams {
+function plannedContext(context: RouteContext): PlannedRouteContext {
+    return { getRelease: async () => (await context.getClient()).release };
+}
+
+function requestQuery(request: Request): URLSearchParams {
     return new URL(request.url).searchParams;
 }
 
-function required(query: URLSearchParams, name: string): string {
-    const value = query.get(name);
-    if (value === null || value.trim() === "") throw new InvalidArgumentError(`${name} is required`);
-    return value;
-}
-
-function number(query: URLSearchParams, name: string): number {
-    return Number(required(query, name));
-}
-
-function timestamp(query: URLSearchParams, name: string): Date {
-    const value = required(query, name);
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) {
-        throw new InvalidArgumentError(`${name} must be an ISO 8601 timestamp with an explicit offset`);
-    }
-    return new Date(value);
-}
-
-export async function openapi(_request: Request, context: RouteContext): Promise<Response> {
-    let client: OpenTideConstants | undefined;
-    try {
-        client = await context.getClient();
-        return Response.json(document, { headers: metadata(client, []) });
-    } catch (error) {
-        return Response.json(encError(error), { status: 400, headers: metadata(client, []) });
-    }
-}
-
-export async function stations(request: Request, context: RouteContext): Promise<Response> {
-    return reply(context, (client, selected, setAttribution) => {
-        const query = params(request);
-        const search = query.has("q"), bbox = query.has("bbox");
-        const near = query.has("lat") || query.has("lon") || query.has("radius_km");
-        if (Number(search) + Number(bbox) + Number(near) > 1) {
-            throw new InvalidArgumentError("choose search, near or bbox");
+/** @internal The installed server and bounded Worker run the same parsed plan. */
+export async function executeRoute(plan: NativeRoutePlan, context: PlannedRouteContext): Promise<Response> {
+    if (plan.kind === "openapi") {
+        let release: Release | undefined;
+        try {
+            release = await context.getRelease();
+            return Response.json(document, { headers: metadata(release, []) });
+        } catch (error) {
+            if (context.defer?.(error)) throw error;
+            return Response.json(encError(error), { status: 400, headers: metadata(release, []) });
         }
-        const limit = query.has("limit") ? number(query, "limit") : undefined;
-        if (near) {
-            const hits = client.near({
-                lat: number(query, "lat"), lon: number(query, "lon"),
-                radiusKm: number(query, "radius_km"), limit,
-            });
-            selected.push(...hits.map(hit => hit.station));
-            return { station_ids: hits.map(hit => hit.station.station_id), distance_km: hits.map(hit => hit.distance_km) };
+    }
+    return reply(context, async (release, selected, setAttribution) => {
+        if (plan.kind === "station") {
+            const found = release.station(plan.id);
+            if (found !== null) selected.push(found);
+            return { station: encStation(found) };
         }
-        if (bbox) {
-            const values = required(query, "bbox").split(",");
-            if (values.length !== 4 || values.some(value => value.trim() === "")) {
-                throw new InvalidArgumentError("bbox requires west,south,east,north");
+        if (plan.kind === "prediction") {
+            const target = plan.target();
+            const found = "id" in target ? release.station(target.id) : release.nearest(target.nearest)?.station ?? null;
+            if (found === null) return { prediction: null };
+            selected.push(found);
+            const { height, current, stepS, includeUnits } = plan.options();
+            let result: Prediction;
+            switch (plan.operation) {
+                case "timeline": result = await release.heights(found, { ...height, stepS }); break;
+                case "extremes": result = await release.extremes(found, height); break;
+                case "currents": result = await release.currents(found, { ...current, stepS }); break;
+                case "current-events": result = await release.currentEvents(found, current); break;
             }
-            const [west, south, east, north] = values.map(Number);
-            const found = client.bbox({ west, south, east, north, limit });
-            selected.push(...found);
-            return { station_ids: found.map(station => station.station_id) };
+            return { prediction: encPrediction(result, includeUnits) };
         }
-        if (!search && limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
-            throw new InvalidArgumentError(`limit must be an integer of 1 or more, or null; got ${JSON.stringify(limit)}`);
+        const discovery = plan.discovery();
+        if (discovery.kind === "near") {
+            const nearby = release.near(discovery.options);
+            selected.push(...nearby.map(hit => hit.station));
+            return { station_ids: nearby.map(hit => hit.station.station_id), distance_km: nearby.map(hit => hit.distance_km) };
         }
-        if (search) {
-            const found = client.search({ name: required(query, "q"), limit });
+        if (discovery.kind === "search" || discovery.kind === "bbox") {
+            const found = discovery.kind === "search" ? release.search(discovery.options) : release.bbox(discovery.options);
             selected.push(...found);
             return { station_ids: found.map(station => station.station_id) };
         }
         const station_ids: string[] = [];
-        const attribution = collectAttribution(client.release);
-        for (const station of client.iterStations()) {
-            station_ids.push(station.station_id);
-            attribution.add(station);
-            if (limit !== undefined && station_ids.length === limit) break;
+        const attribution = collectAttribution(release);
+        for (const found of release.iterStations()) {
+            station_ids.push(found.station_id);
+            attribution.add(found);
+            if (discovery.limit !== undefined && station_ids.length === discovery.limit) break;
         }
         setAttribution(attribution.text());
         return { station_ids };
     });
 }
 
-export async function station(_request: Request, context: RouteContext, id: string): Promise<Response> {
-    return reply(context, (client, selected) => {
-        const found = client.station(id);
-        if (found !== null) selected.push(found);
-        return { station: encStation(found) };
-    });
+export async function openapi(_request: Request, context: RouteContext): Promise<Response> {
+    return executeRoute({ kind: "openapi" }, plannedContext(context));
 }
 
-type Operation = "extremes" | "timeline" | "currents" | "current-events";
+export async function stations(request: Request, context: RouteContext): Promise<Response> {
+    return executeRoute(planStations(requestQuery(request)), plannedContext(context));
+}
 
-async function predict(request: Request, context: RouteContext, operation: Operation, id?: string): Promise<Response> {
-    return reply(context, async (client, used) => {
-        const query = params(request);
-        const selected = id === undefined ? client.nearest({
-            lat: number(query, "lat"), lon: number(query, "lon"),
-            ...(query.has("radius_km") ? { maxKm: number(query, "radius_km") } : {}),
-        })?.station ?? null : client.station(id);
-        if (selected === null) return { prediction: null };
-        used.push(selected);
-        const window = { start: timestamp(query, "from"), stop: timestamp(query, "to") };
-        const units = query.get("units") ?? undefined;
-        const stepS = query.has("step") ? number(query, "step") : undefined;
-        if (operation === "timeline" && stepS === undefined) throw new InvalidArgumentError("timeline requires step in seconds");
-        if ((operation === "extremes" || operation === "current-events") && stepS !== undefined) {
-            throw new InvalidArgumentError("step applies to timeline and currents");
-        }
-        const current = operation === "currents" || operation === "current-events";
-        if (current && query.has("datum")) throw new InvalidArgumentError("datum applies to height predictions");
-        if (!current && query.has("bin")) throw new InvalidArgumentError("bin applies to current predictions");
-        const heightOptions = {
-            ...window, datum: query.get("datum") ?? undefined, units: units as HeightOptions["units"],
-            setId: query.get("set_id") ?? undefined, offsetId: query.get("offset_id") ?? undefined,
-            profile: (query.get("profile") ?? undefined) as HeightOptions["profile"],
-        };
-        const currentOptions = {
-            ...window, units: units as CurrentOptions["units"], setId: query.get("set_id") ?? undefined,
-            profile: (query.get("profile") ?? undefined) as CurrentOptions["profile"],
-            ...(query.has("bin") ? { binNumber: number(query, "bin") } : {}),
-        };
-        const result = operation === "timeline" ? await client.heights(selected, { ...heightOptions, stepS }) :
-            operation === "extremes" ? await client.extremes(selected, heightOptions) :
-                operation === "currents" ? await client.currents(selected, { ...currentOptions, stepS }) :
-                    await client.currentEvents(selected, currentOptions);
-        return { prediction: encPrediction(result, query.has("units")) };
-    });
+export async function station(_request: Request, context: RouteContext, id: string): Promise<Response> {
+    return executeRoute({ kind: "station", id }, plannedContext(context));
 }
 
 export async function stationExtremes(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return predict(request, context, "extremes", id);
+    return executeRoute(planPrediction(requestQuery(request), "extremes", id), plannedContext(context));
 }
 export async function stationTimeline(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return predict(request, context, "timeline", id);
+    return executeRoute(planPrediction(requestQuery(request), "timeline", id), plannedContext(context));
 }
 export async function positionExtremes(request: Request, context: RouteContext): Promise<Response> {
-    return predict(request, context, "extremes");
+    return executeRoute(planPrediction(requestQuery(request), "extremes"), plannedContext(context));
 }
 export async function positionTimeline(request: Request, context: RouteContext): Promise<Response> {
-    return predict(request, context, "timeline");
+    return executeRoute(planPrediction(requestQuery(request), "timeline"), plannedContext(context));
 }
 export async function stationCurrents(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return predict(request, context, "currents", id);
+    return executeRoute(planPrediction(requestQuery(request), "currents", id), plannedContext(context));
 }
 export async function stationCurrentEvents(request: Request, context: RouteContext, id: string): Promise<Response> {
-    return predict(request, context, "current-events", id);
+    return executeRoute(planPrediction(requestQuery(request), "current-events", id), plannedContext(context));
 }
 
 export async function handleRoute(request: Request, context: RouteContext): Promise<Response | null> {
-    if (request.method !== "GET") return null;
-    const path = new URL(request.url).pathname;
-    if (path === "/openapi.json") return openapi(request, context);
-    if (path === "/stations") return stations(request, context);
-    if (path === "/extremes") return positionExtremes(request, context);
-    if (path === "/timeline") return positionTimeline(request, context);
-    const match = /^\/stations\/([^/]+)(?:\/(extremes|timeline|currents|current-events))?$/.exec(path);
-    if (!match) return null;
-    const id = decodeURIComponent(match[1]);
-    switch (match[2]) {
-        case "extremes": return stationExtremes(request, context, id);
-        case "timeline": return stationTimeline(request, context, id);
-        case "currents": return stationCurrents(request, context, id);
-        case "current-events": return stationCurrentEvents(request, context, id);
-        default: return station(request, context, id);
-    }
+    const plan = planRoute(request);
+    return plan === null ? null : executeRoute(plan, plannedContext(context));
 }
