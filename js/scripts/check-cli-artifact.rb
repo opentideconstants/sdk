@@ -8,12 +8,12 @@ require "socket"
 require "timeout"
 require "tmpdir"
 
-RELEASE = "20261129".freeze
+RELEASE = "20261130".freeze
 DATA_SHA256 = {
-    "jsonl" => "84ec150edcdbaab6ed977580cd7c493d4faef3d0f4c8777209cc41e7cafd813f",
-    "jsonl.gz" => "45348d564422ea4e4a3d1feb3fe5f1669d80829517c9eca17f1f2ec883d6d709",
-    "meta.json" => "f4cf18ea3ece24974a2a347d7d869df1bed323cba3df523fcc500c0790d5b163",
-    "sha256" => "c41e18bee6ad739a73086c9ae52f1f58737103e6cd88bdd50c8e6b6237b4cf46",
+    "jsonl" => "815383719e1dc4b04e051089e235df5118b80e35f81be6eec0843d0c334a160d",
+    "jsonl.gz" => "ebcf1e4999f6a8ae4f3caec1c8f907a1369d3d26db4e546dd2da60be7f7390fc",
+    "meta.json" => "252249380e95df2d5cf42df7147555d4c0a25e0e8268d294e0dfae1f15d5f354",
+    "sha256" => "e69a3b073d16c8b8558851a0a12c19b625c7e3f5aab73ac2fffd9e5952285994",
 }.freeze
 TIDE = "OTC-ee4593cd".freeze
 CURRENT = "OTC-0034ae14".freeze
