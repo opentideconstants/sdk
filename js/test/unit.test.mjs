@@ -1668,3 +1668,35 @@ test("commercialOnly is a boolean; undefined is false; anything else, null inclu
         await c.close();
     }
 });
+
+test("strict commercial profile fallback keeps the request without claiming a binding", async () => {
+    const cases = JSON.parse(fs.readFileSync(new URL("../../conformance/cases/predict-commercial-only.json", import.meta.url), "utf8")).cases;
+    const { steps } = cases.find(({ id }) => id === "predict-commercial-only/followup-profile-strict");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "otc-strict-profile-"));
+    let client;
+    try {
+        for (const step of steps.filter(({ driver }) => driver === "write")) {
+            fs.writeFileSync(path.join(dir, path.basename(step.path)), step.text);
+        }
+        client = await otc.OpenTideConstants.open({
+            file: path.join(dir, path.basename(steps[2].args.file)), mode: "stream",
+            commercialOnly: true, commercialBasis: "strict",
+        });
+        const { station_id: id, times } = steps[3].args;
+        const { start, stop } = steps[5].args;
+        const dates = times.map((time) => new Date(time));
+        const heights = await client.heightsAt(id, dates);
+        const extremes = await client.extremes(id, { start: new Date(start), stop: new Date(stop) });
+        const fields = (result) => [result.requested_profile, result.resolved_profile,
+            result.selection_status, result.selection_evidence, result.source];
+        for (const result of [heights, extremes]) {
+            assert.deepEqual(fields(result), ["observed-best", null, "unmeasured", null, "gesla-fit"]);
+        }
+        const explicit = await client.heightsAt(id, dates, { setId: heights.set_id });
+        assert.deepEqual(fields(explicit), [null, null, null, null, "gesla-fit"]);
+        assert.deepEqual(explicit.items, heights.items);
+    } finally {
+        await client?.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
