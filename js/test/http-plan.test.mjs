@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { closeSync, openSync, readSync } from "node:fs";
 import { readFile, open } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -195,4 +196,103 @@ test("indexed identity lookup reads only explicitly linked tombstones", async ()
     assert.deepEqual(resolvePublicStationId(release, "collision", "noaa"), { kind: "ambiguous" });
     assert.deepEqual(resolvePublicStationId(release, "loop", "noaa"), { kind: "missing" });
     assert.deepEqual(reads, ["OTC-T-0005", "OTC-T-0021", "OTC-T-0098", "OTC-T-0099"]);
+});
+
+async function boundedFixture(t, legacyBins = false) {
+    const { meta, index, jsonlSize, jsonlSha256 } = await fixture(t);
+    const base = specifier("");
+    const { queryPublicStations, usableIndex } = await import(new URL("release.js", base));
+    const { headerFromMeta, releaseFromJsonl } = await import(new URL("loader.js", base));
+    const { discoveryDocument } = await import(new URL("bgzf.js", base));
+    const header = headerFromMeta(meta);
+    let discovery = discoveryDocument(index);
+    if (legacyBins) {
+        discovery = JSON.parse(new TextDecoder().decode(index));
+        for (const entry of discovery.stations) for (const set of entry.sets) delete set.current_bins;
+    }
+    const entries = usableIndex(discovery, releaseDate, jsonlSha256, jsonlSize,
+        new Set(header.conventions.map((row) => row.convention_id)), new Set(header.licences.map((row) => row.licence_id)));
+    assert.ok(entries, "the release discovery index was verified");
+    const file = openSync(publicJsonl);
+    t.after(() => closeSync(file));
+    const reads = new Set();
+    const budget = fileRoot ? 32 : 8;
+    const reader = (offset, length) => {
+        reads.add(offset);
+        if (reads.size > budget) throw new Error("station reads exceed the Worker row budget");
+        const row = Buffer.alloc(length);
+        assert.equal(readSync(file, row, 0, length, offset), length);
+        return row;
+    };
+    const bounded = releaseFromJsonl(meta, null, { eager: false, files: [], index: { entries }, reader });
+    return { bounded, queryPublicStations, reads, budget };
+}
+
+test("late indexed pages match direct SDK order within the row budget", async (t) => {
+    const { bounded, queryPublicStations, reads, budget } = await boundedFixture(t);
+    const normal = await OpenTideConstants.open({ file: fileURLToPath(publicJsonl) });
+    t.after(() => normal.close());
+    const flags = { includeFlagged: true, includeFallback: true };
+    const requests = fileRoot ? [
+        [{ kind: "list", options: flags }, 40, 3],
+        [{ kind: "search", options: { ...flags, name: "harbor" } }, 40, 3],
+        [{ kind: "near", options: { ...flags, lat: 40.7, lon: -73.9, radiusKm: 1500 } }, 40, 3],
+        [{ kind: "bbox", options: { ...flags, west: -100, south: 20, east: -50, north: 60 } }, 40, 3],
+    ] : [
+        [{ kind: "list", options: flags }, 3, 1],
+        [{ kind: "search", options: { ...flags, name: "antimeridian" } }, 1, 1],
+        [{ kind: "near", options: { ...flags, lat: 0, lon: 180, radiusKm: 100 } }, 1, 1],
+        [{ kind: "bbox", options: { ...flags, west: 179, south: -1, east: -179, north: 1 } }, 1, 1],
+    ];
+    function firstPage(release, query, stop) {
+        const { kind, options } = query;
+        if (kind === "list") {
+            const stations = [];
+            for (const station of release.iterStations(options)) {
+                stations.push({ station });
+                if (stations.length === stop) break;
+            }
+            return stations;
+        }
+        if (kind === "near") return release.near({ ...options, limit: stop });
+        return release[kind]({ ...options, limit: stop }).map((station) => ({ station }));
+    }
+    const summary = (hits) => hits.map(({ station, distance_km }) => [station.station_id, distance_km]);
+    for (const [query, offset, length] of requests) {
+        reads.clear();
+        const expected = firstPage(normal.release, query, offset + length).slice(offset);
+        const actual = queryPublicStations === undefined
+            ? firstPage(bounded, query, offset + length).slice(offset)
+            : queryPublicStations(bounded, query, offset, length);
+        assert.equal(expected.length, length, query.kind);
+        assert.deepEqual(summary(actual), summary(expected), query.kind);
+        assert.ok(reads.size <= budget, query.kind);
+        t.diagnostic(`${query.kind} offset ${offset}: ${reads.size} rows for ${actual.length} results`);
+    }
+});
+
+if (fileRoot) test("indexed current-family discovery includes the verified offset-only station", async (t) => {
+    const { bounded, queryPublicStations, reads } = await boundedFixture(t);
+    const stationId = "OTC-0034ae14";
+    const options = { lat: 41.02167, lon: -72.12333, radiusKm: 0.01 };
+    const name = "Acabonack Hbr. ent., 0.6 mile ESE of";
+    const baseline = bounded.near({ ...options, kind: "current", limit: 1 });
+    assert.deepEqual(baseline, [], "the public SDK kind behavior stays the same");
+    reads.clear();
+    const results = queryPublicStations === undefined ? baseline :
+        queryPublicStations(bounded, { kind: "near", family: "current", options }, 0, 1);
+    assert.deepEqual(results.map((hit) => hit.station.station_id), [stationId]);
+    assert.equal(results[0].distance_km, 0);
+    assert.equal(results[0].station.kind, null);
+    const byName = queryPublicStations(bounded, { kind: "search", family: "current", options: { name, match: "exact" } }, 0, 1);
+    assert.deepEqual(byName.map((hit) => hit.station.station_id), [stationId]);
+    const bySource = queryPublicStations(bounded, { kind: "list", family: "current",
+        options: { country: "USA", source: "noaa-currents" } }, 0, 1);
+    assert.deepEqual(bySource.map((hit) => hit.station.station_id), [stationId]);
+    assert.ok(reads.size <= 8, `read ${reads.size} station rows`);
+    t.diagnostic(`three complementary current queries read ${reads.size} station rows`);
+    const legacy = await boundedFixture(t, true);
+    const legacyResults = queryPublicStations(legacy.bounded, { kind: "near", family: "current", options }, 0, 1);
+    assert.deepEqual(legacyResults.map((hit) => hit.station.station_id), [stationId]);
+    assert.equal(legacy.reads.size, 2, "verify the reference row when the compact index omits its bins");
 });

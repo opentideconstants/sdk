@@ -1107,6 +1107,7 @@ const MAX_LINKS = 16;
 const PREPARED_RELEASE = Symbol('private prepared Release fields');
 const OWNER_ARGUMENTS = Symbol('private authentic ownership prerequisites');
 const PUBLIC_STATION_ID = Symbol('private indexed public station identity');
+const PUBLIC_STATION_QUERY = Symbol('private indexed public station pagination');
 
 /** @internal An indexed HTTP identity lookup, with ambiguity distinct from absence. */
 export type PublicStationId =
@@ -1117,6 +1118,25 @@ export type PublicStationId =
 /** @internal Resolve exact IDs and aliases without materializing active stations. */
 export function resolvePublicStationId(release: Release, id: string, system?: string): PublicStationId {
     return release[PUBLIC_STATION_ID](id, system);
+}
+
+/** @internal The hosted API's page selection over the ordinary SDK query options. */
+export type PublicStationQuery = (
+    | { kind: "list"; options?: StationFilters }
+    | { kind: "search"; options: SearchOptions }
+    | { kind: "near"; options: NearOptions }
+    | { kind: "bbox"; options: BboxOptions }
+) & { family?: "tide" | "current" };
+
+/** @internal A page of materialized stations with distances on proximity queries. */
+export interface PublicStationHit {
+    readonly station: Station;
+    readonly distance_km?: number;
+}
+
+/** @internal Rank, filter and skip before decoding the rows returned on the page. */
+export function queryPublicStations(release: Release, query: PublicStationQuery, offset: number, limit: number): readonly PublicStationHit[] {
+    return release[PUBLIC_STATION_QUERY](query, offset, limit);
 }
 type OwnerArguments = Extract<C.SelectedArguments, { member_id: 'Release.reference_station' | 'Release.subordinates_of' | 'Release.attribution' }>;
 /** @internal Authentic ordered native ownership outcomes prepared outside validate_operation_arguments. */
@@ -1483,6 +1503,21 @@ get historicalOffsetsPolicy()
         }
         return true;
     }
+    #currentPath(offset: JsonObject, f: CheckedFilters): StoredSet | undefined {
+        const bin = num(offset, 'bin'), referenceBin = num(offset, 'reference_bin');
+        if (bin === null || referenceBin === null || !Number.isSafeInteger(bin) || !Number.isSafeInteger(referenceBin)
+            || bin < 1 || referenceBin < 1) return undefined;
+        const reference = this.#byId.get(str(offset, 'reference_station_id') ?? '');
+        if (reference === undefined) return undefined;
+        const presence = reference.indexPresence;
+        const available = presence && !presence.bins ? this.#stored(reference).sets : reference.stored.sets;
+        const index = available.findIndex(cs => cs.quantity === 'current' && cs.qc_status !== null
+            && WITH_CONSTANTS.has(cs.qc_status) && cs.current_bins.includes(referenceBin));
+        if (index === -1) return undefined;
+        const cs = presence && !presence.fallback[index] ? this.#stored(reference).sets[index] : available[index];
+        return this.#setEligible(cs, f, str(offset, 'licence_id')) ? cs : undefined;
+    }
+
     #historicalEligible(e: IndexEntry, paths: readonly StoredSet[]): boolean {
         const stored = this.#stored(e);
         const own = stored.subordinate_offsets;
@@ -1528,24 +1563,34 @@ get historicalOffsetsPolicy()
             if (cs && this.#setEligible(cs, f, licence)) paths.push({...cs, source: str(off, 'source') || cs.source, source_type: str(off, 'source_type') || cs.source_type});
         }
         for (const off of stored.current_offsets) {
-            const reference = this.#byId.get(str(off,'reference_station_id') ?? '');
-            const referenceStored = reference && this.#stored(reference);
-            const bin = num(off,'bin'), refBin = num(off,'reference_bin');
-            if (bin === null || refBin === null || !Number.isSafeInteger(bin) || !Number.isSafeInteger(refBin) || bin < 1 || refBin < 1) continue;
-            const cs = referenceStored?.sets.find(cs => cs.quantity === 'current' && cs.qc_status !== null && WITH_CONSTANTS.has(cs.qc_status) && cs.current_bins.includes(refBin));
-            if (cs && this.#setEligible(cs,f,str(off,'licence_id'))) paths.push(cs);
+            const cs = this.#currentPath(off, f);
+            if (cs) paths.push(cs);
         }
         return paths;
     }
-    #matches(e: IndexEntry, f: CheckedFilters): boolean {
+    #matches(e: IndexEntry, f: CheckedFilters, family?: PublicStationQuery["family"]): boolean {
         if (f.country !== null && e.country !== f.country || f.type !== null && en(e.type,STATION_TYPE_VALUES) !== f.type || f.kind !== null && en(e.kind,KINDS) !== f.kind) return false;
+        const sourceMatches = (cs: StoredSet | JsonObject) => (f.source === null || cs.source === f.source)
+            && (f.sourceType === null || en(cs.source_type, SOURCE_TYPES) === f.sourceType);
+        const presence = e.indexPresence;
+        if (family !== undefined && e.kind !== family) {
+            if (family !== "current" || e.kind !== null) return false;
+            const offsets = presence?.offsets === "sparse" ? objects(this.#doc(e), "current_offsets") : e.stored.current_offsets;
+            return offsets.some(offset => {
+                const cs = this.#currentPath(offset, f);
+                return cs !== undefined && sourceMatches(cs);
+            });
+        }
+        // An admitted ordinary set proves membership alone. Omitted fallback policy is never treated as absence.
+        if (e.stored.sets.some((cs, i) => (!presence || presence.fallback[i])
+            && this.#setEligible(cs, f) && sourceMatches(cs))) return true;
         const paths: (StoredSet | JsonObject)[] = this.#ordinaryPaths(e,f);
         const defaultPaths = this.#ordinaryPaths(e,{...f,includeFlagged:false,includeFallback:false});
         if (this.#historicalEligible(e,defaultPaths)) {
             const offsets = this.#stored(e).subordinate_offsets;
             if (offsets) paths.push(offsets);
         }
-        return paths.some(cs => (f.source === null || cs.source === f.source) && (f.sourceType === null || en(cs.source_type,SOURCE_TYPES) === f.sourceType));
+        return paths.some(sourceMatches);
     }
 
     #commercial(licenceId: string | null): boolean {
@@ -1825,9 +1870,28 @@ get historicalOffsetsPolicy()
         })();
     }
 
+    #eligiblePage<T>(ordered: Iterable<T>, entry: (item: T) => IndexEntry, f: CheckedFilters,
+        offset: number, limit: number | null, family?: PublicStationQuery["family"]): T[] {
+        const page: T[] = [];
+        for (const item of ordered) {
+            if (!this.#matches(entry(item), f, family)) continue;
+            if (offset > 0) {
+                offset--;
+                continue;
+            }
+            page.push(item);
+            if (page.length === limit) break;
+        }
+        return page;
+    }
+
     /** Name search, accent-insensitive and ranked. */
     search(options: SearchOptions): readonly Station[] {
         this.#open();
+        return Object.freeze(this.#searchPage(options).map(entry => this.#station(entry)));
+    }
+
+    #searchPage(options: SearchOptions, offset = 0, family?: PublicStationQuery["family"]): IndexEntry[] {
         const { f, limit, match, q } = validateSearchOptions(options);
         const ranked: [number, string, IndexEntry][] = [];
         for (const e of this.#active) {
@@ -1842,31 +1906,29 @@ get historicalOffsetsPolicy()
             ranked.push([r, n, e]);
         }
         ranked.sort((a, b) => a[0] - b[0] || cmp(a[1], b[1]) || cmp(a[2].station_id, b[2].station_id));
-        const hits: Station[] = [];
-        for (const [, , entry] of ranked) {
-            if (!this.#matches(entry, f)) continue;
-            hits.push(this.#station(entry));
-            if (hits.length === limit) break;
-        }
-        return Object.freeze(hits);
+        return this.#eligiblePage(ranked, item => item[2], f, offset, limit, family).map(item => item[2]);
     }
 
     /** Stations inside inclusive bounds, ordered by station_id. West > east crosses the date line. */
     bbox(options: BboxOptions): readonly Station[] {
         this.#open();
-        const { south, west, north, east, limit, f } = validateBboxOptions(options);
-        const hits: IndexEntry[] = [];
-        for (const e of this.#active) {
-            if (e.lat === null || e.lon === null || e.lat < south || e.lat > north) continue;
-            if (west <= east ? e.lon < west || e.lon > east : e.lon < west && e.lon > east) continue;
-            if (!this.#matches(e, f)) continue;
-            hits.push(e);
-            if (limit !== null && hits.length === limit) break;
-        }
-        return Object.freeze(hits.map((e) => this.#station(e)));
+        return Object.freeze(this.#bboxPage(options).map(entry => this.#station(entry)));
     }
 
-    #distances(lat: number, lon: number, maxKm: number | null, f: CheckedFilters, limit: number | null): [number, IndexEntry][] {
+    #bboxPage(options: BboxOptions, offset = 0, family?: PublicStationQuery["family"]): IndexEntry[] {
+        const { south, west, north, east, limit, f } = validateBboxOptions(options);
+        function* inBounds(entries: IndexEntry[]) {
+            for (const e of entries) {
+                if (e.lat === null || e.lon === null || e.lat < south || e.lat > north) continue;
+                if (west <= east ? e.lon < west || e.lon > east : e.lon < west && e.lon > east) continue;
+                yield e;
+            }
+        }
+        return this.#eligiblePage(inBounds(this.#active), entry => entry, f, offset, limit, family);
+    }
+
+    #distances(lat: number, lon: number, maxKm: number | null, f: CheckedFilters, limit: number | null,
+        offset = 0, family?: PublicStationQuery["family"]): [number, IndexEntry][] {
         const band = maxKm === null ? Infinity : maxKm / (EARTH_R_KM * DEG) + 1e-9;
         const hits: [number, IndexEntry][] = [];
         for (const e of this.#active) {
@@ -1875,13 +1937,7 @@ get historicalOffsetsPolicy()
             if (maxKm === null || d <= maxKm) hits.push([d, e]);
         }
         hits.sort((a, b) => a[0] - b[0] || cmp(a[1].station_id, b[1].station_id));
-        const eligible: [number, IndexEntry][] = [];
-        for (const hit of hits) {
-            if (!this.#matches(hit[1], f)) continue;
-            eligible.push(hit);
-            if (eligible.length === limit) break;
-        }
-        return eligible;
+        return this.#eligiblePage(hits, hit => hit[1], f, offset, limit, family);
     }
 
     /** Stations within radiusKm (great-circle), nearest first. */
@@ -1899,6 +1955,24 @@ get historicalOffsetsPolicy()
         const hits = this.#distances(lat, lon, max, f, 1);
         const h = hits[0];
         return h ? nearbyOf(this.#station(h[1]), h[0]) : null;
+    }
+
+    /** @internal */
+    [PUBLIC_STATION_QUERY](query: PublicStationQuery, offset: number, limit: number): readonly PublicStationHit[] {
+        this.#open();
+        if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit <= 0) {
+            throw new InvalidArgumentError("a station page needs a nonnegative offset and a positive limit");
+        }
+        const { family } = query;
+        if (query.kind === "near") {
+            const { lat, lon, radius, f } = validateNearOptions({ ...query.options, limit });
+            const hits = this.#distances(lat, lon, radius, f, limit, offset, family);
+            return Object.freeze(hits.map(([d, entry]) => nearbyOf(this.#station(entry), d)));
+        }
+        const entries = query.kind === "search" ? this.#searchPage({ ...query.options, limit }, offset, family)
+            : query.kind === "bbox" ? this.#bboxPage({ ...query.options, limit }, offset, family)
+                : this.#eligiblePage(this.#active, entry => entry, checkFilters(query.options ?? {}), offset, limit, family);
+        return Object.freeze(entries.map(entry => ({ station: this.#station(entry) })));
     }
 
     /** The entry of an active Station of this release; null, an unknown station or another release's Station is
