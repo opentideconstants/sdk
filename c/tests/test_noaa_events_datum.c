@@ -381,7 +381,16 @@ static void test_predictions(otc_release *release, otc_station_t *station, otc_s
 
 static void test_prediction_options_layout(otc_release *release, otc_station_t *station)
 {
-    const size_t old_size = offsetof(otc_predict_opts, profile);
+    /* The released options ABI before the profile extension. */
+    typedef struct {
+        size_t struct_size;
+        int64_t step_s;
+        const char *datum, *set_id;
+        int64_t bin_number;
+        otc_prediction_info *info;
+        const char *offset_id;
+    } legacy_options;
+    const size_t old_size = sizeof(legacy_options);
     const int64_t start = INT64_C(1798790400), stop = INT64_C(1798876800);
     union {
         otc_predict_opts options;
@@ -393,6 +402,7 @@ static void test_prediction_options_layout(otc_release *release, otc_station_t *
     otc_status status;
 
     memset(buffer.bytes, 0xa5, sizeof buffer.bytes);
+    CHECK(offsetof(otc_predict_opts, profile) == old_size);
     otc_predict_opts_init(&buffer.options);
     CHECK(buffer.options.struct_size == old_size && buffer.options.step_s == 600);
     for (i = old_size; i < sizeof buffer.bytes; i++) CHECK(buffer.bytes[i] == 0xa5);
@@ -425,6 +435,16 @@ static void test_prediction_options_layout(otc_release *release, otc_station_t *
     otc_prediction_info_clear(&info);
 }
 
+static void test_datum_fallback_buffer(otc_release *release, otc_station_t *reference)
+{
+    char out[sizeof "null"] = "bad";
+    otc_status status = otc_datum_level_fallback_json(
+        release, reference, "OTC-P-0001/noaa", "mllw", out, sizeof out, NULL);
+    if (status == OTC_E_NOT_BUILT) return;
+    CHECK_STATUS(status, OTC_OK);
+    CHECK(!strcmp(out, "null"));
+}
+
 int main(void)
 {
     char *dir = test_tmpdir(), *path, *meta_path, *owned;
@@ -444,6 +464,7 @@ int main(void)
     test_discovery(release, station, competitor);
     test_predictions(release, station, reference);
     test_prediction_options_layout(release, station);
+    test_datum_fallback_buffer(release, reference);
     CHECK_STATUS(otc_open_file(path, NULL, &other), OTC_OK);
     CHECK_STATUS(otc_datum_sources_json(other, station, NULL, NULL, 0, &needed), OTC_E_INVALID_ARGUMENT);
     CHECK(needed == 0);

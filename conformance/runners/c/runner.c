@@ -1166,14 +1166,15 @@ static cJSON *p_stamp(int64_t t)
 static cJSON *p_metadata(const otc_prediction_info *info)
 {
     cJSON *o=cJSON_CreateObject(), *omitted;
-    size_t i;
+    size_t i, evidence_length;
+    const char *evidence = otc_prediction_info_selection_evidence_n(info, &evidence_length);
 #define FIELD(name) cJSON_AddItemToObject(o,#name,j_cstr(info->name))
     FIELD(station_id); FIELD(timezone); FIELD(set_id); FIELD(convention_id); FIELD(astro_table_id); FIELD(reference_station_id);
     FIELD(datum); FIELD(datum_name); FIELD(datum_kind); FIELD(release); FIELD(algorithm);
     cJSON_AddItemToObject(o,"requested_profile",j_cstr(otc_prediction_info_requested_profile(info)));
     cJSON_AddItemToObject(o,"resolved_profile",j_cstr(otc_prediction_info_resolved_profile(info)));
     cJSON_AddItemToObject(o,"selection_status",j_cstr(otc_prediction_info_selection_status(info)));
-    cJSON_AddItemToObject(o,"selection_evidence",j_cstr(otc_prediction_info_selection_evidence(info)));
+    cJSON_AddItemToObject(o,"selection_evidence",evidence ? j_strn(evidence, evidence_length) : cJSON_CreateNull());
     cJSON_AddItemToObject(o,"source",j_cstr(otc_prediction_info_source(info)));
     cJSON_AddItemToObject(o,"method",j_cstr(otc_prediction_method_name(info->method)));
     cJSON_AddItemToObject(o,"datum_uncertainty_m",j_num(info->datum_uncertainty_m));
@@ -1362,9 +1363,9 @@ static cJSON *datum_object(request *q, const otc_station_t *station, const char 
             if (*status==OTC_OK && !(fallback=malloc(needed))) *status=OTC_E_NOMEM;
             if (*status==OTC_OK) *status=otc_datum_level_fallback_json(q->rel,station,set_id,l->key,fallback,needed,&needed);
             if (*status==OTC_OK && strcmp(fallback,"null")) {
-                cJSON *parsed=cJSON_Parse(fallback);
-                if (!parsed || !cJSON_AddItemToObject(level,"fallback",parsed)) {
-                    cJSON_Delete(parsed);
+                cJSON *raw=cJSON_CreateRaw(fallback);
+                if (!raw || !cJSON_AddItemToObject(level,"fallback",raw)) {
+                    cJSON_Delete(raw);
                     *status=OTC_E_NOMEM;
                 }
             }

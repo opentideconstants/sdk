@@ -47,7 +47,14 @@ static const char *info_string(const otc_prediction_info *info, const char *key)
 const char *otc_prediction_info_requested_profile(const otc_prediction_info *info) { return info_string(info, "requested_profile"); }
 const char *otc_prediction_info_resolved_profile(const otc_prediction_info *info) { return info_string(info, "resolved_profile"); }
 const char *otc_prediction_info_selection_status(const otc_prediction_info *info) { return info_string(info, "selection_status"); }
-const char *otc_prediction_info_selection_evidence(const otc_prediction_info *info) { return info_string(info, "selection_evidence"); }
+const char *otc_prediction_info_selection_evidence_n(const otc_prediction_info *info, size_t *length)
+{
+    const cJSON *node = info && info->struct_size >= sizeof *info ?
+        otc__jstr_item(info->_storage, "selection_evidence") : NULL;
+    if (length) *length = node ? otc__jstr_len(node) : 0;
+    return node ? node->valuestring : NULL;
+}
+const char *otc_prediction_info_selection_evidence(const otc_prediction_info *info) { return otc_prediction_info_selection_evidence_n(info, NULL); }
 const char *otc_prediction_info_source(const otc_prediction_info *info) { return info_string(info, "source"); }
 const char *otc_prediction_method_name(otc_prediction_method value)
 {
@@ -78,7 +85,8 @@ typedef struct context {
     int has_omitted;
     int default_event_offsets;
     const char *selected_offset_id, *profile;
-    const cJSON *profile_binding;
+    const cJSON *profile_binding, *profile_offset;
+    const otc_set *profile_set;
     int commercial_fallback;
 } context;
 
@@ -221,86 +229,146 @@ static int default_noaa_events(const otc_station_t *station, const otc_set *set,
         cJSON_IsObject(otc__jget(raw, "fallback"));
 }
 
-static const otc_set *prediction_set(const otc_station_t *station, const char *id)
+static int same_id(const cJSON *node, const char *id, size_t length)
+{
+    return cJSON_IsString(node) && otc__jstr_len(node) == length &&
+        !memcmp(node->valuestring, id, length);
+}
+
+static const otc_set *prediction_set_n(const otc_station_t *station, const char *id, size_t length)
 {
     size_t i;
     for (i = 0; i < station->n_sets; i++)
-        if (is(station->sets[i].json, "set_id", id)) return &station->sets[i];
+        if (same_id(otc__jstr_item(station->sets[i].json, "set_id"), id, length)) return &station->sets[i];
     return NULL;
+}
+
+static const otc_set *prediction_set(const otc_station_t *station, const char *id)
+{
+    return prediction_set_n(station, id, strlen(id));
 }
 
 static const char offset_separator[] = "/subordinate-offsets/";
 
-static const cJSON *prediction_offset(const otc_station_t *station, const char *id)
+static int primary_offset_matches(const otc_station_t *station, const char *id, size_t length)
 {
     const cJSON *tide = otc__jget(station->root, "subordinate_offsets");
+    const cJSON *stored = otc__jstr_item(tide, "offset_id");
+    const cJSON *reference = otc__jstr_item(tide, "reference_station_id");
+    const cJSON *station_id = otc__jstr_item(station->root, "station_id");
+    size_t prefix, separator = sizeof offset_separator - 1;
+    if (stored) return same_id(stored, id, length);
+    if (!station_id || !reference) return 0;
+    prefix = otc__jstr_len(station_id);
+    return prefix <= length && separator <= length - prefix &&
+        !memcmp(id, station_id->valuestring, prefix) &&
+        !memcmp(id + prefix, offset_separator, separator) &&
+        same_id(reference, id + prefix + separator, length - prefix - separator);
+}
+
+static const cJSON *prediction_offset(const otc_station_t *station, const char *id, size_t length)
+{
     const cJSON *alternative;
-    const char *stored = otc__jstr(tide, "offset_id");
-    const char *reference = otc__jstr(tide, "reference_station_id");
-    const char *station_id = otc__jstr(station->root, "station_id");
-    if (stored) {
-        if (!strcmp(stored, id)) return tide;
-    } else if (station_id && reference) {
-        size_t prefix = strlen(station_id);
-        if (!strncmp(id, station_id, prefix) &&
-            !strncmp(id + prefix, offset_separator, sizeof offset_separator - 1) &&
-            !strcmp(id + prefix + sizeof offset_separator - 1, reference))
-            return tide;
-    }
+    if (primary_offset_matches(station, id, length)) return otc__jget(station->root, "subordinate_offsets");
     cJSON_ArrayForEach(alternative, otc__jget(station->root, "subordinate_offset_alternatives")) {
-        if (is(alternative, "offset_id", id)) {
-            const cJSON *offsets = otc__jget(alternative, "offsets");
-            return cJSON_IsObject(offsets) ? offsets : NULL;
-        }
+        if (same_id(otc__jstr_item(alternative, "offset_id"), id, length))
+            return otc__jget(alternative, "offsets");
     }
     return NULL;
 }
 
+static int offset_alternatives_valid(const otc_station_t *station)
+{
+    const cJSON *alternatives = cJSON_GetObjectItemCaseSensitive(station->root, "subordinate_offset_alternatives");
+    const cJSON *alternative, *prior;
+    if (!alternatives) return 1;
+    if (!cJSON_IsArray(alternatives) || !alternatives->child) return 0;
+    cJSON_ArrayForEach(alternative, alternatives) {
+        const cJSON *id = otc__jstr_item(alternative, "offset_id");
+        const cJSON *offsets = otc__jget(alternative, "offsets");
+        const cJSON *reference = otc__jstr_item(offsets, "reference_station_id");
+        size_t length;
+        if (!cJSON_IsObject(alternative) || cJSON_GetArraySize(alternative) != 2 ||
+            !id || !(length = otc__jstr_len(id)) ||
+            !cJSON_IsObject(offsets) || !reference || !otc__jstr_len(reference) ||
+            (!is(offsets, "height_adjusted_type", "A") && !is(offsets, "height_adjusted_type", "R")) ||
+            primary_offset_matches(station, id->valuestring, length) ||
+            prediction_set_n(station, id->valuestring, length)) return 0;
+        for (prior = alternatives->child; prior != alternative; prior = prior->next)
+            if (otc__jstr_same(otc__jstr_item(prior, "offset_id"), id)) return 0;
+    }
+    return 1;
+}
+
+typedef struct profile_route {
+    const cJSON *binding, *set_id, *offset_id, *offset;
+    const otc_set *set;
+} profile_route;
+
+static int profile_route_read(const otc_station_t *station, const cJSON *binding, int observed, profile_route *route)
+{
+    const cJSON *evidence = cJSON_GetObjectItemCaseSensitive(binding, "selection_evidence");
+    const int measured = is(binding, "selection_status", "measured");
+    route->binding = binding;
+    route->set_id = otc__jstr_item(binding, "set_id");
+    route->offset_id = otc__jstr_item(binding, "offset_id");
+    if (!cJSON_IsObject(binding) || cJSON_GetArraySize(binding) != 2 + (evidence != NULL) ||
+        !!route->set_id == !!route->offset_id ||
+        (cJSON_GetObjectItemCaseSensitive(binding, "set_id") && !route->set_id) ||
+        (cJSON_GetObjectItemCaseSensitive(binding, "offset_id") && !route->offset_id) ||
+        (!measured && !is(binding, "selection_status", "unmeasured")) ||
+        (evidence && (measured ? !cJSON_IsString(evidence) || !otc__jstr_len(evidence) : !cJSON_IsNull(evidence))))
+        return 0;
+    if (route->set_id) {
+        size_t length = otc__jstr_len(route->set_id);
+        if (!length || (observed && !otc__jstr_same(otc__jstr_item(station->root, "recommended_set_id"), route->set_id)))
+            return 0;
+        route->set = prediction_set_n(station, route->set_id->valuestring, length);
+        return route->set != NULL;
+    }
+    if (!otc__jstr_len(route->offset_id)) return 0;
+    route->offset = prediction_offset(station, route->offset_id->valuestring, otc__jstr_len(route->offset_id));
+    return route->offset != NULL;
+}
+
 static otc_status select_profile(context *c, const char *requested, const char **set_id, const char **offset_id)
 {
-    const cJSON *profiles = otc__jget(c->station->root, "prediction_profiles");
-    const char *bound_set = NULL, *bound_offset = NULL;
+    const cJSON *profiles = cJSON_GetObjectItemCaseSensitive(c->station->root, "prediction_profiles");
+    const cJSON *bound_set, *bound_offset = NULL;
+    profile_route observed = {0}, official = {0};
+    const profile_route *route;
     c->profile = requested ? requested : (!*set_id && !*offset_id ? "observed-best" : NULL);
-    if (!c->profile) return OTC_OK;
-    if (strcmp(c->profile, "observed-best") && strcmp(c->profile, "official"))
+    if (c->profile && strcmp(c->profile, "observed-best") && strcmp(c->profile, "official"))
         return otc__fail(c->rel, OTC_E_INVALID_ARGUMENT, "unknown prediction profile");
+    if (!offset_alternatives_valid(c->station))
+        return otc__fail(c->rel, OTC_E_INVALID_RELEASE, "invalid subordinate offset alternatives");
     if (profiles) {
-        const cJSON *binding = otc__jget(profiles, c->profile);
-        const cJSON *evidence = cJSON_GetObjectItemCaseSensitive(binding, "selection_evidence");
-        const char *status = otc__jstr(binding, "selection_status");
-        const char *evidence_text = otc__jstr(binding, "selection_evidence");
-        const otc_set *model;
-        bound_set = otc__jstr(binding, "set_id");
-        bound_offset = otc__jstr(binding, "offset_id");
-        if (!cJSON_IsObject(binding) || cJSON_GetArraySize(binding) != 2 + (evidence != NULL) ||
-            !!bound_set == !!bound_offset ||
-            (bound_set && !*bound_set) || (bound_offset && !*bound_offset) ||
-            (cJSON_GetObjectItemCaseSensitive(binding, "set_id") && !bound_set) ||
-            (cJSON_GetObjectItemCaseSensitive(binding, "offset_id") && !bound_offset) ||
-            !status || (strcmp(status, "measured") && strcmp(status, "unmeasured")) ||
-            (evidence && (!strcmp(status, "measured") ? !evidence_text || !*evidence_text : !cJSON_IsNull(evidence))))
-            return otc__fail(c->rel, OTC_E_INVALID_RELEASE, "invalid prediction profile binding");
-        model = bound_set ? prediction_set(c->station, bound_set) : NULL;
-        if ((bound_set && (!model || (!strcmp(c->profile, "observed-best") &&
-            !is(c->station->root, "recommended_set_id", bound_set)))) ||
-            (bound_offset && !prediction_offset(c->station, bound_offset)))
-            return otc__fail(c->rel, OTC_E_INVALID_RELEASE, "prediction profile binding does not resolve");
-        c->profile_binding = binding;
-        if (!requested && !*set_id && !*offset_id && model && !c->rel->commercial_upstream &&
-            !prediction_commercial_allowed(c->rel, model)) {
+        if (!cJSON_IsObject(profiles) || cJSON_GetArraySize(profiles) != 2 ||
+            !profile_route_read(c->station, otc__jget(profiles, "observed-best"), 1, &observed) ||
+            !profile_route_read(c->station, otc__jget(profiles, "official"), 0, &official))
+            return otc__fail(c->rel, OTC_E_INVALID_RELEASE, "invalid prediction profile bindings");
+        if (!c->profile) return OTC_OK;
+        route = !strcmp(c->profile, "observed-best") ? &observed : &official;
+        bound_set = route->set_id;
+        bound_offset = route->offset_id;
+        c->profile_binding = route->binding;
+        if (!requested && route->set && !c->rel->commercial_upstream &&
+            !prediction_commercial_allowed(c->rel, route->set)) {
             c->commercial_fallback = 1;
             return OTC_OK;
         }
+        c->profile_set = route->set;
+        c->profile_offset = route->offset;
     } else {
-        bound_set = otc__jstr(c->station->root, "recommended_set_id");
+        bound_set = otc__jstr_item(c->station->root, "recommended_set_id");
     }
-    if (requested && *set_id && (!bound_set || strcmp(*set_id, bound_set)))
+    if (requested && *set_id && !otc__jstr_is(bound_set, *set_id))
         return otc__fail(c->rel, OTC_E_INVALID_ARGUMENT, "set_id conflicts with prediction profile");
-    if (requested && *offset_id && (!bound_offset || strcmp(*offset_id, bound_offset)))
+    if (requested && *offset_id && !otc__jstr_is(bound_offset, *offset_id))
         return otc__fail(c->rel, OTC_E_INVALID_ARGUMENT, "offset_id conflicts with prediction profile");
     if (c->profile_binding) {
-        if (!*set_id) *set_id = bound_set;
-        if (!*offset_id) *offset_id = bound_offset;
+        if (!*set_id && bound_set) *set_id = bound_set->valuestring;
+        if (!*offset_id && bound_offset) *offset_id = bound_offset->valuestring;
     }
     return OTC_OK;
 }
@@ -328,7 +396,7 @@ static otc_status build_context(context *c, otc_release *rel, const otc_station_
     if (st != OTC_OK) return st;
     c->set = station->rec;
     if (set_id) {
-        c->set = prediction_set(station, set_id);
+        c->set = c->profile_set ? c->profile_set : prediction_set(station, set_id);
         if (!c->set || !prediction_commercial_allowed(rel, c->set)) return otc__fail(rel, OTC_E_INVALID_ARGUMENT, "set_id %s is unavailable%s", set_id, rel->commercial_only ? " (commercial_only)" : "");
     } else if (c->set && !prediction_commercial_allowed(rel, c->set)) {
         size_t i;
@@ -348,7 +416,7 @@ static otc_status build_context(context *c, otc_release *rel, const otc_station_
         ordinary = 0; c->default_event_offsets = 1;
     }
     if (offset_id) {
-        tide = prediction_offset(station, offset_id);
+        tide = c->profile_offset ? c->profile_offset : prediction_offset(station, offset_id, strlen(offset_id));
         if (!tide) return otc__fail(rel, OTC_E_INVALID_ARGUMENT, "offset_id is not a profile of this station");
         c->selected_offset_id = offset_id;
         ordinary = 0;
@@ -492,10 +560,18 @@ static otc_status result_info(context *c, const otc_predict_opts *opts, int tide
     STORE("source", source);
     if (selected_model && c->profile) {
         const cJSON *binding = c->commercial_fallback ? NULL : c->profile_binding;
+        const cJSON *evidence = otc__jstr_item(binding, "selection_evidence");
         STORE("requested_profile", c->profile);
         STORE("resolved_profile", c->commercial_fallback ? NULL : c->profile);
         STORE("selection_status", binding ? otc__jstr(binding, "selection_status") : "unmeasured");
-        STORE("selection_evidence", otc__jstr(binding, "selection_evidence"));
+        if (evidence) {
+            cJSON *copy = otc__json_dup(evidence);
+            if (!copy || !cJSON_AddItemToObject(storage, "selection_evidence", copy)) {
+                cJSON_Delete(copy);
+                otc_prediction_info_clear(info);
+                return OTC_E_NOMEM;
+            }
+        }
     }
 #undef COPY
 #undef STORE
@@ -797,7 +873,7 @@ otc_status otc_datum_level_fallback_json(otc_release *rel, const otc_station_t *
     if (needed) *needed = 0;
     if (buf && len) buf[0] = '\0';
     if (!otc__prediction_available()) return OTC_E_NOT_BUILT;
-    if (!key || !needed || (!buf && len)) return OTC_E_INVALID_ARGUMENT;
+    if (!key || (!buf && len)) return OTC_E_INVALID_ARGUMENT;
     status = datum_data(rel, station, set_id, &set, &data);
     if (status != OTC_OK) return status;
     if (!otc__jget(otc__jget(data, "named"), key)) return OTC_E_NOT_FOUND;

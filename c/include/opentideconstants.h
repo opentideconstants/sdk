@@ -795,7 +795,8 @@ typedef struct otc_datum_level {
 } otc_datum_level;
 /* Datum strings borrow from st; ranges require matching kind and epoch. */
 OTC_API otc_status otc_datums(otc_release *rel, const otc_station_t *st, const char *set_id, otc_datum_info *info, otc_datum_level *out, size_t cap, size_t *count);
-/* Complete fallback JSON for a named level, or JSON null when absent. */
+/* Complete fallback JSON for a named level, or JSON null when absent.
+ * needed may be NULL when the caller already has a sufficient buffer. */
 OTC_API otc_status otc_datum_level_fallback_json(otc_release *rel, const otc_station_t *st,
                                                const char *set_id, const char *key,
                                                char *buf, size_t len, size_t *needed);
@@ -853,6 +854,9 @@ OTC_API const char *otc_prediction_info_requested_profile(const otc_prediction_i
 OTC_API const char *otc_prediction_info_resolved_profile(const otc_prediction_info *info);
 OTC_API const char *otc_prediction_info_selection_status(const otc_prediction_info *info);
 OTC_API const char *otc_prediction_info_selection_evidence(const otc_prediction_info *info);
+/* Borrowed evidence and its byte length, excluding the final NUL. The length
+ * includes any NUL inside the evidence and is zero when evidence is absent. */
+OTC_API const char *otc_prediction_info_selection_evidence_n(const otc_prediction_info *info, size_t *length);
 OTC_API const char *otc_prediction_info_source(const otc_prediction_info *info);
 OTC_API const char *otc_prediction_method_name(otc_prediction_method value);
 OTC_API const char *otc_extreme_type_name(otc_extreme_type_t value);
