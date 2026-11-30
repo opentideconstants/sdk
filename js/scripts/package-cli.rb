@@ -48,6 +48,19 @@ def verified_node_manifest(runtime_dir, scratch)
     end
 end
 
+def verify_sdk_package(package)
+    required = %w[package/package.json package/bin/otc.js package/dist/index.js package/dist/cli/stations.js]
+    present = Zlib::GzipReader.open(package) do |gzip|
+        Gem::Package::TarReader.new(gzip).each_with_object([]) do |entry, files|
+            files << entry.full_name if entry.file? && entry.header.size.positive?
+        end
+    end
+    missing = required - present
+    unless missing.empty?
+        raise "SDK package is missing required files: #{missing.join(', ')}. Build the SDK before packaging or enable npm lifecycle scripts."
+    end
+end
+
 def pack_archive(tree, archive, root_name)
     Zlib::GzipWriter.open(archive) do |gzip|
         gzip.mtime = 0
@@ -116,6 +129,7 @@ Dir.mktmpdir(".otc-release-", File.dirname(output)) do |scratch|
     raise "Unexpected npm package name" unless packed.fetch("name") == "opentideconstants"
 
     package = File.join(scratch, packed.fetch("filename"))
+    verify_sdk_package(package)
     provenance = {
         "version" => packed.fetch("version"),
         "sdk_commit" => commit,
