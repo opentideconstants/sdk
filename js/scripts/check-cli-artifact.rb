@@ -19,6 +19,8 @@ TIDE = "OTC-ee4593cd".freeze
 CURRENT = "OTC-0034ae14".freeze
 START = "2026-11-29T00:00:00-08:00".freeze
 STOP = "2026-11-30T00:00:00-08:00".freeze
+# Sealed offline timeline in order, encoded as JSON pairs of timestamp and height in millimetres.
+TIDE_TIMELINE_SHA256 = "0b282a0fb6e2336f16c66b9d9d9268b401bffffcd5e700f7977500065e182a32".freeze
 DARWIN_LOOPBACK_ONLY = '(version 1) (allow default) (deny network-outbound) (allow network-outbound (remote ip "localhost:*"))'.freeze
 
 def require_check(ok, message)
@@ -113,6 +115,14 @@ def check_sparse(env, launcher, scratch)
     raw = command(env, launcher, "timeline", TIDE, "--from", START, "--to", STOP, "--step", "3600",
         "--release", RELEASE, "--base-url", "https://data.opentideconstants.org", "--mode", "stream", "--cache-dir", cache, "--json")
     result = prediction(JSON.parse(raw), TIDE)
+    manifests = Dir.glob(File.join(cache, "**/OTC_#{RELEASE}.sha256"))
+    require_check(manifests.size == 1 && Digest::SHA256.file(manifests.first).hexdigest == DATA_SHA256.fetch("sha256"),
+        "Sparse release manifest differs from the pinned public release")
+    items = result.fetch("items")
+    require_check(items.length == 24, "Sparse tide timeline must cover the stop-exclusive day at hourly steps")
+    timeline = items.map { |item| [item.fetch("time"), (item.fetch("height_m") * 1000).round] }
+    require_check(Digest::SHA256.hexdigest(JSON.generate(timeline)) == TIDE_TIMELINE_SHA256,
+        "Sparse tide timeline differs from the pinned offline values")
     records = Dir.glob(File.join(cache, "**/station-records/*.json"))
     require_check(!records.empty?, "No station row passed through the packaged range worker")
     records.each do |file|
@@ -120,7 +130,7 @@ def check_sparse(env, launcher, scratch)
     end
     whole = Dir.glob(File.join(cache, "**/OTC_#{RELEASE}.{jsonl,jsonl.gz,json,json.gz}"))
     require_check(whole.empty?, "Sparse test fetched a complete release body")
-    { "tide_samples" => result.fetch("items").length, "verified_range_records" => records.size, "full_release_files" => 0 }
+    { "tide_samples" => items.length, "verified_range_records" => records.size, "full_release_files" => 0 }
 end
 
 usage = "Usage: ruby js/scripts/check-cli-artifact.rb ARCHIVE RECEIPT_DIR RELEASE_FILE --offline|--sparse"
