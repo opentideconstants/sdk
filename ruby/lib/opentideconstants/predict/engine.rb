@@ -35,7 +35,7 @@ class OpenTideConstants
             [first, last]
         end
         def chosen(release, station, set_id)
-            return station.recommended_set if set_id.nil?
+            return station.__send__(:prediction_recommendation) if set_id.nil?
             constants = station.constant_set(set_id)
             raise InvalidArgumentError, "set_id #{set_id.inspect} is not a set of #{station.station_id}" unless constants
             if release.instance_variable_get(:@commercial_only) && !release.send(:commercial_set?, constants.raw)
@@ -265,7 +265,7 @@ class OpenTideConstants
             ident = offsets["reference_station_id"]
             station = release.station(ident)
             first_candidate = nil
-            constants = station&.constant_sets(include_no_constants: true)&.find do |s|
+            constants = station&.__send__(:prediction_constant_sets)&.find do |s|
                 next false unless s.quantity == quantity.to_sym && %i[ok flagged].include?(s.qc_status) && (quantity == "water_level" ? s.source == "noaa" : Array(s.raw["current_bins"]).any? { |b| b["bin"] == bin_number })
                 first_candidate ||= s
                 !release.instance_variable_get(:@commercial_only) || release.instance_variable_get(:@commercial_basis) != "strict" || release.send(:commercial_set?, s.raw)
