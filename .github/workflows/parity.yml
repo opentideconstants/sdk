@@ -1,24 +1,14 @@
-# Manual FULL only. Dispatch requires an external cost estimate and approval.
-# Registration on the default branch is separate; --ref selects candidate definitions.
-# PR admission remains HELD: this workflow has no automatic triggers.
-# Linux-only PR requirements are computed but are not activated by this wiring.
-# Budgets: Linux 20 minutes, macOS 30 minutes. No schedule or publishing.
+# PR qualification uses Linux; manual FULL additionally qualifies Swift and Kotlin JVM.
+# Manual dispatch requires an external cost estimate and approval.
 name: SDK parity
 'on':
+  pull_request:
   workflow_dispatch:
     inputs:
       mode:
         description: Explicit FULL qualification (cost estimate and approval required)
         type: choice
         options: [full]
-        required: true
-      current_data_run_id:
-        description: Immutable authenticated private current-data input run (held)
-        type: string
-        required: true
-      current_data_artifact_id:
-        description: 'Existing private bundle: current-data/existing and current-data/noaa-events'
-        type: string
         required: true
 permissions:
   contents: read
@@ -31,12 +21,11 @@ concurrency:
     || github.repository }}-${{ github.head_ref || github.ref_name }}"
   cancel-in-progress: "${{ github.ref != 'refs/heads/main' }}"
 env:
-  OTC_REQUIREMENT: full
+  OTC_REQUIREMENT: "${{ github.event_name == 'pull_request' && 'pr' || 'full' }}"
   OTC_EVENT: "${{ github.event_name }}"
 jobs:
   linux:
-    name: Linux parity (manual FULL)
-    if: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
+    name: Linux parity
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -157,27 +146,20 @@ jobs:
             end
         end
       shell: ruby {0}
-    - name: Fetch existing authenticated private current-data bundle
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        artifact-ids: "${{ inputs.current_data_artifact_id }}"
-        run-id: "${{ inputs.current_data_run_id }}"
-        github-token: "${{ github.token }}"
-        path: current-data
-        merge-multiple: true
-    - name: Selected current-data native consumers
+    - name: Verify public release and run selected native consumers
       run: |
-        require 'json'
         require 'fileutils'
-        require 'digest'
+        directory = File.join(ENV.fetch('RUNNER_TEMP'), 'otc-public-parity')
+        native = File.join(directory, 'OTC_20261129.jsonl')
+        system('ruby', 'conformance/current-data/public_release.rb', 'fetch', directory, exception: true)
         FileUtils.mkdir_p('artifacts/current-data')
-        sdks = ENV.fetch('GITHUB_JOB') == 'linux' ? %w[python ruby typescript kotlin] : %w[swift]
+        leg = ENV.fetch('GITHUB_JOB')
+        sdks = leg == 'linux' ? %w[python ruby typescript kotlin c] : %w[swift]
         %w[existing noaa-events].each do |group|
-            path = "current-data/#{group}/cohort.json"
-            abort "missing authenticated current-data inputs: #{group}" unless File.file?(path)
-            argv = ['ruby', 'conformance/current-data/run.rb', '--cohort', path]
-            sdks.each { |sdk| argv.concat(['--sdk', sdk]) }
-            system(*argv, '--report', "artifacts/current-data/#{group}-#{ENV.fetch('GITHUB_JOB')}.json", exception: true)
+            arguments = ['ruby', 'conformance/current-data/run.rb', '--cohort', 'conformance/current-data/public-cohorts.json',
+                         '--native', native, '--group', group]
+            sdks.each { |sdk| arguments.concat(['--sdk', sdk]) }
+            system(*arguments, '--report', "artifacts/current-data/#{group}-#{leg}.json", exception: true)
         end
       shell: ruby {0}
     - name: Retain actual reports even on failure
@@ -348,27 +330,20 @@ jobs:
         abort 'filtered Swift report' if report.fetch('metadata').fetch('driver_args').any? { |arg| arg.match?(/\A--(?:only|cases)(?:=|$)/) }
         puts 'all thirteen managed-I/O cases PASS inside complete Swift profile'
         RUBY_IO
-    - name: Fetch existing authenticated private current-data bundle
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        artifact-ids: "${{ inputs.current_data_artifact_id }}"
-        run-id: "${{ inputs.current_data_run_id }}"
-        github-token: "${{ github.token }}"
-        path: current-data
-        merge-multiple: true
-    - name: Selected Swift current-data consumer
+    - name: Verify public release and run selected native consumers
       run: |
-        require 'json'
         require 'fileutils'
-        require 'digest'
+        directory = File.join(ENV.fetch('RUNNER_TEMP'), 'otc-public-parity')
+        native = File.join(directory, 'OTC_20261129.jsonl')
+        system('ruby', 'conformance/current-data/public_release.rb', 'fetch', directory, exception: true)
         FileUtils.mkdir_p('artifacts/current-data')
-        sdks = ENV.fetch('GITHUB_JOB') == 'linux' ? %w[python ruby typescript] : %w[swift]
+        leg = ENV.fetch('GITHUB_JOB')
+        sdks = leg == 'linux' ? %w[python ruby typescript kotlin c] : %w[swift]
         %w[existing noaa-events].each do |group|
-            path = "current-data/#{group}/cohort.json"
-            abort "missing authenticated current-data inputs: #{group}" unless File.file?(path)
-            argv = ['ruby', 'conformance/current-data/run.rb', '--cohort', path]
-            sdks.each { |sdk| argv.concat(['--sdk', sdk]) }
-            system(*argv, '--report', "artifacts/current-data/#{group}-#{ENV.fetch('GITHUB_JOB')}.json", exception: true)
+            arguments = ['ruby', 'conformance/current-data/run.rb', '--cohort', 'conformance/current-data/public-cohorts.json',
+                         '--native', native, '--group', group]
+            sdks.each { |sdk| arguments.concat(['--sdk', sdk]) }
+            system(*arguments, '--report', "artifacts/current-data/#{group}-#{leg}.json", exception: true)
         end
       shell: ruby {0}
     - name: Retain actual reports even on failure
@@ -384,8 +359,8 @@ jobs:
     with:
       mode: full
   compare:
-    name: Same-commit comparison and complete parity accounting (manual FULL)
-    if: "${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}"
+    name: Same-commit comparison and complete parity accounting
+    if: "${{ always() && needs.linux.result == 'success' && (github.event_name == 'pull_request' || (needs.macos.result == 'success' && needs.kotlin-jvm.result == 'success')) }}"
     needs:
     - linux
     - macos
@@ -406,28 +381,46 @@ jobs:
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
         pattern: parity-*
-        path: artifacts
-        merge-multiple: true
+        path: producer-artifacts
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      if: github.event_name == 'workflow_dispatch'
       with:
         pattern: kotlin-jvm-profiles
-        path: artifacts
-        merge-multiple: true
-    - name: Require FULL native and Chromium recordings with original identities
+        path: producer-artifacts
+    - name: Require canonical native and Chromium recordings with original identities
       run: |
         require 'json'
         require 'fileutils'
         require 'open3'
         require File.expand_path('conformance/tools/check_coverage', Dir.pwd)
         FileUtils.mkdir_p('artifacts/comparison')
+        require File.expand_path('conformance/current-data/public_release', Dir.pwd)
         source_commit, source_error, source_status = Open3.capture3('git', 'rev-parse', 'HEAD')
         abort "cannot bind current-data comparison source: #{source_error}" unless source_status.success?
         source_commit = source_commit.strip
+        policy = ENV.fetch('OTC_REQUIREMENT')
+        binding = PublicParity.workflow_identity(source_commit, policy: policy)
+        current_data = PublicParity.read_receipts('producer-artifacts', binding)
+        artifacts = policy == 'full' ? %w[parity-linux parity-macos kotlin-jvm-profiles] : ['parity-linux']
+        abort 'unexpected parity producer artifact inventory' unless Dir.children('producer-artifacts').sort == artifacts.sort
+        artifacts.each do |artifact|
+            %w[profiles recordings].each do |family|
+                Dir.glob("producer-artifacts/#{artifact}/#{family}/*.json").sort.each do |path|
+                    destination = File.join('artifacts', family, File.basename(path))
+                    abort "duplicate parity evidence: #{destination}" if File.exist?(destination)
+                    FileUtils.mkdir_p(File.dirname(destination))
+                    FileUtils.cp(path, destination)
+                end
+            end
+        end
         system('ruby', 'conformance/tools/compare_predictions.rb', '--runs', 'conformance/runs.json', '--recordings', 'artifacts',
             '--requirement', ENV.fetch('OTC_REQUIREMENT'), '--event', ENV.fetch('OTC_EVENT'), '--report', 'artifacts/comparison/prediction-report.json', exception: true)
-        # This aggregate owns parity and JVM rows. Other platform jobs remain separate consumers.
+        # Standalone Kotlin CI owns PR quick coverage; FULL includes its reusable JVM matrix.
         runs = JSON.parse(File.read('conformance/runs.json'))
-        runs['runs'].select! { |row| row.fetch('job').start_with?('parity.yml/') || row.fetch('job') == 'kotlin.yml/jvm' }
+        runs['runs'].select! do |row|
+            job = row.fetch('job')
+            job.start_with?('parity.yml/') || policy == 'full' && job == 'kotlin.yml/jvm'
+        end
         File.write('artifacts/parity-runs.json', JSON.pretty_generate(runs) + "\n")
         # Only prescribed evidence enters Coverage; diagnostics remain in artifacts/.
         selected = RequirementSelection.select(runs.fetch('runs'), requirement: ENV.fetch('OTC_REQUIREMENT'), event: ENV.fetch('OTC_EVENT'))
@@ -450,22 +443,8 @@ jobs:
         end
         system('ruby', 'conformance/tools/check_coverage.rb', '--runs', 'artifacts/parity-runs.json', '--reports', 'parity-evidence',
             '--requirement', ENV.fetch('OTC_REQUIREMENT'), '--event', ENV.fetch('OTC_EVENT'), exception: true)
-        groups = %w[existing noaa-events]
-        # Required work in the established fixed cohorts, per SDK (not just equal leg counts).
-        fixed_requests = {'existing' => 25, 'noaa-events' => 33}
-        expected = {'linux' => %w[python ruby typescript kotlin], 'macos' => %w[swift]}
-        groups.each do |group|
-            reports = expected.map do |leg, sdks|
-                report = JSON.parse(File.read("artifacts/current-data/#{group}-#{leg}.json"))
-                abort "incomplete current-data leg: #{group}/#{leg}" unless report.fetch('status') == 'PASS' && report.fetch('sdks') == sdks && report.fetch('sdk_count') == sdks.length && report.fetch('skips').zero? && report.fetch('source_commit') == source_commit
-                abort "incomplete fixed current-data workload: #{group}/#{leg}" unless report.fetch('requests_per_sdk') == fixed_requests.fetch(group)
-                report
-            end
-            %w[cohort_sha256 input_sha256 requests_per_sdk].each do |field|
-                abort "current-data inputs differ: #{group}/#{field}" unless reports.map { |report| report.fetch(field) }.uniq.length == 1
-            end
-        end
-        puts 'parity and JVM profiles, pair comparison and five current-data SDKs: PASS'
+        File.write('artifacts/comparison/current-data-summary.json', JSON.pretty_generate(current_data) + "\n")
+        puts 'canonical parity profiles, prediction comparison and public current-data workload: PASS'
       shell: ruby {0}
     - name: Retain actual reports even on failure
       if: always()
@@ -485,15 +464,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-    - name: Require success from every parity leg; held/skipped is not success
+    - name: Require success from every applicable parity leg
       env:
         RESULTS: "${{ toJSON(needs) }}"
       shell: ruby {0}
       run: |
         require 'json'
         results = JSON.parse(ENV.fetch('RESULTS'))
-        %w[linux macos kotlin-jvm compare].each do |job|
-            result = results.fetch(job).fetch('result')
-            abort "Parity admission HELD or required leg failed: #{job}=#{result}" unless result == 'success'
+        required = ENV.fetch('OTC_REQUIREMENT') == 'pr' ? %w[linux compare] : %w[linux macos kotlin-jvm compare]
+        abort 'Parity job inventory differs' unless results.keys.sort == %w[compare kotlin-jvm linux macos]
+        results.each do |job, details|
+            result = details.fetch('result')
+            expected = required.include?(job) ? 'success' : 'skipped'
+            abort "Unexpected parity leg result: #{job}=#{result}, expected #{expected}" unless result == expected
         end
-        puts 'all parity legs succeeded'
+        puts 'all applicable parity legs succeeded'
