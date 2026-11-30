@@ -54,6 +54,26 @@ test("nearby stations combine country and licence, then limit", () => {
     assert.deepEqual(stations[0].otc.sets.map((set) => set.set_id), stations[0].matching_set_ids);
 });
 
+test("strict commercial policy and licence must both allow an info set", () => {
+    const result = invoke(["info", "OTC-T-0181", "--commercial-only", "--licence", "nc-test"], restrictedFile);
+    assert.equal(result.status, 0, result.stderr);
+    const info = JSON.parse(result.stdout);
+    assert.equal(info.status, "no_matching_licence");
+    assert.equal(info.recommended_set_id, null);
+    assert.deepEqual(info.sets, []);
+    assert.deepEqual(info.otc.sets, []);
+});
+
+test("current station discovery includes usable licensed offsets", () => {
+    const args = ["currents", "stations", "Sub Current", "--limit", "1"];
+    const baseline = output(args).stations[0];
+    const filtered = output([...args, "--licence", "noaa"]).stations[0];
+    assert.equal(baseline.station_id, "OTC-P-0050");
+    assert.equal(filtered.station_id, baseline.station_id);
+    assert.deepEqual(filtered.otc.sets.map((model) => [model.role, model.licence_id]), [["offset", "noaa"]]);
+    assert.deepEqual(output(["currents", "stations", "Sub Current No Reference Set", "--licence", "noaa"]).stations, []);
+});
+
 test("JSON failures retain SDK error codes on stderr", () => {
     assert.equal(errorCode(["info", "OTC-not-found"]), "station_not_found");
     assert.equal(errorCode(["stations", "--licence", "no-such-licence"]), "invalid_argument");

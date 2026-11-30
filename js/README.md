@@ -95,7 +95,7 @@ project, you can also run it with `npx otc`.
 
 ```sh
 otc stations --query 'SAN FRANCISCO' --limit 3 --json
-otc stations --near 37.8,-122.4 --country USA --limit 5
+otc stations --near=37.8,-122.4 --country USA --limit 5
 otc currents stations 'Golden Gate'
 otc info OTC-ee4593cd --release 20261130 --json
 otc datums OTC-ee4593cd --release 20261130 --json
@@ -103,7 +103,8 @@ otc datums OTC-ee4593cd --release 20261130 --json
 
 `stations` lists discovery-eligible stations in station-ID order. A name search,
 also available as `search <name>`, follows the SDK's ranking. Nearby results are
-ordered by distance within 50 km unless you set `--radius-km`. Use three-letter
+ordered by distance within 50 km unless you set `--radius-km`. Use
+`--near=<lat,lon>` when the latitude is negative. Use three-letter
 country codes such as `USA` or `GBR`. `US` also selects `USA`. Filters apply before
 `--limit`. The CLI accepts explicit coordinates. IP geolocation is deferred.
 

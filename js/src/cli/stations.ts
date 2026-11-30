@@ -3,14 +3,15 @@ import {
     InvalidArgumentError, NoConstantsError, OfflineError, OpenTideConstants, VERSION,
     type OpenOptions, type Station, type StationFilters,
 } from "../index.js";
-import { arr } from "../json.js";
-import { encodeStationRights } from "../http/public-rights.js";
+import { arr, isObject, num, str } from "../json.js";
+import { encodeStationRights, type PublicRights } from "../http/public-rights.js";
+import { queryPublicStations, type PublicStationQuery } from "../release.js";
 import { cells, jsonLine, stationFields } from "./output.js";
-import { isPredictionCommand, runPrediction } from "./predictions.js";
+import { currentSelectionRights, isPredictionCommand, matchingConstantSets, runPrediction } from "./predictions.js";
 import { runServe } from "./serve.js";
 
 const usage = `Usage:
-    otc stations [<name> | --near <lat,lon>] [options]
+    otc stations [<name> | --near=<lat,lon>] [options]
     otc search <name> [options]
     otc extremes <station> [options]
     otc timeline <station> [options]
@@ -31,7 +32,7 @@ Options:
     --mode <eager|stream>  Select the SDK loading mode
     --port <number>       Local server port (default: 8787; loopback only)
     --query <name>        Search station names
-    --near <lat,lon>      Find stations near latitude,longitude
+    --near=<lat,lon>      Find nearby stations. Use = for negative latitudes.
     --radius-km <km>      Limit nearby results (default: 50 km)
     --country <code>      Filter by ISO alpha-3 country code (US aliases USA)
     --source <name>       Filter discovery by SDK source ID
@@ -80,15 +81,32 @@ function licenceCode(client: OpenTideConstants, pattern: string | undefined): st
     return licence.licence_id;
 }
 
-function constantSets(station: Station, licence: string | undefined) {
-    return station.constantSets().filter((set) => licence === undefined || licence === set.licence.licence_id);
+async function matchingCurrentOffsets(client: OpenTideConstants, station: Station, licence: string) {
+    const matches: PublicRights["sets"] = [];
+    for (const row of arr(station.raw, "current_offsets")) {
+        if (!isObject(row) || str(row, "licence_id") !== licence) continue;
+        const binNumber = num(row, "bin");
+        if (binNumber === null) continue;
+        const rights = await currentSelectionRights(client, station, binNumber);
+        const offset = rights?.sets.find((model) => model.role === "offset" && model.licence_id === licence);
+        if (offset !== undefined && !matches.some((model) => model.source_record_id === offset.source_record_id)) matches.push(offset);
+    }
+    return matches;
 }
 
 function* stationsFor(client: OpenTideConstants, filters: StationFilters) {
     for (const station of client.iterStations(filters)) yield { station };
 }
 
-function discovery(client: OpenTideConstants, command: string, values: Flags, positionals: string[], licence?: string) {
+function* rankedStations(client: OpenTideConstants, query: PublicStationQuery, pageSize: number) {
+    for (let offset = 0; ; offset += pageSize) {
+        const page = queryPublicStations(client.release, query, offset, pageSize);
+        yield* page;
+        if (page.length < pageSize) return;
+    }
+}
+
+async function discovery(client: OpenTideConstants, command: string, values: Flags, positionals: string[], licence?: string) {
     if (positionals.length > 1 || (values.query !== undefined && positionals.length !== 0) || (command === "search" && positionals.length !== 1)) {
         throw new InvalidArgumentError("supply one station name or --query, with names containing spaces quoted");
     }
@@ -98,35 +116,39 @@ function discovery(client: OpenTideConstants, command: string, values: Flags, po
     if (values["radius-km"] !== undefined && values.near === undefined) throw new InvalidArgumentError("--radius-km requires --near");
     if (name !== undefined && values.near !== undefined) throw new InvalidArgumentError("choose a name or --near");
     const country = values.country?.trim().toUpperCase();
+    const family = command === "current-stations" ? "current" : undefined;
     const filters: StationFilters = {
         country: country === "US" ? "USA" : country, source: values.source,
-        kind: command === "current-stations" ? "current" : undefined,
     };
-    const rankedLimit = licence === undefined ? limit : undefined;
+    const pageSize = licence !== undefined && limit !== undefined ? 1 : limit ?? 32;
     let ranked: Iterable<{ station: Station; distance_km?: number }>;
     if (values.near !== undefined) {
         const pair = values.near.split(",");
         if (pair.length !== 2 || pair.some((part) => part.trim() === "")) {
             throw new InvalidArgumentError("--near requires latitude,longitude");
         }
-        ranked = client.near({
-            ...filters, lat: Number(pair[0]), lon: Number(pair[1]), radiusKm: Number(values["radius-km"] ?? 50), limit: rankedLimit,
-        });
+        const near = { ...filters, lat: Number(pair[0]), lon: Number(pair[1]), radiusKm: Number(values["radius-km"] ?? 50) };
+        ranked = family === undefined && licence === undefined ? client.near({ ...near, limit })
+            : rankedStations(client, { kind: "near", options: near, family }, pageSize);
     } else if (name !== undefined) {
-        ranked = client.search({ ...filters, name, limit: rankedLimit }).map((station) => ({ station }));
+        ranked = family === undefined && licence === undefined ? client.search({ ...filters, name, limit }).map((station) => ({ station }))
+            : rankedStations(client, { kind: "search", options: { ...filters, name }, family }, pageSize);
     } else {
-        ranked = stationsFor(client, filters);
+        ranked = family === undefined ? stationsFor(client, filters)
+            : rankedStations(client, { kind: "list", options: filters, family }, pageSize);
     }
     const rows = [];
     for (const { station, distance_km } of ranked) {
-        const matching = licence === undefined ? undefined : constantSets(station, licence);
-        if (matching?.length === 0) continue;
-        const matchingSetIds = matching?.map((set) => set.set_id);
+        const matchingSetIds = licence === undefined ? undefined : matchingConstantSets(client, station, licence)
+            .filter((set) => family === undefined || set.quantity === "current").map((set) => set.set_id);
+        const offsets = licence === undefined ? [] : await matchingCurrentOffsets(client, station, licence);
+        if (matchingSetIds?.length === 0 && offsets.length === 0) continue;
+        const otc = encodeStationRights(client, station, matchingSetIds);
         rows.push({
             ...stationFields(station),
             ...(distance_km === undefined ? {} : { distance_km }),
             ...(matchingSetIds === undefined ? {} : { matching_set_ids: matchingSetIds }),
-            otc: encodeStationRights(client, station, matchingSetIds),
+            otc: { ...otc, sets: [...otc.sets, ...offsets] },
         });
         if (limit !== undefined && rows.length === limit) break;
     }
@@ -139,9 +161,9 @@ function discovery(client: OpenTideConstants, command: string, values: Flags, po
 }
 
 function stationInfo(client: OpenTideConstants, command: "info" | "datums", station: Station, values: Flags, licence?: string): string {
-    const sets = constantSets(station, licence);
+    const sets = matchingConstantSets(client, station, licence);
     const explicit = values.set === undefined ? undefined : station.constantSet(values.set);
-    if (values.set !== undefined && (!explicit || (licence !== undefined && explicit.licence.licence_id !== licence))) {
+    if (values.set !== undefined && (!explicit || (licence !== undefined && !sets.includes(explicit)))) {
         throw new NoConstantsError(`set ${values.set} is unavailable for station ${station.station_id} with the requested licence`);
     }
     if (command === "datums" && licence !== undefined && !sets.length) {
@@ -160,7 +182,7 @@ function stationInfo(client: OpenTideConstants, command: "info" | "datums", stat
         release: client.release.datestamp,
         station: stationFields(station),
         status,
-        recommended_set_id: station.recommendedSet?.set_id ?? null,
+        recommended_set_id: (licence === undefined ? station.recommendedSet : sets.find((set) => set.isRecommended))?.set_id ?? null,
         sets: sets.filter((set) => values.set === undefined || values.set === set.set_id).map((set) => ({
             set_id: set.set_id, source: set.source, source_version: set.source_version,
             source_record_id: set.source_record_id,
@@ -259,7 +281,7 @@ export async function runStations(args: string[]): Promise<string> {
             return values.json ? jsonLine({ release, files }) : files.map((file) => file + "\n").join("");
         }
         const licence = licenceCode(client, values.licence);
-        if (discoveryCommand) return discovery(client, command, values, positionals, licence);
+        if (discoveryCommand) return await discovery(client, command, values, positionals, licence);
         const station = stationArgument(client, positionals[0]);
         if (command === "info" || command === "datums") return stationInfo(client, command, station, values, licence);
         if (!isPredictionCommand(command)) throw new InvalidArgumentError("prediction command is required");

@@ -1,9 +1,11 @@
 import {
-    ExtremesOnlyError, InvalidArgumentError, NoConstantsError,
+    BinNotFoundError, ExtremesOnlyError, InvalidArgumentError, NoConstantsError, QuantityMismatchError, ReferenceUnavailableError,
     type OpenTideConstants, type Station, type CurrentEventList, type CurrentSeries,
     type ExtremeList, type HeightSeries, type CurrentWindowOptions, type HeightWindowOptions, type PredictionProfile,
 } from "../index.js";
 import { encodePredictionRights, type PublicRights } from "../http/public-rights.js";
+import { arr, isObject, num } from "../json.js";
+import { predictionChosen } from "../release.js";
 import { jsonLine } from "./output.js";
 
 export type PredictionCommand = "extremes" | "timeline" | "currents" | "current-timeline" | "current-events" | "current-slack";
@@ -30,9 +32,23 @@ function iso(date: Date): string {
     return date.toISOString().replace(/\.000Z$/, "Z");
 }
 
-function setForLicence(station: Station, flags: PredictionFlags, licence?: string): string | undefined {
+export function matchingConstantSets(client: OpenTideConstants, station: Station, licence?: string) {
+    return station.constantSets().filter((set) => {
+        if (licence === undefined) return true;
+        if (set.licence.licence_id !== licence) return false;
+        if (!client.release._commercialOnly) return true;
+        try {
+            return predictionChosen(client.release, station, set.set_id) === set;
+        } catch (error) {
+            if (error instanceof InvalidArgumentError) return false;
+            throw error;
+        }
+    });
+}
+
+function setForLicence(client: OpenTideConstants, station: Station, flags: PredictionFlags, licence?: string): string | undefined {
     if (licence === undefined) return flags.set;
-    const matches = station.constantSets().filter((set) => set.licence.licence_id === licence);
+    const matches = matchingConstantSets(client, station, licence);
     const chosen = flags.set === undefined ? matches[0] : matches.find((set) => set.set_id === flags.set);
     if (flags.set !== undefined && chosen === undefined) {
         throw new NoConstantsError(`set ${flags.set} does not match licence ${licence}`);
@@ -43,12 +59,36 @@ function setForLicence(station: Station, flags: PredictionFlags, licence?: strin
 
 type Prediction = HeightSeries | ExtremeList | CurrentSeries | CurrentEventList;
 
+function selectedModel(rights: PublicRights) {
+    return rights.sets.find((model) => model.role === "selected" || model.role === "offset");
+}
+
 function checkSelectedLicence(station: Station, rights: PublicRights, licence?: string): void {
     if (licence === undefined) return;
-    const selected = rights.sets.find((model) => model.role === "selected" || model.role === "offset");
-    if (selected?.licence_id !== licence) {
+    if (selectedModel(rights)?.licence_id !== licence) {
         throw new NoConstantsError(`station ${station.station_id} has no selected model with licence ${licence}`);
     }
+}
+
+export async function currentSelectionRights(client: OpenTideConstants, station: Station, binNumber?: number) {
+    // The SDK resolves the bin and both licences without generating events for an empty window.
+    const time = new Date(0);
+    try {
+        const selected = await client.currentEvents(station, { start: time, stop: time, binNumber });
+        return encodePredictionRights(client, station, selected);
+    } catch (error) {
+        if (error instanceof BinNotFoundError || error instanceof NoConstantsError || error instanceof QuantityMismatchError
+            || error instanceof ReferenceUnavailableError) return null;
+        throw error;
+    }
+}
+
+async function currentSetForLicence(client: OpenTideConstants, station: Station, binNumber: number | undefined, licence: string) {
+    const fallback = matchingConstantSets(client, station, licence).find((set) => set.quantity === "current"
+        && (binNumber === undefined || arr(set.raw, "current_bins").some((bin) => isObject(bin) && num(bin, "bin") === binNumber)));
+    if (fallback === undefined) return undefined;
+    const rights = await currentSelectionRights(client, station, binNumber);
+    return rights !== null && selectedModel(rights)?.licence_id === licence ? undefined : fallback.set_id;
 }
 
 async function slackIntervals(
@@ -136,12 +176,15 @@ export async function runPrediction(
     const start = flags.from === undefined ? now() : new Date(flags.from);
     const stop = flags.to === undefined ? new Date(start.getTime() + (continuous ? 24 : 72) * 3600000) : new Date(flags.to);
     const stepS = flags.step === undefined ? (command === "currents" ? undefined : continuous ? 3600 : undefined) : Number(flags.step);
-    const setId = setForLicence(station, flags, licence);
+    const binNumber = flags.bin === undefined ? undefined : Number(flags.bin);
+    const setId = !tide && licence !== undefined && flags.set === undefined && flags.profile === undefined
+        ? await currentSetForLicence(client, station, binNumber, licence)
+        : setForLicence(client, station, flags, licence);
     const options = { start, stop, setId, profile: profile as PredictionProfile | undefined };
     const currentOptions: CurrentWindowOptions = {
         ...options,
         units: units === "m/s" || units === "knots" ? units : undefined,
-        binNumber: flags.bin === undefined ? undefined : Number(flags.bin),
+        binNumber,
     };
     const heightOptions: HeightWindowOptions = { ...options, datum: flags.datum, units: units === "meters" || units === "feet" ? units : undefined };
     const threshold = Number(flags.threshold ?? 0.5);
