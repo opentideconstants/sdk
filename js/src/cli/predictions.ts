@@ -3,7 +3,7 @@ import {
     type OpenTideConstants, type Station, type CurrentEventList, type CurrentSeries,
     type ExtremeList, type HeightSeries, type CurrentWindowOptions, type HeightWindowOptions, type PredictionProfile,
 } from "../index.js";
-import { arr, isObject, str } from "../json.js";
+import { encodePredictionRights, type PublicRights } from "../http/public-rights.js";
 import { jsonLine } from "./output.js";
 
 export type PredictionCommand = "extremes" | "timeline" | "currents" | "current-timeline" | "current-events" | "current-slack";
@@ -43,19 +43,10 @@ function setForLicence(station: Station, flags: PredictionFlags, licence?: strin
 
 type Prediction = HeightSeries | ExtremeList | CurrentSeries | CurrentEventList;
 
-function checkSelectedLicence(station: Station, result: Prediction, licence?: string): void {
+function checkSelectedLicence(station: Station, rights: PublicRights, licence?: string): void {
     if (licence === undefined) return;
-    const set = result.set_id === null ? undefined : station.constantSet(result.set_id);
-    const currentOffset = "bin_number" in result && result.method === "offsets"
-        ? arr(station.raw, "current_offsets").filter(isObject).find((offset) => offset["bin"] === result.bin_number)
-        : undefined;
-    const tideOffset = "offset_id" in result && result.offset_id !== null
-        ? station.subordinateOffsetAlternatives.find((offset) => offset.offset_id === result.offset_id) ?? station.subordinateOffsets
-        : station.subordinateOffsets;
-    const selected = result.method === "offsets" || result.method === "folded_offsets"
-        ? str(currentOffset, "licence_id") ?? tideOffset?.licence_id
-        : set?.licence.licence_id;
-    if (selected !== licence) {
+    const selected = rights.sets.find((model) => model.role === "selected" || model.role === "offset");
+    if (selected?.licence_id !== licence) {
         throw new NoConstantsError(`station ${station.station_id} has no selected model with licence ${licence}`);
     }
 }
@@ -89,7 +80,7 @@ async function slackIntervals(
     }
 }
 
-function predictionOutput(result: Prediction, items: Prediction["items"], flags: PredictionFlags, approx?: Awaited<ReturnType<typeof slackIntervals>>): string {
+function predictionOutput(result: Prediction, items: Prediction["items"], rights: PublicRights, flags: PredictionFlags, approx?: Awaited<ReturnType<typeof slackIntervals>>): string {
     // Preserve the existing prediction fields and expose the SDK's selected model and event omissions.
     const metadataKeys = [
         "station_id", "timezone", "method", "set_id", "convention_id", "astro_table_id", "reference_station_id",
@@ -108,9 +99,10 @@ function predictionOutput(result: Prediction, items: Prediction["items"], flags:
         }),
     }));
     if (flags.json) {
-        return jsonLine({ prediction: { ...metadata, items: rows }, ...(approx === undefined ? {} : { threshold_intervals: approx }) });
+        return jsonLine({ prediction: { ...metadata, items: rows }, otc: rights, ...(approx === undefined ? {} : { threshold_intervals: approx }) });
     }
     const lines = Object.entries(metadata).map(([key, value]) => `# ${key}\t${JSON.stringify(value)}`);
+    lines.push(`# otc\t${JSON.stringify(rights)}`);
     if (approx !== undefined) lines.push(`# threshold_intervals\t${JSON.stringify(approx)}`);
     lines.push("", Object.keys(rows[0] ?? {}).join("\t"));
     for (const row of rows) {
@@ -158,14 +150,17 @@ export async function runPrediction(
     }
     if (events) {
         const result = await client.currentEvents(station, currentOptions);
-        checkSelectedLicence(station, result, licence);
-        if (!slack) return predictionOutput(result, result.items, flags);
+        const rights = encodePredictionRights(client, station, result, { setId });
+        checkSelectedLicence(station, rights, licence);
+        if (!slack) return predictionOutput(result, result.items, rights, flags);
         const approx = await slackIntervals(client, station, currentOptions, threshold, stepS ?? 600);
-        return predictionOutput(result, result.items.filter((item) => item.type === "slack_before_flood" || item.type === "slack_before_ebb"), flags, approx);
+        const items = result.items.filter((item) => item.type === "slack_before_flood" || item.type === "slack_before_ebb");
+        return predictionOutput(result, items, rights, flags, approx);
     }
     const result = command === "timeline" ? await client.heights(station, { ...heightOptions, stepS })
         : command === "extremes" ? await client.extremes(station, heightOptions)
             : await client.currents(station, { ...currentOptions, stepS });
-    checkSelectedLicence(station, result, licence);
-    return predictionOutput(result, result.items, flags);
+    const rights = encodePredictionRights(client, station, result, { setId });
+    checkSelectedLicence(station, rights, licence);
+    return predictionOutput(result, result.items, rights, flags);
 }

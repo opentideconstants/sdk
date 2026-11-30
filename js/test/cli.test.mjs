@@ -39,6 +39,8 @@ test("offline info and datums identify the release and source", () => {
     assert.equal(info.release, "20991231.7");
     assert.equal(info.station.station_id, tide);
     assert.deepEqual(info.sets.map((set) => set.set_id), [tide + "/noaa"]);
+    assert.deepEqual(info.otc.sets.map((set) => [set.set_id, set.licence_id]), [[tide + "/noaa", "noaa"]]);
+    assert.equal(datum.otc.release, info.release);
     assert.equal(datum.datums.set_id, tide + "/noaa");
     assert.equal(datum.datum_sources.station_id, tide);
 });
@@ -49,6 +51,7 @@ test("nearby stations combine country and licence, then limit", () => {
     assert.equal(stations[0].country, "USA");
     assert.equal(typeof stations[0].distance_km, "number");
     assert.ok(stations[0].matching_set_ids.length >= 1);
+    assert.deepEqual(stations[0].otc.sets.map((set) => set.set_id), stations[0].matching_set_ids);
 });
 
 test("JSON failures retain SDK error codes on stderr", () => {
@@ -59,12 +62,14 @@ test("JSON failures retain SDK error codes on stderr", () => {
 
 test("current slack keeps canonical SDK events separate from threshold samples", () => {
     const window = ["--bin", "2", "--from", from, "--to", to];
-    const events = output(["currents", "events", current, ...window]).prediction.items;
+    const currentEvents = output(["currents", "events", current, ...window]);
+    const events = currentEvents.prediction.items;
     const slack = output(["currents", "slack", current, ...window]);
     assert.ok(events.some((item) => item.type === "max_flood" || item.type === "max_ebb"));
     assert.deepEqual(slack.prediction.items, events.filter((item) => item.type.startsWith("slack_")));
     assert.ok(slack.prediction.items.length > 0);
     assert.equal(slack.threshold_intervals.approximate, true);
+    assert.deepEqual(slack.otc, currentEvents.otc);
     assert.equal(slack.threshold_intervals.threshold_knots, 0.5);
 });
 
@@ -86,7 +91,8 @@ test("default windows match direct SDK results at a fixed clock", async () => {
 });
 
 test("licence filtering selects a matching model and strict commercial mode checks references", () => {
-    const picked = output(["timeline", tide, "--licence", "gesla-derived", "--from", from, "--to", to]).prediction;
+    const { prediction: picked, otc } = output(["timeline", tide, "--licence", "gesla-derived", "--from", from, "--to", to]);
+    assert.deepEqual(otc.sets.map((set) => [set.role, set.licence_id]), [["selected", "gesla-derived"]]);
     assert.equal(picked.set_id, tide + "/gesla-fit");
     assert.equal(errorCode([
         "extremes", "OTC-T-0187", "--commercial-only", "--from", "2099-01-01T00:00:00-08:00",

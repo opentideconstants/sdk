@@ -4,6 +4,7 @@ import {
     type OpenOptions, type Station, type StationFilters,
 } from "../index.js";
 import { arr } from "../json.js";
+import { encodeStationRights } from "../http/public-rights.js";
 import { cells, jsonLine, stationFields } from "./output.js";
 import { isPredictionCommand, runPrediction } from "./predictions.js";
 import { runServe } from "./serve.js";
@@ -120,10 +121,12 @@ function discovery(client: OpenTideConstants, command: string, values: Flags, po
     for (const { station, distance_km } of ranked) {
         const matching = licence === undefined ? undefined : constantSets(station, licence);
         if (matching?.length === 0) continue;
+        const matchingSetIds = matching?.map((set) => set.set_id);
         rows.push({
             ...stationFields(station),
             ...(distance_km === undefined ? {} : { distance_km }),
-            ...(matching === undefined ? {} : { matching_set_ids: matching.map((set) => set.set_id) }),
+            ...(matchingSetIds === undefined ? {} : { matching_set_ids: matchingSetIds }),
+            otc: encodeStationRights(client, station, matchingSetIds),
         });
         if (limit !== undefined && rows.length === limit) break;
     }
@@ -131,7 +134,8 @@ function discovery(client: OpenTideConstants, command: string, values: Flags, po
     const header = ["station_id", "name", "lat", "lon", "country", "type", "kind"];
     if (values.near !== undefined) header.push("distance_km");
     if (licence !== undefined) header.push("matching_set_ids");
-    return [cells(header), ...rows.map((row) => cells(Object.values(row)))].join("\n") + "\n";
+    header.push("otc");
+    return [cells(header), ...rows.map(({ otc, ...row }) => cells([...Object.values(row), JSON.stringify(otc)]))].join("\n") + "\n";
 }
 
 function stationInfo(client: OpenTideConstants, command: "info" | "datums", station: Station, values: Flags, licence?: string): string {
@@ -150,6 +154,7 @@ function stationInfo(client: OpenTideConstants, command: "info" | "datums", stat
     const result = command === "datums" ? {
         release: client.release.datestamp, station_id: station.station_id,
         datums: client.datums(station, { setId }), datum_sources: client.datumSources(station, { setId }),
+        otc: encodeStationRights(client, station, setId === undefined ? undefined : [setId]),
     } : {
         version: VERSION,
         release: client.release.datestamp,
@@ -166,6 +171,7 @@ function stationInfo(client: OpenTideConstants, command: "info" | "datums", stat
             upstream_licence_id: record.upstream_licence_id, published_set_ids: record.published_set_ids,
         })),
         attribution: client.attribution([station]),
+        otc: encodeStationRights(client, station, values.set !== undefined ? [values.set] : licence === undefined ? undefined : sets.map((set) => set.set_id)),
     };
     return values.json ? jsonLine(result) : JSON.stringify(result, null, 4) + "\n";
 }

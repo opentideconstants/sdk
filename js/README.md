@@ -111,7 +111,10 @@ country codes such as `USA` or `GBR`. `US` also selects `USA`. Filters apply bef
 sources of retained sets. `datums` shows published levels, their bases, and datum
 source declarations for the selected model. `--licence <code>` matches a release
 licence ID without regard to case. `--commercial-only` also checks model and
-reference eligibility according to the SDK's strict policy.
+reference eligibility according to the SDK's strict policy. Station results
+and predictions carry an `otc` object with release, licence, attribution,
+provenance, and restriction fields. Prediction rights identify the selected
+model and any reference model separately.
 
 Station text output is tab-separated. `--json` writes its result to standard
 output. Errors return a nonzero status and, with `--json`, write a JSON error
