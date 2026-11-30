@@ -1367,12 +1367,6 @@ def run_case(case, runners, srv, proxy, keep_tmp, all_steps, stats, recording=No
                 if not reply["ok"] else [])
         else:
             stats["steps_compared"] += 1
-            if (runner_names.get(role) in {"c", "c-fetch"} and case.get("scientific_gate_ready")
-                    and isinstance(expect.get("prediction"), dict)):
-                # The paused C port still exposes the original prediction contract.
-                expect = copy.deepcopy(expect)
-                for field in ("requested_profile", "resolved_profile", "selection_status", "selection_evidence", "source"):
-                    expect["prediction"].pop(field, None)
             problems = evaluate(subst(expect, ctx), reply, case=case)
         if problems:
             stats["steps_failed"] += 1
@@ -1540,7 +1534,7 @@ def coverage_fingerprint():
     paths = [HERE / "driver.py", HERE / "api.json", HERE / "subsets-allowlist.json", HERE / "kotlin-non-mutating-exclusions.json"]
     paths += sorted(CASES_DIR.glob("*.json")) + sorted(CROSS_DIR.glob("*.json"))
     for path in paths:
-        digest.update(str(path.relative_to(HERE)).encode() + b"\0" + path.read_bytes() + b"\0")
+        digest.update(path.relative_to(HERE).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
     return digest.hexdigest()
 
 

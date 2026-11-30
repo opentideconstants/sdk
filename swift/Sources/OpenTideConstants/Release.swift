@@ -189,13 +189,24 @@ public final class Release {
         if commercialBasis == "strict" && cs["fallback"]["reason"].string == "licence_reading" { return false }
         return licById[cs["licence_id"].string ?? ""]?.commercialUse == true
     }
-    internal func effective(_ e:IndexEntry)->String? {
+    internal func effective(_ e:IndexEntry, forMetadata: Bool = false)->String? {
+        func eligible(_ cs: JSONValue) -> Bool {
+            if forMetadata {
+                return !commercialOnly || licById[cs["licence_id"].string ?? ""]?.commercialUse == true
+            }
+            return commerciallyEligible(cs)
+        }
         guard let rid=e.summary["recommended_set_id"].string,let rec=e.sets.first(where: { $0["set_id"].string==rid }) else { return nil }
-        if commerciallyEligible(rec) { return rid }
+        if eligible(rec) { return rid }
         guard !rec["quantity"].isNull else { return nil }
         let q=Quantity(value:rec["quantity"])
-        for status in ["ok","flagged"] { if let cs=e.sets.first(where: { $0["qc_status"].string==status && !$0["quantity"].isNull && Quantity(value:$0["quantity"])==q && commerciallyEligible($0) }) { return cs["set_id"].string } }
+        for status in ["ok","flagged"] { if let cs=e.sets.first(where: { $0["qc_status"].string==status && !$0["quantity"].isNull && Quantity(value:$0["quantity"])==q && eligible($0) }) { return cs["set_id"].string } }
         return nil
+    }
+    internal func predictionRecommendation(for station: Station) -> ConstantSet? {
+        guard commercialOnly, commercialBasis == "strict" else { return station.recommendedSet }
+        guard let entry = byId[station.stationId], let id = effective(entry) else { return nil }
+        return station.constantSet(setId: id)
     }
     internal func rawStation(_ e:IndexEntry)throws->JSONValue {
         if let d=documents[e.id] { return d }
@@ -280,7 +291,7 @@ public final class Release {
         try checkOpen();try hydratePolicy(stationId:stationId)
         try checkOpen();guard let e=byId[stationId],e.status=="active" else { return nil }
         if let s=lru[stationId] { lruOrder.removeAll { $0==stationId };lruOrder.append(stationId);return s }
-        let s=try autoreleasepool { try Reader.station(rawStation(e),conventions:convById,licences:licById,kind:e.kind,recommended:effective(e)).withOrigin(originToken) }
+        let s=try autoreleasepool { try Reader.station(rawStation(e),conventions:convById,licences:licById,kind:e.kind,recommended:effective(e, forMetadata: true)).withOrigin(originToken) }
         lru[stationId]=s;lruOrder.append(stationId);if lruOrder.count>256 { lru.removeValue(forKey:lruOrder.removeFirst()) };return s
     }
     public func requireStation(stationId:String)throws->Station {

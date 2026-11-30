@@ -1,0 +1,863 @@
+{
+  "kind": "public_full_release",
+  "tolerances": {
+    "height_m": 1.0e-05,
+    "velocity_ms": 1.0e-05,
+    "time_s": 1,
+    "direction_deg": 0.01,
+    "direction_min_speed_ms": 0.01
+  },
+  "groups": {
+    "existing": {
+      "requests": [
+        {
+          "id": "noaa-datums",
+          "request": {
+            "op": "datums",
+            "args": {
+              "station_id": "OTC-58e73c43",
+              "set_id": "OTC-58e73c43/noaa/8665530"
+            }
+          }
+        },
+        {
+          "id": "noaa-heights-mean_level",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-58e73c43",
+              "set_id": "OTC-58e73c43/noaa/8665530",
+              "datum": "mean_level",
+              "times": [
+                "2027-01-01T00:00:00-08:00",
+                "2027-01-01T06:00:00-08:00",
+                "2027-01-01T12:00:00-08:00"
+              ]
+            }
+          }
+        },
+        {
+          "id": "noaa-events-mean_level",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-58e73c43",
+              "set_id": "OTC-58e73c43/noaa/8665530",
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "datum": "mean_level"
+            }
+          }
+        },
+        {
+          "id": "noaa-heights-lat",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-58e73c43",
+              "set_id": "OTC-58e73c43/noaa/8665530",
+              "datum": "lat",
+              "times": [
+                "2027-01-01T00:00:00-08:00",
+                "2027-01-01T06:00:00-08:00",
+                "2027-01-01T12:00:00-08:00"
+              ]
+            }
+          }
+        },
+        {
+          "id": "noaa-events-lat",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-58e73c43",
+              "set_id": "OTC-58e73c43/noaa/8665530",
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "datum": "lat"
+            }
+          }
+        },
+        {
+          "id": "noaa-heights-hat",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-58e73c43",
+              "set_id": "OTC-58e73c43/noaa/8665530",
+              "datum": "hat",
+              "times": [
+                "2027-01-01T00:00:00-08:00",
+                "2027-01-01T06:00:00-08:00",
+                "2027-01-01T12:00:00-08:00"
+              ]
+            }
+          }
+        },
+        {
+          "id": "noaa-events-hat",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-58e73c43",
+              "set_id": "OTC-58e73c43/noaa/8665530",
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "datum": "hat"
+            }
+          }
+        },
+        {
+          "id": "ticon-datums",
+          "request": {
+            "op": "datums",
+            "args": {
+              "station_id": "OTC-01280de5",
+              "set_id": "OTC-01280de5/ticon-4/port_pirie-61800-aus-bom"
+            }
+          }
+        },
+        {
+          "id": "ticon-heights-mean_level",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-01280de5",
+              "set_id": "OTC-01280de5/ticon-4/port_pirie-61800-aus-bom",
+              "datum": "mean_level",
+              "times": [
+                "2027-01-01T00:00:00-08:00",
+                "2027-01-01T06:00:00-08:00",
+                "2027-01-01T12:00:00-08:00"
+              ]
+            }
+          }
+        },
+        {
+          "id": "ticon-events-mean_level",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-01280de5",
+              "set_id": "OTC-01280de5/ticon-4/port_pirie-61800-aus-bom",
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "datum": "mean_level"
+            }
+          }
+        },
+        {
+          "id": "ticon-heights-lat",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-01280de5",
+              "set_id": "OTC-01280de5/ticon-4/port_pirie-61800-aus-bom",
+              "datum": "lat",
+              "times": [
+                "2027-01-01T00:00:00-08:00",
+                "2027-01-01T06:00:00-08:00",
+                "2027-01-01T12:00:00-08:00"
+              ]
+            }
+          }
+        },
+        {
+          "id": "ticon-events-lat",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-01280de5",
+              "set_id": "OTC-01280de5/ticon-4/port_pirie-61800-aus-bom",
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "datum": "lat"
+            }
+          }
+        },
+        {
+          "id": "ticon-heights-hat",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-01280de5",
+              "set_id": "OTC-01280de5/ticon-4/port_pirie-61800-aus-bom",
+              "datum": "hat",
+              "times": [
+                "2027-01-01T00:00:00-08:00",
+                "2027-01-01T06:00:00-08:00",
+                "2027-01-01T12:00:00-08:00"
+              ]
+            }
+          }
+        },
+        {
+          "id": "ticon-events-hat",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-01280de5",
+              "set_id": "OTC-01280de5/ticon-4/port_pirie-61800-aus-bom",
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "datum": "hat"
+            }
+          }
+        },
+        {
+          "id": "fes-constituents",
+          "request": {
+            "op": "constituents",
+            "args": {
+              "station_id": "OTC-58e73c43",
+              "set_id": "OTC-58e73c43/fes2022"
+            }
+          }
+        },
+        {
+          "id": "fes-heights",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-58e73c43",
+              "set_id": "OTC-58e73c43/fes2022",
+              "datum": "mean_level",
+              "times": [
+                "2027-01-01T00:00:00-08:00",
+                "2027-01-01T06:00:00-08:00",
+                "2027-01-01T12:00:00-08:00"
+              ]
+            }
+          }
+        },
+        {
+          "id": "fes-events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-58e73c43",
+              "set_id": "OTC-58e73c43/fes2022",
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "datum": "mean_level"
+            }
+          }
+        },
+        {
+          "id": "belfast-datums",
+          "request": {
+            "op": "datums",
+            "args": {
+              "station_id": "OTC-e09cdff7"
+            }
+          }
+        },
+        {
+          "id": "belfast-events-mllw",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "station_id": "OTC-e09cdff7",
+              "datum": "mllw"
+            }
+          }
+        },
+        {
+          "id": "belfast-events-lat",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "station_id": "OTC-e09cdff7",
+              "datum": "lat"
+            }
+          }
+        },
+        {
+          "id": "belfast-events-hat",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "station_id": "OTC-e09cdff7",
+              "datum": "hat"
+            }
+          }
+        },
+        {
+          "id": "current-series",
+          "request": {
+            "op": "currents",
+            "args": {
+              "station_id": "OTC-00bdf4b5",
+              "set_id": "OTC-00bdf4b5/noaa-currents/PUG1523",
+              "bin_number": 14,
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "step_s": 21600
+            }
+          }
+        },
+        {
+          "id": "current-events",
+          "request": {
+            "op": "current_events",
+            "args": {
+              "station_id": "OTC-00bdf4b5",
+              "set_id": "OTC-00bdf4b5/noaa-currents/PUG1523",
+              "bin_number": 14,
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00"
+            }
+          }
+        },
+        {
+          "id": "subordinate-series-refusal",
+          "request": {
+            "op": "currents",
+            "args": {
+              "station_id": "OTC-0034ae14",
+              "bin_number": 1,
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00",
+              "step_s": 21600
+            }
+          },
+          "expected_error": "extremes_only"
+        },
+        {
+          "id": "subordinate-events",
+          "request": {
+            "op": "current_events",
+            "args": {
+              "station_id": "OTC-0034ae14",
+              "bin_number": 1,
+              "start": "2027-01-01T00:00:00-08:00",
+              "stop": "2027-01-03T00:00:00-08:00"
+            }
+          }
+        }
+      ]
+    },
+    "noaa-events": {
+      "requests": [
+        {
+          "id": "OTC-0012535c/default_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0012535c",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z"
+            }
+          }
+        },
+        {
+          "id": "OTC-0012535c/default_chart_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0012535c",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "datum": "chart"
+            }
+          }
+        },
+        {
+          "id": "OTC-0012535c/explicit_noaa_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0012535c",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "offset_id": "OTC-0012535c/subordinate-offsets/OTC-35cdc643"
+            }
+          }
+        },
+        {
+          "id": "OTC-0012535c/explicit_fes_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0012535c",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "set_id": "OTC-0012535c/fes2022"
+            }
+          }
+        },
+        {
+          "id": "OTC-0012535c/explicit_official_profile_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0012535c",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "profile": "official"
+            }
+          }
+        },
+        {
+          "id": "OTC-0012535c/explicit_observed_best_profile_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0012535c",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "profile": "observed-best"
+            }
+          }
+        },
+        {
+          "id": "OTC-0012535c/default_continuous_at",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-0012535c",
+              "times": [
+                "2026-01-15T00:00:00Z",
+                "2026-01-15T06:00:00Z",
+                "2026-01-15T12:00:00Z",
+                "2026-01-15T18:00:00Z",
+                "2026-01-16T00:00:00Z",
+                "2026-01-16T12:00:00Z",
+                "2026-01-16T23:59:59Z"
+              ]
+            }
+          }
+        },
+        {
+          "id": "OTC-0012535c/default_chart_continuous_at",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-0012535c",
+              "times": [
+                "2026-01-15T00:00:00Z",
+                "2026-01-15T06:00:00Z",
+                "2026-01-15T12:00:00Z",
+                "2026-01-15T18:00:00Z",
+                "2026-01-16T00:00:00Z",
+                "2026-01-16T12:00:00Z",
+                "2026-01-16T23:59:59Z"
+              ],
+              "datum": "chart"
+            }
+          },
+          "expected_error": "datum_unavailable"
+        },
+        {
+          "id": "OTC-0012535c/explicit_noaa_continuous_at",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-0012535c",
+              "times": [
+                "2026-01-15T00:00:00Z",
+                "2026-01-15T06:00:00Z",
+                "2026-01-15T12:00:00Z",
+                "2026-01-15T18:00:00Z",
+                "2026-01-16T00:00:00Z",
+                "2026-01-16T12:00:00Z",
+                "2026-01-16T23:59:59Z"
+              ],
+              "offset_id": "OTC-0012535c/subordinate-offsets/OTC-35cdc643"
+            }
+          },
+          "expected_error": "extremes_only"
+        },
+        {
+          "id": "OTC-0012535c/default_continuous_grid",
+          "request": {
+            "op": "heights",
+            "args": {
+              "station_id": "OTC-0012535c",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "step_s": 21600
+            }
+          }
+        },
+        {
+          "id": "OTC-0012535c/explicit_fes_continuous_grid",
+          "request": {
+            "op": "heights",
+            "args": {
+              "station_id": "OTC-0012535c",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "step_s": 21600,
+              "set_id": "OTC-0012535c/fes2022"
+            }
+          }
+        },
+        {
+          "id": "OTC-0013852b/default_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0013852b",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z"
+            }
+          }
+        },
+        {
+          "id": "OTC-0013852b/default_chart_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0013852b",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "datum": "chart"
+            }
+          }
+        },
+        {
+          "id": "OTC-0013852b/explicit_noaa_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0013852b",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "offset_id": "OTC-0013852b/subordinate-offsets/OTC-83ebc6c6"
+            }
+          }
+        },
+        {
+          "id": "OTC-0013852b/explicit_fes_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0013852b",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "set_id": "OTC-0013852b/fes2022"
+            }
+          }
+        },
+        {
+          "id": "OTC-0013852b/explicit_official_profile_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0013852b",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "profile": "official"
+            }
+          }
+        },
+        {
+          "id": "OTC-0013852b/explicit_observed_best_profile_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-0013852b",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "profile": "observed-best"
+            }
+          }
+        },
+        {
+          "id": "OTC-0013852b/default_continuous_at",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-0013852b",
+              "times": [
+                "2026-01-15T00:00:00Z",
+                "2026-01-15T06:00:00Z",
+                "2026-01-15T12:00:00Z",
+                "2026-01-15T18:00:00Z",
+                "2026-01-16T00:00:00Z",
+                "2026-01-16T12:00:00Z",
+                "2026-01-16T23:59:59Z"
+              ]
+            }
+          }
+        },
+        {
+          "id": "OTC-0013852b/default_chart_continuous_at",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-0013852b",
+              "times": [
+                "2026-01-15T00:00:00Z",
+                "2026-01-15T06:00:00Z",
+                "2026-01-15T12:00:00Z",
+                "2026-01-15T18:00:00Z",
+                "2026-01-16T00:00:00Z",
+                "2026-01-16T12:00:00Z",
+                "2026-01-16T23:59:59Z"
+              ],
+              "datum": "chart"
+            }
+          },
+          "expected_error": "datum_unavailable"
+        },
+        {
+          "id": "OTC-0013852b/explicit_noaa_continuous_at",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-0013852b",
+              "times": [
+                "2026-01-15T00:00:00Z",
+                "2026-01-15T06:00:00Z",
+                "2026-01-15T12:00:00Z",
+                "2026-01-15T18:00:00Z",
+                "2026-01-16T00:00:00Z",
+                "2026-01-16T12:00:00Z",
+                "2026-01-16T23:59:59Z"
+              ],
+              "offset_id": "OTC-0013852b/subordinate-offsets/OTC-83ebc6c6"
+            }
+          },
+          "expected_error": "extremes_only"
+        },
+        {
+          "id": "OTC-0013852b/default_continuous_grid",
+          "request": {
+            "op": "heights",
+            "args": {
+              "station_id": "OTC-0013852b",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "step_s": 21600
+            }
+          }
+        },
+        {
+          "id": "OTC-0013852b/explicit_fes_continuous_grid",
+          "request": {
+            "op": "heights",
+            "args": {
+              "station_id": "OTC-0013852b",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "step_s": 21600,
+              "set_id": "OTC-0013852b/fes2022"
+            }
+          }
+        },
+        {
+          "id": "OTC-2d7cb73e/default_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-2d7cb73e",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z"
+            }
+          }
+        },
+        {
+          "id": "OTC-2d7cb73e/default_chart_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-2d7cb73e",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "datum": "chart"
+            }
+          }
+        },
+        {
+          "id": "OTC-2d7cb73e/explicit_noaa_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-2d7cb73e",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "offset_id": "OTC-2d7cb73e/subordinate-offsets/OTC-e813b80c"
+            }
+          }
+        },
+        {
+          "id": "OTC-2d7cb73e/explicit_fes_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-2d7cb73e",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "set_id": "OTC-2d7cb73e/fes2022"
+            }
+          }
+        },
+        {
+          "id": "OTC-2d7cb73e/explicit_official_profile_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-2d7cb73e",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "profile": "official"
+            }
+          }
+        },
+        {
+          "id": "OTC-2d7cb73e/explicit_observed_best_profile_events",
+          "request": {
+            "op": "extremes",
+            "args": {
+              "station_id": "OTC-2d7cb73e",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "profile": "observed-best"
+            }
+          }
+        },
+        {
+          "id": "OTC-2d7cb73e/default_continuous_at",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-2d7cb73e",
+              "times": [
+                "2026-01-15T00:00:00Z",
+                "2026-01-15T06:00:00Z",
+                "2026-01-15T12:00:00Z",
+                "2026-01-15T18:00:00Z",
+                "2026-01-16T00:00:00Z",
+                "2026-01-16T12:00:00Z",
+                "2026-01-16T23:59:59Z"
+              ]
+            }
+          }
+        },
+        {
+          "id": "OTC-2d7cb73e/default_chart_continuous_at",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-2d7cb73e",
+              "times": [
+                "2026-01-15T00:00:00Z",
+                "2026-01-15T06:00:00Z",
+                "2026-01-15T12:00:00Z",
+                "2026-01-15T18:00:00Z",
+                "2026-01-16T00:00:00Z",
+                "2026-01-16T12:00:00Z",
+                "2026-01-16T23:59:59Z"
+              ],
+              "datum": "chart"
+            }
+          },
+          "expected_error": "datum_unavailable"
+        },
+        {
+          "id": "OTC-2d7cb73e/explicit_noaa_continuous_at",
+          "request": {
+            "op": "heights_at",
+            "args": {
+              "station_id": "OTC-2d7cb73e",
+              "times": [
+                "2026-01-15T00:00:00Z",
+                "2026-01-15T06:00:00Z",
+                "2026-01-15T12:00:00Z",
+                "2026-01-15T18:00:00Z",
+                "2026-01-16T00:00:00Z",
+                "2026-01-16T12:00:00Z",
+                "2026-01-16T23:59:59Z"
+              ],
+              "offset_id": "OTC-2d7cb73e/subordinate-offsets/OTC-e813b80c"
+            }
+          },
+          "expected_error": "extremes_only"
+        },
+        {
+          "id": "OTC-2d7cb73e/default_continuous_grid",
+          "request": {
+            "op": "heights",
+            "args": {
+              "station_id": "OTC-2d7cb73e",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "step_s": 21600
+            }
+          }
+        },
+        {
+          "id": "OTC-2d7cb73e/explicit_fes_continuous_grid",
+          "request": {
+            "op": "heights",
+            "args": {
+              "station_id": "OTC-2d7cb73e",
+              "start": "2026-01-15T00:00:00Z",
+              "stop": "2026-01-17T00:00:00Z",
+              "step_s": 21600,
+              "set_id": "OTC-2d7cb73e/fes2022"
+            }
+          }
+        }
+      ],
+      "cells": [
+        {
+          "station_id": "OTC-0012535c",
+          "calls": {
+            "default_events": "OTC-0012535c/default_events",
+            "default_chart_events": "OTC-0012535c/default_chart_events",
+            "explicit_noaa_events": "OTC-0012535c/explicit_noaa_events",
+            "explicit_fes_events": "OTC-0012535c/explicit_fes_events",
+            "explicit_official_profile_events": "OTC-0012535c/explicit_official_profile_events",
+            "explicit_observed_best_profile_events": "OTC-0012535c/explicit_observed_best_profile_events",
+            "default_continuous_at": "OTC-0012535c/default_continuous_at",
+            "default_chart_continuous_at": "OTC-0012535c/default_chart_continuous_at",
+            "explicit_noaa_continuous_at": "OTC-0012535c/explicit_noaa_continuous_at",
+            "default_continuous_grid": "OTC-0012535c/default_continuous_grid",
+            "explicit_fes_continuous_grid": "OTC-0012535c/explicit_fes_continuous_grid"
+          }
+        },
+        {
+          "station_id": "OTC-0013852b",
+          "calls": {
+            "default_events": "OTC-0013852b/default_events",
+            "default_chart_events": "OTC-0013852b/default_chart_events",
+            "explicit_noaa_events": "OTC-0013852b/explicit_noaa_events",
+            "explicit_fes_events": "OTC-0013852b/explicit_fes_events",
+            "explicit_official_profile_events": "OTC-0013852b/explicit_official_profile_events",
+            "explicit_observed_best_profile_events": "OTC-0013852b/explicit_observed_best_profile_events",
+            "default_continuous_at": "OTC-0013852b/default_continuous_at",
+            "default_chart_continuous_at": "OTC-0013852b/default_chart_continuous_at",
+            "explicit_noaa_continuous_at": "OTC-0013852b/explicit_noaa_continuous_at",
+            "default_continuous_grid": "OTC-0013852b/default_continuous_grid",
+            "explicit_fes_continuous_grid": "OTC-0013852b/explicit_fes_continuous_grid"
+          }
+        },
+        {
+          "station_id": "OTC-2d7cb73e",
+          "calls": {
+            "default_events": "OTC-2d7cb73e/default_events",
+            "default_chart_events": "OTC-2d7cb73e/default_chart_events",
+            "explicit_noaa_events": "OTC-2d7cb73e/explicit_noaa_events",
+            "explicit_fes_events": "OTC-2d7cb73e/explicit_fes_events",
+            "explicit_official_profile_events": "OTC-2d7cb73e/explicit_official_profile_events",
+            "explicit_observed_best_profile_events": "OTC-2d7cb73e/explicit_observed_best_profile_events",
+            "default_continuous_at": "OTC-2d7cb73e/default_continuous_at",
+            "default_chart_continuous_at": "OTC-2d7cb73e/default_chart_continuous_at",
+            "explicit_noaa_continuous_at": "OTC-2d7cb73e/explicit_noaa_continuous_at",
+            "default_continuous_grid": "OTC-2d7cb73e/default_continuous_grid",
+            "explicit_fes_continuous_grid": "OTC-2d7cb73e/explicit_fes_continuous_grid"
+          }
+        }
+      ]
+    }
+  }
+}

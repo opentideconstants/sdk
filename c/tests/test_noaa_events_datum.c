@@ -360,9 +360,89 @@ static void test_predictions(otc_release *release, otc_station_t *station, otc_s
     CHECK(model_count == 0 && info.set_id == NULL);
     options.datum = NULL; options.offset_id = "OTC-P-0035/subordinate-offsets/OTC-P-0001";
     CHECK_STATUS(otc_extremes(release, station, &options, start, stop, model, 16, &model_count), OTC_E_INVALID_ARGUMENT);
+    options.set_id = NULL;
+    CHECK_STATUS(otc_extremes(release, station, &options, start, stop, model, 16, &model_count), OTC_OK);
+    CHECK(model_count == count && info.method == OTC_PREDICTION_METHOD_FOLDED_OFFSETS);
+    for (i = 0; i < count && i < model_count; i++) {
+        CHECK(defaults[i].t == model[i].t);
+        CHECK(defaults[i].type == model[i].type);
+        CHECK(defaults[i].height_m == model[i].height_m);
+    }
+    CHECK_STATUS(otc_heights_at(release, station, &options, times, 2, continuous), OTC_OK);
+    CHECK(info.method == OTC_PREDICTION_METHOD_FOLDED_OFFSETS && info.set_id == NULL);
+    CHECK(info.reference_set_id && !strcmp(info.reference_set_id, "OTC-P-0001/noaa"));
+    CHECK(info.reference_source_version && !strcmp(info.reference_source_version, "20991231"));
+    CHECK(info.source_note && strstr(info.source_note, "explicitly selected preserved profile"));
+    CHECK(info.offset_source == NULL && info.offset_source_version == NULL);
     options.offset_id = NULL; options.set_id = "missing-set";
     CHECK_STATUS(otc_extremes(release, station, &options, start, stop, model, 16, &model_count), OTC_E_INVALID_ARGUMENT);
     otc_prediction_info_clear(&info);
+}
+
+static void test_prediction_options_layout(otc_release *release, otc_station_t *station)
+{
+    /* The released options ABI before the profile extension. */
+    typedef struct {
+        size_t struct_size;
+        int64_t step_s;
+        const char *datum, *set_id;
+        int64_t bin_number;
+        otc_prediction_info *info;
+        const char *offset_id;
+    } legacy_options;
+    const size_t old_size = sizeof(legacy_options);
+    const int64_t start = INT64_C(1798790400), stop = INT64_C(1798876800);
+    union {
+        otc_predict_opts options;
+        unsigned char bytes[sizeof(otc_predict_opts) + 8];
+    } buffer;
+    otc_extreme_t events[16];
+    otc_prediction_info info;
+    size_t count, i;
+    otc_status status;
+
+    memset(buffer.bytes, 0xa5, sizeof buffer.bytes);
+    CHECK(offsetof(otc_predict_opts, profile) == old_size);
+    otc_predict_opts_init(&buffer.options);
+    CHECK(buffer.options.struct_size == old_size && buffer.options.step_s == 600);
+    for (i = old_size; i < sizeof buffer.bytes; i++) CHECK(buffer.bytes[i] == 0xa5);
+    otc_prediction_info_init(&info);
+    buffer.options.info = &info;
+    status = otc_extremes(release, station, &buffer.options, start, stop, events, 16, &count);
+    if (status == OTC_E_NOT_BUILT) {
+        otc_prediction_info_clear(&info);
+        return;
+    }
+    CHECK_STATUS(status, OTC_OK);
+    CHECK(info.method == OTC_PREDICTION_METHOD_FOLDED_OFFSETS);
+    CHECK(otc_prediction_info_source(&info) && !strcmp(otc_prediction_info_source(&info), "noaa"));
+    for (i = old_size; i < sizeof buffer.bytes; i++) CHECK(buffer.bytes[i] == 0xa5);
+
+    CHECK_STATUS(otc_predict_opts_init_sized(&buffer.options, sizeof buffer.options), OTC_OK);
+    CHECK(buffer.options.struct_size == sizeof buffer.options && buffer.options.profile == NULL);
+    buffer.options.info = &info;
+    buffer.options.profile = "official";
+    CHECK_STATUS(otc_extremes(release, station, &buffer.options, start, stop, events, 16, &count), OTC_OK);
+    CHECK(info.method == OTC_PREDICTION_METHOD_HARMONIC);
+    CHECK(otc_prediction_info_requested_profile(&info) && !strcmp(otc_prediction_info_requested_profile(&info), "official"));
+    CHECK(otc_prediction_info_resolved_profile(&info) && !strcmp(otc_prediction_info_resolved_profile(&info), "official"));
+    CHECK(otc_prediction_info_selection_status(&info) && !strcmp(otc_prediction_info_selection_status(&info), "unmeasured"));
+    CHECK(otc_prediction_info_selection_evidence(&info) == NULL);
+    buffer.options.profile = "unknown-profile";
+    CHECK_STATUS(otc_extremes(release, station, &buffer.options, start, stop, events, 16, &count), OTC_E_INVALID_ARGUMENT);
+    CHECK(count == 0 && otc_prediction_info_requested_profile(&info) == NULL);
+    for (i = sizeof buffer.options; i < sizeof buffer.bytes; i++) CHECK(buffer.bytes[i] == 0xa5);
+    otc_prediction_info_clear(&info);
+}
+
+static void test_datum_fallback_buffer(otc_release *release, otc_station_t *reference)
+{
+    char out[sizeof "null"] = "bad";
+    otc_status status = otc_datum_level_fallback_json(
+        release, reference, "OTC-P-0001/noaa", "mllw", out, sizeof out, NULL);
+    if (status == OTC_E_NOT_BUILT) return;
+    CHECK_STATUS(status, OTC_OK);
+    CHECK(!strcmp(out, "null"));
 }
 
 int main(void)
@@ -383,6 +463,8 @@ int main(void)
     if (!station || !reference || !competitor) return test_done("test_noaa_events_datum");
     test_discovery(release, station, competitor);
     test_predictions(release, station, reference);
+    test_prediction_options_layout(release, station);
+    test_datum_fallback_buffer(release, reference);
     CHECK_STATUS(otc_open_file(path, NULL, &other), OTC_OK);
     CHECK_STATUS(otc_datum_sources_json(other, station, NULL, NULL, 0, &needed), OTC_E_INVALID_ARGUMENT);
     CHECK(needed == 0);

@@ -105,6 +105,88 @@
   "entries": [
     {
       "category": "platform",
+      "reason": "Change detection runs on Ubuntu and makes no SDK capability claim.",
+      "value": "ubuntu-24.04",
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/changes/runs-on",
+        ".github/workflows/cross.yml/jobs/changes/runs-on",
+        ".github/workflows/python.yml/jobs/changes/runs-on",
+        ".github/workflows/ruby.yml/jobs/changes/runs-on",
+        ".github/workflows/typescript.yml/jobs/changes/runs-on"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "The quick build runs for relevant changes. Its required aggregate reports for every pull request.",
+      "value": "needs.changes.outputs.relevant == 'true'",
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/build-test/if",
+        ".github/workflows/cross.yml/jobs/quick/if",
+        ".github/workflows/python.yml/jobs/build-test/if",
+        ".github/workflows/ruby.yml/jobs/build-test/if",
+        ".github/workflows/typescript.yml/jobs/build-test/if"
+      ]
+    },
+    {
+      "category": "harness",
+      "reason": "These commercial prediction cases write temporary JSONL and metadata, open the files in stream mode, and call prediction.",
+      "value": [
+        "fs",
+        "predict",
+        "stream"
+      ],
+      "surfaces": [
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-default-basis/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-default-options/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-noncommercial/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-unrelated/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/direct-upstream/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-profile-default/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-profile-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-profile-upstream/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-fallback-default/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-fallback-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-fallback-upstream/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-nc-default/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-nc-no-alternative/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-nc-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/followup-reference-nc-upstream/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-default-basis/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-default-options/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-default-basis/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-default-options/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-unrelated/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-upstream/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-strict/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-unrelated/requires",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-upstream/requires"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "These cases use filesystem streaming and run on the enumerated native runners.",
+      "value": [
+        "c",
+        "c-fetch",
+        "kotlin",
+        "kotlin-android",
+        "python",
+        "ruby",
+        "swift",
+        "typescript"
+      ],
+      "surfaces": [
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-default-basis/runners",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-default-options/runners",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-strict/runners",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-unrelated/runners",
+        "conformance/cases/predict-commercial-only.json#predict-commercial-only/reference-explicit-upstream/runners"
+      ]
+    },
+    {
+      "category": "platform",
       "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
       "value": "ubuntu-latest",
       "surfaces": [
@@ -178,7 +260,7 @@
       "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
       "value": "python conformance/tools/build_cases.py --check\npython conformance/driver.py --check-cases\n",
       "surfaces": [
-        ".github/workflows/cross.yml/jobs/cross/steps/10/run"
+        ".github/workflows/cross.yml/jobs/cross/steps/11/run"
       ]
     },
     {
@@ -343,54 +425,28 @@
         "api/errors/unsupported/languages",
         "api/objects/CurrentEvent/members/units/languages",
         "api/objects/CurrentEvent/members/velocity/languages",
-        "api/objects/CurrentEventList/members/requested_profile/languages",
-        "api/objects/CurrentEventList/members/resolved_profile/languages",
-        "api/objects/CurrentEventList/members/selection_evidence/languages",
-        "api/objects/CurrentEventList/members/selection_status/languages",
-        "api/objects/CurrentEventList/members/source/languages",
         "api/objects/CurrentEventList/members/units/languages",
         "api/objects/CurrentPoint/members/speed/languages",
         "api/objects/CurrentPoint/members/units/languages",
         "api/objects/CurrentPoint/members/velocity_major/languages",
         "api/objects/CurrentPoint/members/velocity_minor/languages",
-        "api/objects/CurrentSeries/members/requested_profile/languages",
-        "api/objects/CurrentSeries/members/resolved_profile/languages",
-        "api/objects/CurrentSeries/members/selection_evidence/languages",
-        "api/objects/CurrentSeries/members/selection_status/languages",
-        "api/objects/CurrentSeries/members/source/languages",
         "api/objects/CurrentSeries/members/units/languages",
-        "api/objects/DatumLevel/members/fallback/languages",
         "api/objects/Extreme/members/height/languages",
         "api/objects/Extreme/members/units/languages",
-        "api/objects/ExtremeList/members/requested_profile/languages",
-        "api/objects/ExtremeList/members/resolved_profile/languages",
-        "api/objects/ExtremeList/members/selection_evidence/languages",
-        "api/objects/ExtremeList/members/selection_status/languages",
-        "api/objects/ExtremeList/members/source/languages",
         "api/objects/ExtremeList/members/units/languages",
         "api/objects/Fallback/members/raw/languages",
         "api/objects/HeightPoint/members/height/languages",
         "api/objects/HeightPoint/members/units/languages",
-        "api/objects/HeightSeries/members/requested_profile/languages",
-        "api/objects/HeightSeries/members/resolved_profile/languages",
-        "api/objects/HeightSeries/members/selection_evidence/languages",
-        "api/objects/HeightSeries/members/selection_status/languages",
-        "api/objects/HeightSeries/members/source/languages",
         "api/objects/HeightSeries/members/units/languages",
         "api/objects/Ranges/members/dhq/languages",
         "api/objects/Ranges/members/dlq/languages",
         "api/objects/Ranges/members/gt/languages",
         "api/objects/Ranges/members/mn/languages",
         "api/objects/Release/members/bbox/languages",
-        "api/objects/Release/members/current_events/args/profile/languages",
         "api/objects/Release/members/current_events/args/units/languages",
-        "api/objects/Release/members/currents/args/profile/languages",
         "api/objects/Release/members/currents/args/units/languages",
-        "api/objects/Release/members/extremes/args/profile/languages",
         "api/objects/Release/members/extremes/args/units/languages",
-        "api/objects/Release/members/heights/args/profile/languages",
         "api/objects/Release/members/heights/args/units/languages",
-        "api/objects/Release/members/heights_at/args/profile/languages",
         "api/objects/Release/members/heights_at/args/units/languages",
         "api/objects/Release/members/ranges/languages",
         "api/objects/Station/members/subordinate_offset_alternatives/languages"
@@ -921,9 +977,9 @@
       ]
     },
     {
-      "category": "c-scope",
-      "reason": "Frozen existing C API or feature omission; no C implementation or numerical equality claim.",
-      "value": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init: step_s, datum, set_id, bin_number, info) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); max_flood, max_ebb and the slacks",
+      "category": "build-variant",
+      "reason": "The C signatures use the published options structure and report that prediction is unavailable when the build disables it.",
+      "value": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init_sized: step_s, datum, set_id, bin_number, info, offset_id, profile) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); max_flood, max_ebb and the slacks",
       "surfaces": [
         "api/objects/Release/members/current_events/note"
       ]
@@ -938,9 +994,9 @@
       ]
     },
     {
-      "category": "c-scope",
-      "reason": "Frozen existing C API or feature omission; no C implementation or numerical equality claim.",
-      "value": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init: step_s, datum, set_id, bin_number, info) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); extremes_only at any subordinate current station",
+      "category": "build-variant",
+      "reason": "The C signatures use the published options structure and report that prediction is unavailable when the build disables it.",
+      "value": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init_sized: step_s, datum, set_id, bin_number, info, offset_id, profile) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); extremes_only at any subordinate current station",
       "surfaces": [
         "api/objects/Release/members/currents/note"
       ]
@@ -970,17 +1026,17 @@
       ]
     },
     {
-      "category": "c-scope",
-      "reason": "Frozen existing C API or feature omission; no C implementation or numerical equality claim.",
-      "value": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init: step_s, datum, set_id, bin_number, info) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); high and low water",
+      "category": "build-variant",
+      "reason": "The C signatures use the published options structure and report that prediction is unavailable when the build disables it.",
+      "value": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init_sized: step_s, datum, set_id, bin_number, info, offset_id, profile) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); high and low water",
       "surfaces": [
         "api/objects/Release/members/extremes/note"
       ]
     },
     {
-      "category": "c-scope",
-      "reason": "Frozen existing C API or feature omission; no C implementation or numerical equality claim.",
-      "value": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init: step_s, datum, set_id, bin_number, info) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); items at start, start + step_s, ... before stop; extremes_only at a station predicted by the event method",
+      "category": "build-variant",
+      "reason": "The C signatures use the published options structure and report that prediction is unavailable when the build disables it.",
+      "value": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init_sized: step_s, datum, set_id, bin_number, info, offset_id, profile) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included); items at start, start + step_s, ... before stop; extremes_only at a station predicted by the event method",
       "surfaces": [
         "api/objects/Release/members/heights/note"
       ]
@@ -994,9 +1050,9 @@
       ]
     },
     {
-      "category": "c-scope",
-      "reason": "Frozen existing C API or feature omission; no C implementation or numerical equality claim.",
-      "value": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init: step_s, datum, set_id, bin_number, info) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included)",
+      "category": "build-variant",
+      "reason": "The C signatures use the published options structure and report that prediction is unavailable when the build disables it.",
+      "value": "loaded on first use; C takes const otc_predict_opts * (otc_predict_opts_init_sized: step_s, datum, set_id, bin_number, info, offset_id, profile) and the out/cap/count arrays; C built without otc_predict returns OTC_E_NOT_BUILT whatever its arguments (a NULL handle included)",
       "surfaces": [
         "api/objects/Release/members/heights_at/note"
       ]
@@ -3486,7 +3542,7 @@
       "reason": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
       "value": "python conformance/driver.py \\\n  --cross python=\"python conformance/runners/python/runner.py\" \\\n  --cross ruby=\"ruby conformance/runners/ruby/runner.rb\" \\\n  --cross typescript=\"node conformance/runners/node/runner.mjs\" \\\n  --all-steps --no-expected-failures --run-id \"${{ runner.os == 'Windows' && 'cross-cross-windows-cross-python-ruby-typescript' || 'cross-cross-linux-cross-python-ruby-typescript' }}\" --event \"${{ github.event_name }}\" --job cross.yml/cross --build-variant full --runtime-instance python-ruby-typescript --report cross-report.json\n",
       "surfaces": [
-        ".github/workflows/cross.yml/jobs/cross/steps/13/run"
+        ".github/workflows/cross.yml/jobs/cross/steps/14/run"
       ]
     },
     {
