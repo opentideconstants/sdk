@@ -4347,7 +4347,7 @@ def group_predict_commercial_only():
     """Exercise commercial-basis selection on real prediction routes."""
     release = load_release("predict", "20991231.7")
     release["stations"] = [s for s in release["stations"] if s["station_id"] in ("OTC-P-0001", "OTC-P-0035")]
-    expected = json.loads((FIXTURES / "predict-commercial-expected.json").read_text(encoding="utf-8"))
+    expected = json.loads((ROOT / "tools" / "predict-commercial-expected.json").read_text(encoding="utf-8"))
     preferred, alternate = expected["preferred"], expected["alternate"]
     time_args = {"times": ["2027-01-01T12:00:00Z"]}
     event_args = {"start": "2027-01-01T08:00:00Z", "stop": "2027-01-02T08:00:00Z"}
