@@ -3476,6 +3476,39 @@ def group_knc():
     NP = Rel("bad/licence-provider-null", "20991231")
     CO = {"commercial_only": True}
 
+    station_id = "OTC-P-0001"
+    noaa_id = f"{station_id}/noaa"
+    gesla_id = f"{station_id}/gesla-fit"
+    strict_catalogue = "${tmp}/strict-catalogue/OTC_20991231.7.json"
+    prediction_fixture = Rel("predict", "20991231.7", commercial_only=True)
+    prediction_station = prediction_fixture.by_id[station_id]
+    noaa, gesla = (enc_set(prediction_fixture, prediction_station, cs) for cs in prediction_station["constant_sets"])
+    fallback_label = {"reason": "licence_reading", "basis": "Synthetic policy control"}
+    noaa["fallback"] = {key: fallback_label.get(key) for key in ("reason", "basis", "otc_finding", "preferred_set_id")}
+    search_args = {"name": "Prediction Basic", "match": "exact", "limit": 1,
+                   "include_flagged": True, "include_fallback": True}
+    out.append(case(
+        "knc/strict-catalogue-recommendation",
+        "Strict commercial discovery and attribution keep their policy while the catalogue recommends NOAA",
+        "source-type filter",
+        [drv("copy", files=[f"{FIX}/predict/OTC_20991231.7.json"], to="${tmp}/strict-catalogue"),
+         drv("json_set", path=strict_catalogue, pointer="/stations/0/constant_sets/0/fallback",
+             value=fallback_label),
+         step("open", {"loaded_from": "file_unverified", "datestamp": "20991231.7"},
+              file=strict_catalogue, mode="eager", commercial_only=True, commercial_basis="strict"),
+         step("recommended_set", {"set_id": noaa_id}, station_id=station_id),
+         step("constant_set", {"set": noaa}, station_id=station_id, set_id=noaa_id),
+         step("constant_set", {"set": gesla}, station_id=station_id, set_id=gesla_id),
+         step("constant_sets", {"set_ids": [noaa_id, gesla_id]}, station_id=station_id),
+         step("search", {"station_ids": []}, source="noaa", **search_args),
+         step("search", {"station_ids": [station_id]}, source="gesla-fit", **search_args),
+         step("attribution", {"attribution": "Tidal constants: OpenTideConstants 20991231.7, "
+              "https://data.opentideconstants.org/OTC_20991231.7.json, CC BY 4.0. "
+              "Sources: Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4."},
+              station_ids=[station_id])],
+        requires=["fs", "json", "eager"], runners=["ruby", "typescript", "python", "swift"],
+    ))
+
     def att(rel, ids=None):
         return step("attribution", {"attribution": attribution(rel, ids)}, **({} if ids is None else {"station_ids": ids}))
 
