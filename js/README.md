@@ -97,8 +97,8 @@ project, you can also run it with `npx otc`.
 otc stations --query 'SAN FRANCISCO' --limit 3 --json
 otc stations --near 37.8,-122.4 --country USA --limit 5
 otc currents stations 'Golden Gate'
-otc info OTC-ee4593cd --release 20261129 --json
-otc datums OTC-ee4593cd --release 20261129 --json
+otc info OTC-ee4593cd --release 20261130 --json
+otc datums OTC-ee4593cd --release 20261130 --json
 ```
 
 `stations` lists discovery-eligible stations in station-ID order. A name search,
@@ -123,11 +123,11 @@ object with the SDK error code to standard error.
 ## Prediction commands
 
 ```sh
-otc extremes OTC-ee4593cd --release 20261129 \
-    --from '2026-11-29T00:00:00-08:00' --to '2026-11-30T00:00:00-08:00' --json
-otc timeline OTC-ee4593cd --release 20261129 --step 3600 --units feet
-otc currents events OTC-0cfcf1db --release 20261129 --bin 13 --units knots
-otc currents slack OTC-0cfcf1db --release 20261129 --bin 13 --threshold 0.5 --json
+otc extremes OTC-ee4593cd --release 20261130 \
+    --from '2026-11-30T00:00:00-08:00' --to '2026-12-01T00:00:00-08:00' --json
+otc timeline OTC-ee4593cd --release 20261130 --step 3600 --units feet
+otc currents events OTC-0cfcf1db --release 20261130 --bin 13 --units knots
+otc currents slack OTC-0cfcf1db --release 20261130 --bin 13 --threshold 0.5 --json
 ```
 
 The example timestamps use Pacific Standard Time (PST). Specify window endpoints with an explicit offset. The SDK
@@ -152,14 +152,14 @@ separate licence. Use `--commercial-only` when both must qualify.
 While online, download the release bundle:
 
 ```sh
-otc download --release 20261129 --to data
-otc info OTC-ee4593cd --offline --file data/OTC_20261129.jsonl.gz --json
-otc serve --offline --file data/OTC_20261129.jsonl.gz --port 8787
+otc download --release 20261130 --to data
+otc info OTC-ee4593cd --offline --file data/OTC_20261130.jsonl.gz --json
+otc serve --offline --file data/OTC_20261130.jsonl.gz --port 8787
 ```
 
 Keep the release and all of its checksum, metadata, and index files together.
 A full verified bundle can read stations that were never previously queried.
-Use `--offline --release 20261129 --cache-dir <path>` to use the SDK's existing
+Use `--offline --release 20261130 --cache-dir <path>` to use the SDK's existing
 cache instead. An uncached station or reference record fails in offline mode.
 Use `--base-url` while preparing data from a release mirror.
 

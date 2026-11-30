@@ -12,7 +12,7 @@ const year = publicRoot ? "2026" : "2099";
 const id = publicRoot ? "OTC-ee4593cd" : "OTC-T-0001";
 const alias = publicRoot ? "9414290" : "9900001";
 const currentId = publicRoot ? "OTC-0034ae14" : "OTC-T-0019";
-const releaseFile = publicRoot ? join(publicRoot, "OTC_20261129.jsonl")
+const releaseFile = publicRoot ? join(publicRoot, "OTC_20261130.jsonl")
     : fileURLToPath(new URL("../../tests/fixtures/good/OTC_20991231.2.jsonl", import.meta.url));
 const start = new Date(year + "-11-29T00:00:00-08:00");
 const end = new Date(start.getTime() + 7 * 86400_000);

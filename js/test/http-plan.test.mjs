@@ -13,8 +13,8 @@ const http = await import(specifier("/http"));
 const { OpenTideConstants } = await import(specifier(""));
 const fileRoot = process.env.OTC_HTTP_PLAN_FIXTURES;
 const source = fileRoot ? (name) => pathToFileURL(join(fileRoot, name)) : (name) => new URL(`../../tests/fixtures/good/${name}`, import.meta.url);
-const releaseDate = fileRoot ? "20261129" : "20991231.2";
-const fileStem = fileRoot ? "OTC_20261129" : "OTC_20991231.2";
+const releaseDate = fileRoot ? "20261130" : "20991231.2";
+const fileStem = fileRoot ? "OTC_20261130" : "OTC_20991231.2";
 const publicJsonl = source(`${fileStem}.jsonl`);
 
 async function fixture(t, directory) {

@@ -48,14 +48,14 @@ archives, `SHA256SUMS`, `manifest.json`, and an `otc.rb` formula bound to the
 two macOS archive hashes. Unpack an archive and run its `bin/otc --help`.
 
 Run both checks on each matching target. Keep the archive and `SHA256SUMS`
-together. Supply the checksum-verified release `20261129` with its SDK sidecars.
+together. Supply the checksum-verified release `20261130` with its SDK sidecars.
 The Linux offline check runs in an isolated container with `--network none`.
 The macOS offline check restricts subprocess networking to loopback. The sparse
 check needs public release access and starts with an empty cache.
 
 ```text
-ruby js/scripts/check-cli-artifact.rb /path/to/archive.tar.gz /path/to/offline-receipt /path/to/OTC_20261129.jsonl.gz --offline
-ruby js/scripts/check-cli-artifact.rb /path/to/archive.tar.gz /path/to/sparse-receipt /path/to/OTC_20261129.jsonl.gz --sparse
+ruby js/scripts/check-cli-artifact.rb /path/to/archive.tar.gz /path/to/offline-receipt /path/to/OTC_20261130.jsonl.gz --offline
+ruby js/scripts/check-cli-artifact.rb /path/to/archive.tar.gz /path/to/sparse-receipt /path/to/OTC_20261130.jsonl.gz --sparse
 ```
 
 For prepublication Homebrew checks, point the generated formula's archive URLs
