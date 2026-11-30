@@ -12269,7 +12269,9 @@
     "typescript",
     "kotlin",
     "kotlin-android",
-    "swift"
+    "swift",
+    "c",
+    "c-fetch"
    ],
    "steps": [
     {
@@ -12336,7 +12338,9 @@
     "typescript",
     "kotlin",
     "kotlin-android",
-    "swift"
+    "swift",
+    "c",
+    "c-fetch"
    ],
    "steps": [
     {
@@ -12402,7 +12406,9 @@
     "typescript",
     "kotlin",
     "kotlin-android",
-    "swift"
+    "swift",
+    "c",
+    "c-fetch"
    ],
    "steps": [
     {
@@ -12641,7 +12647,9 @@
     "typescript",
     "kotlin",
     "kotlin-android",
-    "swift"
+    "swift",
+    "c",
+    "c-fetch"
    ],
    "steps": [
     {
@@ -12878,7 +12886,9 @@
     "typescript",
     "kotlin",
     "kotlin-android",
-    "swift"
+    "swift",
+    "c",
+    "c-fetch"
    ],
    "steps": [
     {
