@@ -358,7 +358,12 @@ class Release internal constructor(
         var routeSelection = selection
         val selected = chosenPredictionSet(actual, selection.setId, profile == null && setId == null && offsetId == null)
         if (selection.setId != null && selected != null && selection.setId != selected.setId) {
-            selection = selection.copy(setId = selected.setId, requested = null, effective = null, selectionStatus = null, selectionEvidence = null)
+            selection = selection.copy(
+                setId = selected.setId,
+                effective = null,
+                selectionStatus = "unmeasured",
+                selectionEvidence = null
+            )
             routeSelection = selection
         }
         var offsets: JsonValue? = null
