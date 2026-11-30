@@ -224,12 +224,12 @@ async function boundedFixture(t, legacyBins = false) {
         assert.equal(readSync(file, row, 0, length, offset), length);
         return row;
     };
-    const bounded = releaseFromJsonl(meta, null, { eager: false, files: [], index: { entries }, reader });
-    return { bounded, queryPublicStations, reads, budget };
+    const fresh = () => releaseFromJsonl(meta, null, { eager: false, files: [], index: { entries }, reader });
+    return { fresh, queryPublicStations, reads, budget };
 }
 
 test("late indexed pages match direct SDK order within the row budget", async (t) => {
-    const { bounded, queryPublicStations, reads, budget } = await boundedFixture(t);
+    const { fresh, queryPublicStations, reads, budget } = await boundedFixture(t);
     const normal = await OpenTideConstants.open({ file: fileURLToPath(publicJsonl) });
     t.after(() => normal.close());
     const flags = { includeFlagged: true, includeFallback: true };
@@ -260,6 +260,7 @@ test("late indexed pages match direct SDK order within the row budget", async (t
     const summary = (hits) => hits.map(({ station, distance_km }) => [station.station_id, distance_km]);
     for (const [query, offset, length] of requests) {
         reads.clear();
+        const bounded = fresh();
         const expected = firstPage(normal.release, query, offset + length).slice(offset);
         const actual = queryPublicStations === undefined
             ? firstPage(bounded, query, offset + length).slice(offset)
@@ -272,27 +273,31 @@ test("late indexed pages match direct SDK order within the row budget", async (t
 });
 
 if (fileRoot) test("indexed current-family discovery includes the verified offset-only station", async (t) => {
-    const { bounded, queryPublicStations, reads } = await boundedFixture(t);
+    const { fresh, queryPublicStations, reads } = await boundedFixture(t);
     const stationId = "OTC-0034ae14";
     const options = { lat: 41.02167, lon: -72.12333, radiusKm: 0.01 };
     const name = "Acabonack Hbr. ent., 0.6 mile ESE of";
-    const baseline = bounded.near({ ...options, kind: "current", limit: 1 });
+    const baseline = fresh().near({ ...options, kind: "current", limit: 1 });
     assert.deepEqual(baseline, [], "the public SDK kind behavior stays the same");
     reads.clear();
     const results = queryPublicStations === undefined ? baseline :
-        queryPublicStations(bounded, { kind: "near", family: "current", options }, 0, 1);
+        queryPublicStations(fresh(), { kind: "near", family: "current", options }, 0, 1);
     assert.deepEqual(results.map((hit) => hit.station.station_id), [stationId]);
     assert.equal(results[0].distance_km, 0);
     assert.equal(results[0].station.kind, null);
-    const byName = queryPublicStations(bounded, { kind: "search", family: "current", options: { name, match: "exact" } }, 0, 1);
+    assert.equal(reads.size, 1);
+    reads.clear();
+    const byName = queryPublicStations(fresh(), { kind: "search", family: "current", options: { name, match: "exact" } }, 0, 1);
     assert.deepEqual(byName.map((hit) => hit.station.station_id), [stationId]);
-    const bySource = queryPublicStations(bounded, { kind: "list", family: "current",
+    assert.equal(reads.size, 1);
+    reads.clear();
+    const bySource = queryPublicStations(fresh(), { kind: "list", family: "current",
         options: { country: "USA", source: "noaa-currents" } }, 0, 1);
     assert.deepEqual(bySource.map((hit) => hit.station.station_id), [stationId]);
-    assert.ok(reads.size <= 8, `read ${reads.size} station rows`);
-    t.diagnostic(`three complementary current queries read ${reads.size} station rows`);
+    assert.equal(reads.size, 1);
+    t.diagnostic("near, search, and list each read exactly one station row");
     const legacy = await boundedFixture(t, true);
-    const legacyResults = queryPublicStations(legacy.bounded, { kind: "near", family: "current", options }, 0, 1);
+    const legacyResults = queryPublicStations(legacy.fresh(), { kind: "near", family: "current", options }, 0, 1);
     assert.deepEqual(legacyResults.map((hit) => hit.station.station_id), [stationId]);
     assert.equal(legacy.reads.size, 2, "verify the reference row when the compact index omits its bins");
 });
