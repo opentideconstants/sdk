@@ -435,6 +435,16 @@ class OpenTideConstants
                     :datum, :qc_status, :qc_flags, :dropped_constituents, :time_base, :convention, :licence, :provenance,
                     :validation, :constituents, :fallback, :raw
 
+        # The reported flag can differ from the default eligible for strict prediction.
+        Recommendation = Data.define(:reported, :effective)
+        private_constant :Recommendation
+
+        def self.with_recommendations(raw, convention:, licence:, validation:, recommended:, effective:)
+            selection = recommended == effective ? recommended : Recommendation.new(recommended, effective)
+            new(raw, convention: convention, licence: licence, validation: validation, recommended: selection)
+        end
+        private_class_method :with_recommendations
+
         def initialize(raw, convention:, licence:, validation:, recommended:)
             @raw = Util.deep_freeze(raw)
             @fallback = raw["fallback"] && Fallback.new(raw["fallback"])
@@ -456,13 +466,24 @@ class OpenTideConstants
             @validation = validation.freeze
             @constituents = (raw["constituents"] || []).map { |c| Constituent.new(c) }.freeze
             @by_name = @constituents.to_h { |c| [c.name, c] }.freeze
-            @recommended = recommended
+            if recommended.is_a?(Recommendation)
+                @recommended = recommended.reported
+                @effective_recommendation = recommended.effective
+            else
+                @recommended = recommended
+                @effective_recommendation = nil
+            end
             freeze
         end
 
         def recommended?
             @recommended
         end
+
+        def effective_recommendation?
+            @effective_recommendation.nil? ? recommended? : @effective_recommendation
+        end
+        private :effective_recommendation?
 
         # Looked up by OTC canonical name, case-sensitive.
         def constituent(name)
@@ -496,7 +517,7 @@ class OpenTideConstants
                 [system.to_sym, (ids.is_a?(Array) ? ids : [ids]).freeze]
             end.freeze
             @sets = sets.freeze
-            @recommended_set = sets.find(&:recommended?)
+            @recommended_set = sets.find { |set| effective_recommendation?(set) }
             off = raw["subordinate_offsets"]
             @subordinate_offsets = off.is_a?(Hash) ? SubordinateOffsets.new(off, station_id: @station_id) : nil
             @subordinate_offset_alternatives = Array(raw["subordinate_offset_alternatives"]).map do |wrapper|
@@ -530,13 +551,19 @@ class OpenTideConstants
                 raise InvalidArgumentError, "include_no_constants must be true or false"
             end
             list = include_no_constants ? @sets : @sets.reject { |s| s.qc_status == :no_constants }
-            rec = list.select(&:recommended?)
+            rec = list.select { |set| effective_recommendation?(set) }
             (rec + (list - rec).sort_by(&:set_id)).freeze
         end
 
         def constant_set(set_id)
             @sets.find { |s| s.set_id == set_id }
         end
+
+        def effective_recommendation?(set)
+            return set.recommended? unless set.is_a?(ConstantSet)
+            set.__send__(:effective_recommendation?)
+        end
+        private :effective_recommendation?
     end
 
     # A removed station id: why it was removed and, when merged, the station

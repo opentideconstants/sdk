@@ -756,12 +756,20 @@ class OpenTideConstants
         # under commercial_only).
         def build_station(raw, kind, rec_id)
             all_validation = Array(raw["validation"]).map { |v| Validation.new(v) }
-            sets = Array(raw["constant_sets"]).map do |cs|
+            raw_sets = Array(raw["constant_sets"])
+            metadata_id = rec_id
+            if @commercial_only && @commercial_basis == "strict"
+                published_id = raw["recommended_set_id"]
+                published = raw_sets.find { |cs| cs["set_id"] == published_id }
+                metadata_id = effective_set(published, raw_sets, eligible: method(:commercial_licence?))&.fetch("set_id")
+            end
+            sets = raw_sets.map do |cs|
                 set_validation = all_validation.each_with_index.select { |v, _| v.set_id == cs["set_id"] }
                                                .sort_by { |v, i| [v.window.to_s, i] }.map(&:first)
-                ConstantSet.new(cs, convention: @convention_by_id.fetch(cs["convention_id"]),
-                                    licence: @licence_by_id.fetch(cs["licence_id"]),
-                                    validation: set_validation, recommended: !rec_id.nil? && cs["set_id"] == rec_id)
+                ConstantSet.__send__(:with_recommendations, cs, convention: @convention_by_id.fetch(cs["convention_id"]),
+                                    licence: @licence_by_id.fetch(cs["licence_id"]), validation: set_validation,
+                                    recommended: !metadata_id.nil? && cs["set_id"] == metadata_id,
+                                    effective: !rec_id.nil? && cs["set_id"] == rec_id)
             end
             Station.new(raw, sets: sets, kind: kind, validation: all_validation, origin: self, licences: @licence_by_id)
         end
@@ -952,6 +960,10 @@ class OpenTideConstants
         # with flagged; otherwise nil. A set with no quantity never matches.
         def commercial_set?(cs)
             return false if @commercial_basis == "strict" && cs.dig("fallback", "reason") == "licence_reading"
+            commercial_licence?(cs)
+        end
+
+        def commercial_licence?(cs)
             @licence_by_id[cs["licence_id"]]&.commercial_use == true
         end
 
@@ -1064,14 +1076,14 @@ class OpenTideConstants
             true
         end
 
-        def effective_set(rec, sets)
-            return rec if rec.nil? || commercial_set?(rec)
+        def effective_set(rec, sets, eligible: method(:commercial_set?))
+            return rec if rec.nil? || eligible.call(rec)
             q = Util.enum(rec["quantity"], ENUMS[:quantity])
             return nil if q.nil?
             %i[ok flagged].each do |status|
                 found = sets.find do |cs|
                     Util.enum(cs["qc_status"], ENUMS[:qc_status]) == status && Util.enum(cs["quantity"], ENUMS[:quantity]) == q &&
-                        commercial_set?(cs)
+                        eligible.call(cs)
                 end
                 return found if found
             end

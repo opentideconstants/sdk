@@ -248,6 +248,10 @@ class BGZFBoundedSourceTest < Minitest::Test
             OpenTideConstants.open(file: path, commercial_only: true, commercial_basis: :strict) do |client|
                 selected = client.require_station('OTC-P-0001')
                 assert_equal 'OTC-P-0001/gesla-fit', selected.recommended_set.set_id
+                sets = selected.constant_sets(include_no_constants: true)
+                rebuilt = OpenTideConstants::Station.new(selected.raw, sets: sets.to_a, kind: selected.kind, validation: selected.validation)
+                assert_same selected.recommended_set, rebuilt.recommended_set
+                assert_instance_of Array, sets
                 credit = client.attribution([selected])
                 assert_includes credit, 'Example Gauge Agency'
                 refute_includes credit, 'Example Ocean Service'
