@@ -93,3 +93,7 @@ export function foldName(name: string): string {
     }
     return out.replace(/[ \t\n\r\f\v]+/g, " ").replace(/^ +| +$/g, "");
 }
+
+/** @internal Several compressed spans in one request: at most this many ranges and bytes per request, and at most this
+ * many single-range requests at once when a multi-range request gets no multipart/byteranges answer. */
+export const MULTI_RANGE_MAX = 64, MULTI_RANGE_MAX_BYTES = 4 << 20, RANGE_CONCURRENCY = 8;

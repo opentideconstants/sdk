@@ -8,6 +8,12 @@ class OpenTideConstants
     # authenticated records enter the shared cache; a Range is never a file receipt.
     module BGZF
         HEX = /\A[0-9a-f]{64}\z/.freeze
+        # A record read over the network brings at most this many uncached
+        # records that the running query reads next (Source#hint), in
+        # multi-range requests; compressed spans closer than MERGE_GAP bytes
+        # are read as one range.
+        BATCH_RECORDS = 64
+        MERGE_GAP = 16 << 10
         module_function
 
         def names(d)
@@ -252,6 +258,7 @@ class OpenTideConstants
                 @profile = Reader.index_profile(index["stations"])
                 @closed = false
                 @position = 0
+                @hint_key = :"opentideconstants_hint_#{object_id}"
                 archive_name = File.basename(@path)
                 if File.file?(@path) && (!verified || verified.dig("files", archive_name, "sha256") == rows[archive_name])
                     @file = File.open(@path, "rb")
@@ -272,6 +279,22 @@ class OpenTideConstants
             def seek(position)
                 @position = position
                 0
+            end
+
+            # One query's hint: the record offsets it reads, in order, and how
+            # many records one batch may hold.
+            Hint = Struct.new(:offsets, :at, :window, :cursor)
+
+            # The record offsets that the calling thread's query reads, in
+            # order; [] when it is done. A network read of one of them also
+            # reads up to window - 1 uncached ones after it, so a discovery
+            # query needs few requests. Returns the hint, whose window the
+            # query narrows as it finds stations, or nil.
+            def hint(offsets, window = BATCH_RECORDS)
+                offsets = offsets.select { |o| @rows.key?(o) }
+                at = {}
+                offsets.each_with_index { |o, i| at[o] ||= i }
+                Thread.current[@hint_key] = offsets.empty? ? nil : Hint.new(offsets, at, window, 0)
             end
 
             def bind_entry(entry)
@@ -295,7 +318,7 @@ class OpenTideConstants
                 raise FileError.new("the release is closed", path: @path) if @closed
                 row = @rows[@position]
                 raise InvalidReleaseError, "BGZF read is not an indexed record" unless row && row["length"] == length
-                record_path = File.join(@dir, "station-records", "#{row['sha256']}.json")
+                record_path = record_path(row)
                 cached = cached_record(record_path, row)
                 return cached if cached
                 if @cache
@@ -326,9 +349,66 @@ class OpenTideConstants
                             @file.read(row["compressed_length"])
                         else
                             raise OfflineError, "offline and station #{row['station_id']} is not cached" if @offline || !@http
-                            @http.get_range(@url, row["compressed_offset"], row["compressed_length"], @total)
+                            fetch(row)
                         end
                 validate_record(BGZF.inflate_span(bytes, row), row)
+            end
+
+            def record_path(row)
+                File.join(@dir, "station-records", "#{row['sha256']}.json")
+            end
+
+            # The uncached hinted rows after row (or after the last hinted
+            # read), at most window - 1 of them.
+            def following(row)
+                hint = Thread.current[@hint_key]
+                return [] unless hint
+                at = hint.at[row["offset"]]
+                at ? hint.cursor = at : at = hint.cursor
+                out = []
+                seen = { row["offset"] => true }
+                hint.offsets.drop(at).each do |offset|
+                    break if out.size + 1 >= hint.window
+                    next if seen[offset]
+                    seen[offset] = true
+                    other = @rows[offset]
+                    out << other unless File.file?(record_path(other))
+                end
+                out
+            end
+
+            # The compressed span of row. The uncached hinted records after it
+            # come in the same requests; each is checked as a single read is
+            # and cached. One that fails its check is not cached: the read
+            # that needs it fetches it again and raises.
+            def fetch(row)
+                batch = @cache ? [row] + following(row) : [row]
+                return @http.get_range(@url, row["compressed_offset"], row["compressed_length"], @total) if batch.size == 1
+                merged = []
+                batch.sort_by { |r| r["compressed_offset"] }.each do |r|
+                    start = r["compressed_offset"]
+                    finish = start + r["compressed_length"]
+                    if merged.any? && start <= merged.last[1] + MERGE_GAP
+                        merged.last[1] = [merged.last[1], finish].max
+                    else
+                        merged << [start, finish]
+                    end
+                end
+                got = @http.get_ranges(@url, merged.map { |a, b| [a, b - a] }, @total)
+                span = lambda do |r|
+                    a = merged.reverse_each.find { |m| m[0] <= r["compressed_offset"] }[0]
+                    got.fetch(a).byteslice(r["compressed_offset"] - a, r["compressed_length"])
+                end
+                batch.drop(1).each do |other|
+                    record = begin
+                        validate_record(BGZF.inflate_span(span.call(other), other), other)
+                    rescue ChecksumError, InvalidReleaseError
+                        next
+                    end
+                    path = record_path(other)
+                    @cache.write_atomic(path, record) unless File.file?(path)
+                end
+                span.call(row)
             end
 
             def validate_record(record, row)

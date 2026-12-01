@@ -57,11 +57,10 @@ Queries: `station`, `require_station`, `tombstone`, `station_by_alias`, `station
 
 Use `bbox` on the client or a held release to find stations inside inclusive latitude and longitude bounds. Results use station-ID order and the usual discovery filters. `limit: nil` returns all matches; a positive integer limits the filtered results before station loading. When west exceeds east, the box crosses the date line.
 
-Over the network, `bbox` and `near` can fetch many station records one at a time, which is slow. For discovery, download the release once and open the local bundle:
+Over the network, `bbox` and `near` read the station records they need in a few batched requests, and cache them:
 
 ```ruby
-OpenTideConstants.open(release: "20261130") { |otc| otc.download("20261130", to: "data", formats: [:jsonl]) }
-OpenTideConstants.open(file: Dir.glob("data/OTC_20261130.jsonl{,.gz}").first) do |otc|
+OpenTideConstants.open(release: "20261130") do |otc|
     boston = otc.bbox(south: 42.2, west: -71.2, north: 42.5, east: -70.7, limit: 3)
     pacific = otc.release.bbox(south: -25, west: 170, north: -10, east: -170)
 end

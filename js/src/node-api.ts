@@ -17,6 +17,8 @@ export interface NodePath {
 export interface BlockingResult {
     ok: boolean;
     bytes?: Uint8Array;
+    /** The [start, bytes] of each compressed span of a "ranges" request. */
+    spans?: [number, Uint8Array][];
     size?: number;
     datestamp?: string;
     how?: string;

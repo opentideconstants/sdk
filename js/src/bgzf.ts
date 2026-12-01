@@ -1,4 +1,5 @@
 /** @internal Authenticated native BGZF source; logical JSONL identity stays distinct from physical files. */
+import { RANGE_CONCURRENCY } from './constants.js';
 import { ChecksumError, InvalidReleaseError, NetworkError, OfflineError, UnsupportedError } from './errors.js';
 import { isObject, type Json } from './json.js';
 import { parseSha256, releaseFromJsonl } from './loader.js';
@@ -20,6 +21,10 @@ export function requireBgzf(d: string, rows: ReadonlyMap<string, string>): void 
 export function bgzfUsable(d: string, present: Set<string>, verified?: Verified | null): boolean {
     return !!verified && bgzfBootstrap(d).every(name => present.has(name) && verified.files[name]?.sha256 != null);
 }
+/** A record read over the network brings at most this many uncached records that the running query reads next
+ * (StationSource.hint), in multi-range requests; compressed spans closer than `mergeGap` bytes are read as one range
+ * (a test lowers it to read each span alone). */
+export const BATCH_RECORDS = 64, recordRanges = { mergeGap: 16 << 10 };
 export const bgzfHttp = (ctx: Ctx): HttpOptions => ({ headers: { 'User-Agent': ctx.userAgent, 'Accept-Encoding': 'identity' }, timeout: ctx.timeout, proxy: ctx.proxy, caFile: ctx.caFile });
 
 export async function bgzfWrites(ctx: Ctx, d: string, rows: Map<string, string>, entry: PointerEntry | null): Promise<[string, Uint8Array][]> {
@@ -258,12 +263,36 @@ export function loadBgzf(ctx: Ctx, node: NodeMod, verified: Verified, d: string,
     const archiveRow = verified.files[n.archive];
     const local = archiveRow?.sha256 === source.archive_sha256 && archiveRow.size === source.archive_size && node.statSize(archivePath) === source.archive_size ? node.openLineReader(archivePath) : null;
     let closed = false;
+    // The running query's hint. Queries are synchronous, so one query runs at a time.
+    let current: { offsets: number[]; at: Map<number, number>; cursor: number; window: number } | undefined;
+    const hint = (offsets: readonly number[], window: number) => {
+        const kept = offsets.filter(o => source.spans.has(o)), at = new Map<number, number>();
+        kept.forEach((o, i) => { if (!at.has(o)) at.set(o, i); });
+        current = kept.length ? { offsets: kept, at, cursor: 0, window } : undefined;
+        return current;
+    };
+    const recordPathOf = (span: RecordSpan) => node.nodePath.join(dir, 'station-records', `${span.sha256}.json`);
+    // The uncached hinted records after span (or after the last hinted read), at most window - 1 of them.
+    const following = (span: RecordSpan): RecordSpan[] => {
+        if (!current) return [];
+        const at = current.at.get(span.offset);
+        if (at !== undefined) current.cursor = at;
+        const out: RecordSpan[] = [], seen = new Set([span.offset]);
+        for (const offset of current.offsets.slice(at ?? current.cursor)) {
+            if (out.length + 1 >= current.window) break;
+            if (seen.has(offset)) continue;
+            seen.add(offset);
+            const other = source.spans.get(offset)!;
+            if (node.statSize(recordPathOf(other)) === null) out.push(other);
+        }
+        return out;
+    };
     const reader = (offset: number, length: number) => {
         if (closed) throw new InvalidReleaseError('BGZF source is closed');
         const span = source.spans.get(offset);
         if (!span || span.length !== length) return bad('logical read does not match an authenticated BGZF record');
         if (fileDirectory && local) return recordBytes(node, local.read(span.compressed_offset, span.compressed_length), span);
-        const recordPath = node.nodePath.join(dir, 'station-records', `${span.sha256}.json`);
+        const recordPath = recordPathOf(span);
         const cached = () => {
             const bytes = node.readIfExists(recordPath);
             if (bytes && (bytes.length !== span.length || node.sha256Sync(bytes) !== span.sha256)) {
@@ -285,16 +314,51 @@ export function loadBgzf(ctx: Ctx, node: NodeMod, verified: Verified, d: string,
                     ?? entry?.files.find(f => f.name === n.archive)?.url ?? new URL(n.archive, ctx.baseUrl).href;
                 // Keep the blocking boundary outside all attempts and permitted Retry-After waits.
                 const timeoutMs = httpRetryBudgetMs(((ctx.timeout ?? 10) + (ctx.timeout ?? 60)) * 1000) + 5000;
-                const result = node.runBlocking(new URL('./range-worker.js', import.meta.url), { url, options: bgzfHttp(ctx), start: span.compressed_offset, length: span.compressed_length, total: source.archive_size }, timeoutMs);
-                if (!result.ok || !result.bytes) throw new NetworkError(result.message ?? 'BGZF Range worker failed', { url, status: result.status ?? null });
-                compressed = result.bytes;
+                const batch = [span, ...following(span)];
+                if (batch.length === 1) {
+                    const result = node.runBlocking(new URL('./range-worker.js', import.meta.url), { url, options: bgzfHttp(ctx), start: span.compressed_offset, length: span.compressed_length, total: source.archive_size }, timeoutMs);
+                    if (!result.ok || !result.bytes) throw new NetworkError(result.message ?? 'BGZF Range worker failed', { url, status: result.status ?? null });
+                    compressed = result.bytes;
+                } else compressed = fetchBatch(url, batch, timeoutMs);
             }
             const bytes = recordBytes(node, compressed, span);
             node.mkdirp(node.nodePath.dirname(recordPath)); node.writeAtomicSync(recordPath, bytes);
             return bytes;
         } finally { unlock(); }
     };
-    try { return releaseFromJsonl(meta, null, { eager: false, files, zenodoVersionDoi: verified.zenodo_version_doi ?? null, index: { entries }, reader,
+    /**
+     * The compressed span of batch[0]. The other records come in the same requests; each is checked as a single read
+     * is and cached. One that fails its check is not cached: the read that needs it fetches it again and throws.
+     */
+    const fetchBatch = (url: string, batch: RecordSpan[], timeoutMs: number): Uint8Array => {
+        const merged: [number, number][] = [];
+        for (const r of [...batch].sort((a, b) => a.compressed_offset - b.compressed_offset)) {
+            const start = r.compressed_offset, end = start + r.compressed_length, last = merged[merged.length - 1];
+            if (last && start <= last[1] + recordRanges.mergeGap) last[1] = Math.max(last[1], end);
+            else merged.push([start, end]);
+        }
+        // the multi-range requests, and the single-range reads they may fall back to, RANGE_CONCURRENCY at once
+        const rounds = 1 + Math.ceil(merged.length / RANGE_CONCURRENCY);
+        const result = node.runBlocking(new URL('./range-worker.js', import.meta.url), { op: 'ranges', url, options: bgzfHttp(ctx), spans: merged.map(([a, b]) => [a, b - a]), total: source.archive_size }, timeoutMs * rounds);
+        if (!result.ok || !result.spans) throw new NetworkError(result.message ?? 'BGZF Range worker failed', { url, status: result.status ?? null });
+        const got = new Map(result.spans);
+        const slice = (r: RecordSpan) => {
+            let a = merged[0][0];
+            for (const [start] of merged) if (start <= r.compressed_offset) a = start;
+            const bytes = got.get(a);
+            if (!bytes) throw new NetworkError('BGZF Range worker left out a span', { url, status: null });
+            return bytes.subarray(r.compressed_offset - a, r.compressed_offset - a + r.compressed_length);
+        };
+        for (const other of batch.slice(1)) {
+            let bytes: Uint8Array;
+            try { bytes = recordBytes(node, slice(other), other); }
+            catch (error) { if (error instanceof ChecksumError || error instanceof InvalidReleaseError) continue; throw error; }
+            const otherPath = recordPathOf(other);
+            if (node.statSize(otherPath) === null) { node.mkdirp(node.nodePath.dirname(otherPath)); node.writeAtomicSync(otherPath, bytes); }
+        }
+        return slice(batch[0]);
+    };
+    try { return releaseFromJsonl(meta, null, { eager: false, files, zenodoVersionDoi: verified.zenodo_version_doi ?? null, index: { entries }, reader, hint,
         close: () => { closed = true; local?.close(); }, warn, commercialOnly: ctx.commercialOnly, commercialBasis: ctx.commercialBasis, historicalOffsetsPolicy: ctx.historicalOffsetsPolicy }); }
     catch (error) { local?.close(); throw error; }
 }

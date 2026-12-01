@@ -19,6 +19,7 @@ from typing import Iterator, List, Optional, Sequence, Tuple
 from . import _enums as E
 from ._errors import (ChecksumError, FileError, InvalidArgumentError, InvalidReleaseError, ReaderTooOldError,
                       QuantityMismatchError, StationNotFoundError, StationRemovedError, UnsupportedFormatError)
+from ._bgzf import BATCH_RECORDS
 from ._fold import fold
 from ._cache_json import encode_cache_json
 from ._models import (Convention, FileInfo, Licence, Nearby, Station, Stats, Tombstone, _is_finite, build_station,
@@ -1095,22 +1096,64 @@ class Release:
         self._check_open()
         _validate_station_filters(country, type, kind, source, source_type, include_flagged, include_fallback)
 
+        def indexed(e):
+            """The filters that the index alone decides."""
+            return (country is None or e.get("country") == country) \
+                and (type is None or _typed(E.StationType, e.get("type")) == str(type)) \
+                and (kind is None or _typed(E.Kind, e.get("kind")) == str(kind))
+
         def matches(e):
-            if country is not None and e.get("country") != country:
-                return False
-            if type is not None and _typed(E.StationType, e.get("type")) != str(type):
-                return False
-            if kind is not None and _typed(E.Kind, e.get("kind")) != str(kind):
-                return False
-            return any((source is None or cs.get("source") == source)
-                       and (source_type is None or _typed(E.SourceType, cs.get("source_type")) == str(source_type))
-                       for cs in self._eligible_paths(e, include_flagged, include_fallback))
+            return indexed(e) and any(
+                (source is None or cs.get("source") == source)
+                and (source_type is None or _typed(E.SourceType, cs.get("source_type")) == str(source_type))
+                for cs in self._eligible_paths(e, include_flagged, include_fallback))
+        matches.indexed = indexed
         return matches
 
     def _filtered(self, country=None, type=None, kind=None, source=None, source_type=None,
                   include_flagged=False, include_fallback=False):  # noqa: A002
         matches = self._matcher(country, type, kind, source, source_type, include_flagged, include_fallback)
         return [e for e in self._entries if matches(e)]
+
+    def _hinted(self, items, limit, matches):
+        """items as a list, and the keep test for _first. A BGZF source is told, for this thread's query, the records
+        of the items that pass the index-only filters, each subordinate's reference station after it, so the records
+        the query reads come in few requests. A batch is at most what the query can still use: limit minus the
+        stations it has found. The caller clears the hint (_unhint) when it is done."""
+        items = list(items)
+
+        def entry(item):
+            return item[-1] if isinstance(item, tuple) else item
+        hint = getattr(self._fh, "hint", None)
+        if hint is None:
+            return items, lambda item: matches(entry(item))
+        offsets = []
+        for item in items:
+            e = entry(item)
+            if matches.indexed(e):
+                offsets.append(e["offset"])
+                ref = self._by_id.get(e.get("reference_station_id"))
+                if ref is not None:
+                    offsets.append(ref["offset"])
+
+        def window(found):
+            return BATCH_RECORDS if limit is None else max(1, min(BATCH_RECORDS, limit - found))
+        state = hint(offsets, window(0))
+        found = 0
+
+        def keep(item):
+            nonlocal found
+            accepted = matches(entry(item))
+            if accepted and state is not None:
+                found += 1
+                state.window = window(found)
+            return accepted
+        return items, keep
+
+    def _unhint(self):
+        hint = getattr(self._fh, "hint", None)
+        if hint is not None:
+            hint(())
 
     def stations(self, *, country=None, type=None, kind=None, source=None,  # noqa: A002
                  source_type=None, include_flagged=False, include_fallback=False) -> Tuple[Station, ...]:
@@ -1152,7 +1195,11 @@ class Release:
                 continue
             ranked.append((r, n, e["station_id"], e))
         ranked.sort(key=lambda x: x[:3])
-        return tuple(self._station_from_entry(e) for e in _first(limit, (x[3] for x in ranked), matches))
+        try:
+            ordered, keep = self._hinted((x[3] for x in ranked), limit, matches)
+            return tuple(self._station_from_entry(e) for e in _first(limit, ordered, keep))
+        finally:
+            self._unhint()
 
     def bbox(self, *, south, west, north, east, limit=None, country=None, type=None, kind=None,  # noqa: A002
              source=None, source_type=None, include_flagged=False, include_fallback=False) -> Tuple[Station, ...]:
@@ -1161,7 +1208,11 @@ class Release:
         matches = self._matcher(country, type, kind, source, source_type, include_flagged, include_fallback)
         inside = (e for e in self._entries if south <= e["lat"] <= north and (
             west <= e["lon"] <= east if west <= east else e["lon"] >= west or e["lon"] <= east))
-        return tuple(self._station_from_entry(e) for e in _first(limit, inside, matches))
+        try:
+            inside, keep = self._hinted(inside, limit, matches)
+            return tuple(self._station_from_entry(e) for e in _first(limit, inside, keep))
+        finally:
+            self._unhint()
 
     def _distances(self, lat, lon, radius_km, filters, limit=None):
         matches = self._matcher(**filters)
@@ -1186,7 +1237,8 @@ class Release:
             if radius_km is None or d <= radius_km:
                 hits.append((d, e["station_id"], e))
         hits.sort(key=lambda h: (h[0], h[1]))
-        return _first(limit, hits, lambda h: matches(h[2]))
+        hits, keep = self._hinted(hits, limit, matches)
+        return _first(limit, hits, keep)
 
     def near(self, *, lat, lon, radius_km, limit=None, country=None, type=None, kind=None, source=None,  # noqa: A002
              source_type=None, include_flagged=False, include_fallback=False) -> Tuple[Nearby, ...]:
@@ -1194,20 +1246,26 @@ class Release:
         lon = _number("lon", lon, -180, 180)
         radius_km = _number("radius_km", radius_km, 0)
         limit = _limit(limit)
-        hits = self._distances(lat, lon, radius_km, dict(country=country, type=type, kind=kind, source=source,
-                                                         source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback),
-                               limit)
-        return tuple(Nearby(self._station_from_entry(h[2]), h[0]) for h in hits)
+        try:
+            hits = self._distances(lat, lon, radius_km, dict(country=country, type=type, kind=kind, source=source,
+                                                             source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback),
+                                   limit)
+            return tuple(Nearby(self._station_from_entry(h[2]), h[0]) for h in hits)
+        finally:
+            self._unhint()
 
     def nearest(self, *, lat, lon, max_km=None, country=None, type=None, kind=None, source=None,  # noqa: A002
                 source_type=None, include_flagged=False, include_fallback=False) -> Optional[Nearby]:
         lat = _number("lat", lat, -90, 90)
         lon = _number("lon", lon, -180, 180)
         max_km = _number("max_km", max_km, 0, allow_none=True)
-        hits = self._distances(lat, lon, max_km, dict(country=country, type=type, kind=kind, source=source,
-                                                      source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback),
-                               1)
-        return Nearby(self._station_from_entry(hits[0][2]), hits[0][0]) if hits else None
+        try:
+            hits = self._distances(lat, lon, max_km, dict(country=country, type=type, kind=kind, source=source,
+                                                          source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback),
+                                   1)
+            return Nearby(self._station_from_entry(hits[0][2]), hits[0][0]) if hits else None
+        finally:
+            self._unhint()
 
     def _own_station(self, station, what):
         """station, checked as attribution checks it: a Station that is an active station of this

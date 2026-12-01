@@ -8,10 +8,12 @@ import hashlib
 import http.client
 import logging
 import os
+import re
 import socket
 import ssl
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import unquote, urljoin, urlsplit
@@ -28,6 +30,11 @@ BACKOFF_S = (1.0, 2.0)  # the waits between the 3 attempts
 RETRY_AFTER_MAX_S = 60.0
 CHUNK = 1 << 16
 MAX_REDIRECTS = 5
+# Several compressed spans in one request: at most this many ranges and bytes per request, and at most this many
+# single-range requests at once when the server does not answer a multi-range request with multipart/byteranges.
+MULTI_RANGE_MAX = 64
+MULTI_RANGE_MAX_BYTES = 4 << 20
+RANGE_CONCURRENCY = 8
 _REDIRECTS = (301, 302, 303, 307, 308)
 
 
@@ -60,6 +67,57 @@ def check_http_url(name: str, url) -> None:
     if not ok:
         shown = redact_url(url) if isinstance(url, str) else url  # no user or password in the message
         raise InvalidArgumentError(f"{name} must be an absolute http or https URL, not {shown!r}")
+
+
+class _Multi:
+    """The spans of one multi-range request: sorted, disjoint (start, length) pairs of a file of total bytes."""
+
+    def __init__(self, spans, total):
+        self.spans, self.total = spans, total
+        self.header = "bytes=" + ",".join(f"{s}-{s + n - 1}" for s, n in spans)
+        # the parts, their headers and delimiters: a body that is larger is not the answer to this request
+        self.limit = sum(n for _, n in spans) + 256 * len(spans) + 1024
+
+
+def _content_range(value, total):
+    """(start, length) of a Content-Range "bytes a-b/total", or None."""
+    m = re.fullmatch(r"\s*bytes\s+([0-9]+)-([0-9]+)/([0-9]+)\s*", value or "")
+    if m is None or int(m.group(3)) != total or int(m.group(2)) < int(m.group(1)) or int(m.group(2)) >= total:
+        return None
+    return int(m.group(1)), int(m.group(2)) - int(m.group(1)) + 1
+
+
+def multipart_byteranges(body, content_type, total):
+    """The (start, bytes) parts of a multipart/byteranges body; ValueError when it is not one."""
+    m = re.search(r"boundary=(?:\"([^\"]+)\"|([^;\s]+))", content_type or "", re.IGNORECASE)
+    if m is None:
+        raise ValueError("no multipart boundary")
+    delimiter = b"--" + (m.group(1) or m.group(2)).encode("latin-1")
+    position = body.find(delimiter)
+    if position < 0:
+        raise ValueError("no multipart delimiter")
+    parts = []
+    while True:
+        position += len(delimiter)
+        if body[position:position + 2] == b"--":
+            return parts
+        start = body.find(b"\r\n", position)
+        end = body.find(b"\r\n\r\n", start) if start >= 0 else -1
+        if start < 0 or end < 0:
+            raise ValueError("truncated multipart headers")
+        headers = {}
+        for line in body[start + 2:end].split(b"\r\n"):
+            name, _, value = line.decode("latin-1").partition(":")
+            headers[name.strip().lower()] = value.strip()
+        span = _content_range(headers.get("content-range"), total)
+        if span is None:
+            raise ValueError("a multipart part has no valid Content-Range")
+        data = body[end + 4:end + 4 + span[1]]
+        position = end + 4 + span[1]
+        if len(data) != span[1] or body[position:position + 2] != b"\r\n" or not body.startswith(delimiter, position + 2):
+            raise ValueError("a multipart part is truncated")
+        parts.append((span[0], data))
+        position += 2
 
 
 class _Retry(Exception):
@@ -205,6 +263,21 @@ class Http:
                 except ValueError:
                     ra = None
                 raise _Retry(NetworkError(f"HTTP {status} for {url}", url=url, status=status), ra)
+            if isinstance(bounds, _Multi):
+                # 206 multipart/byteranges, or one 206 part that covers spans; anything else is not read
+                if status != 206:
+                    return Response(status, rh)
+                if rh.get("content-encoding", "identity").strip().lower() not in ("identity", ""):
+                    raise NetworkError(f"invalid multi-range response for {url}", url=url, status=status)
+                body = resp.read(bounds.limit + 1)
+                if len(body) > bounds.limit:
+                    # more than the spans asked for (a server that merged them with the bytes between):
+                    # left unread, and the caller reads each span alone
+                    return Response(status, rh, None)
+                clen = rh.get("content-length")
+                if clen is not None and clen.isdigit() and int(clen) != len(body):
+                    raise _Retry(NetworkError(f"short multi-range body for {url}", url=url, status=status))
+                return Response(status, rh, body, None, len(body))
             if bounds is not None:
                 start, length, total = bounds
                 expected = f"bytes {start}-{start + length - 1}/{total}"
@@ -303,6 +376,68 @@ class Http:
                 if attempt + 1 == ATTEMPTS:
                     raise error.error from error
                 time.sleep(max(BACKOFF_S[attempt], error.retry_after or 0))
+
+    def ranges(self, url: str, spans, total: int) -> dict:
+        """Read several bounded immutable compressed spans: {start: bytes} for every (start, length) asked for.
+        Spans go in multi-range requests of at most MULTI_RANGE_MAX ranges and MULTI_RANGE_MAX_BYTES bytes. A span
+        that a multi-range answer does not cover (the server sent 200, a single part or ignored the request) is read
+        with its own Range request, at most RANGE_CONCURRENCY at once. Any failure is raised; nothing is partial."""
+        spans = sorted(set(spans))
+        if any(s < 0 or n <= 0 or s + n > total for s, n in spans) \
+                or any(a[0] + a[1] > b[0] for a, b in zip(spans, spans[1:])):
+            raise InvalidArgumentError("invalid compressed Range bounds")
+        out, missing, group = {}, [], []
+        groups = []
+        for span in spans:
+            if group and (len(group) == MULTI_RANGE_MAX or sum(n for _, n in group) + span[1] > MULTI_RANGE_MAX_BYTES):
+                groups.append(group)
+                group = []
+            group.append(span)
+        if group:
+            groups.append(group)
+        for group in groups:
+            if len(group) == 1:
+                missing.extend(group)
+                continue
+            parts = self._multi_range(url, _Multi(group, total))
+            for s, n in group:
+                part = next(((p, data) for p, data in parts if p <= s and s + n <= p + len(data)), None)
+                if part is None:
+                    missing.append((s, n))
+                else:
+                    out[s] = part[1][s - part[0]:s - part[0] + n]
+        if len(missing) == 1:
+            out[missing[0][0]] = self.range(url, missing[0][0], missing[0][1], total)
+        elif missing:
+            with ThreadPoolExecutor(max_workers=min(RANGE_CONCURRENCY, len(missing))) as pool:
+                for (s, _), data in zip(missing, pool.map(lambda span: self.range(url, span[0], span[1], total), missing)):
+                    out[s] = data
+        return out
+
+    def _multi_range(self, url, multi):
+        """The parts of one multi-range answer: [(start, bytes)], or [] when the server did not send 206 or sent more
+        bytes than the spans and their part headers need."""
+        headers = {"Range": multi.header, "Accept-Encoding": "identity"}
+        for attempt in range(ATTEMPTS):
+            try:
+                response = self._follow(url, headers, None, False, multi)
+                break
+            except _Retry as error:
+                if attempt + 1 == ATTEMPTS:
+                    raise error.error from error
+                time.sleep(max(BACKOFF_S[attempt], error.retry_after or 0))
+        if response.status != 206 or response.body is None:
+            return []
+        content_type = response.headers.get("content-type", "")
+        if not content_type.lower().startswith("multipart/byteranges"):
+            span = _content_range(response.headers.get("content-range"), multi.total)
+            if span is None or span[1] != len(response.body):
+                raise NetworkError(f"invalid multi-range response for {url}", url=url, status=206)
+            return [(span[0], response.body)]
+        try:
+            return multipart_byteranges(response.body, content_type, multi.total)
+        except ValueError as error:
+            raise NetworkError(f"invalid multipart/byteranges response for {url}: {error}", url=url, status=206) from error
 
     def get(self, url: str, *, headers=None, accept_gzip=False, sink=None) -> Response:
         """GET with retries (3 attempts; waits 1 s and 2 s; Retry-After up to 60 s). 304 and 404 are returned,

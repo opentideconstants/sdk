@@ -65,7 +65,7 @@
   "scripts": {
     "build": "node scripts/clean.mjs && tsc -p tsconfig.json && tsc -p tsconfig.browser.json && node -e \"require('node:fs').copyFileSync('src/predict/production-facts.json','dist/predict/production-facts.json')\"",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json",
-    "test:unit": "node --test test/unit.test.mjs test/file-origin-doi.test.mjs test/catalog-session-doi.test.mjs test/node-auto-update-doi.test.mjs test/units.test.mjs test/bbox.test.mjs test/commercial-open.test.mjs",
+    "test:unit": "node --test test/unit.test.mjs test/file-origin-doi.test.mjs test/catalog-session-doi.test.mjs test/node-auto-update-doi.test.mjs test/units.test.mjs test/bbox.test.mjs test/commercial-open.test.mjs test/batch-records.test.mjs",
     "check:api": "node scripts/check-api.mjs",
     "prepack": "npm run build"
   },
