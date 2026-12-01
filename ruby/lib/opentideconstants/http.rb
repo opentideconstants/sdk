@@ -213,20 +213,22 @@ class OpenTideConstants
         private
 
         # The parts of one multi-range answer: [[start, bytes]], or [] when the
-        # server did not answer 206.
+        # server did not answer 206, or sent more bytes than the spans and
+        # their part headers need (a server that merged them with the bytes
+        # between): the caller then reads each span alone.
         def multi_range(url, group, total)
             header = "bytes=" + group.map { |s, n| "#{s}-#{s + n - 1}" }.join(",")
             limit = group.sum { |_, n| n } + 256 * group.size + 1024
-            response = request(url, multi: header) do |res|
-                body = +"".b
-                res.read_body do |chunk|
-                    if body.bytesize + chunk.bytesize > limit
-                        raise NetworkError.new("#{url}: multi-range body exceeds #{limit} bytes", url: url, status: 206)
+            response = catch(:oversized) do
+                request(url, multi: header) do |res|
+                    body = +"".b
+                    res.read_body do |chunk|
+                        throw :oversized if body.bytesize + chunk.bytesize > limit
+                        body << chunk
                     end
-                    body << chunk
+                    check_length!(URI(url), expected_length(URI(url), res), body.bytesize)
+                    [res["content-type"].to_s, res["content-range"], body]
                 end
-                check_length!(URI(url), expected_length(URI(url), res), body.bytesize)
-                [res["content-type"].to_s, res["content-range"], body]
             end
             return [] unless response.is_a?(Array)
             content_type, content_range, body = response
@@ -235,9 +237,11 @@ class OpenTideConstants
                 raise NetworkError.new("#{url}: invalid multi-range response", url: url, status: 206) unless span && span[1] == body.bytesize
                 return [[span[0], body]]
             end
-            HTTP.multipart_byteranges(body, content_type, total)
-        rescue ArgumentError => e
-            raise NetworkError.new("#{url}: invalid multipart/byteranges response (#{e.message})", url: url, status: 206)
+            begin
+                HTTP.multipart_byteranges(body, content_type, total)
+            rescue ArgumentError => e
+                raise NetworkError.new("#{url}: invalid multipart/byteranges response (#{e.message})", url: url, status: 206)
+            end
         end
 
         # {start => bytes} of single-range requests, at most RANGE_CONCURRENCY

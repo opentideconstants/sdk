@@ -480,8 +480,9 @@ class OpenTideConstants
                 ranked << [rank, n, e.station_id, e] if rank
             end
             ranked.sort_by! { |r| r[0, 3] }
-            hinted(ranked.map { |r| r[3] }, limit) do |ordered|
-                first_matching(limit, ordered, matches).map { |e| materialize(e) }.freeze
+            ordered = ranked.map { |r| r[3] }
+            hinted(ordered, limit, filters, matches) do |keep|
+                first_matching(limit, ordered, keep).map { |e| materialize(e) }.freeze
             end
         end
 
@@ -493,8 +494,9 @@ class OpenTideConstants
                 e.lat >= south && e.lat <= north &&
                     (west <= east ? e.lon >= west && e.lon <= east : e.lon >= west || e.lon <= east)
             end
-            hinted(inside.to_a, limit) do |ordered|
-                first_matching(limit, ordered, matches).map { |e| materialize(e) }.freeze
+            inside = inside.to_a
+            hinted(inside, limit, filters, matches) do |keep|
+                first_matching(limit, inside, keep).map { |e| materialize(e) }.freeze
             end
         end
 
@@ -645,23 +647,38 @@ class OpenTideConstants
             hits = @entries.map { |e| [haversine(lat, lon, e.lat, e.lon), e] }
             hits.select! { |d, _| d <= max_km } if max_km
             hits.sort_by! { |d, e| [d, e.station_id] }
-            hinted(hits.map(&:last), limit) do
-                yield first_matching(limit, hits, ->((_, e)) { matches.call(e) })
+            hinted(hits.map(&:last), limit, filters, matches) do |keep|
+                yield first_matching(limit, hits, ->((_, e)) { keep.call(e) })
             end
         end
 
-        # Yields entries after telling a BGZF source their records, with the
-        # reference station after each subordinate, so the records the query
-        # reads come in few requests; the hint is cleared after the block.
-        def hinted(entries, limit)
-            return yield(entries) unless @io.respond_to?(:hint)
-            offsets = entries.flat_map do |e|
+        # Yields the keep test for entries (matches, counting the stations it
+        # finds). A BGZF source is told, for this thread's query, the records
+        # of the entries that pass the index-only filters, each subordinate's
+        # reference station after it, so the records the query reads come in
+        # few requests. A batch is at most what the query can still use: limit
+        # minus the stations it has found. The hint is cleared after the block.
+        def hinted(entries, limit, filters, matches)
+            return yield(matches) unless @io.respond_to?(:hint)
+            f = validate_filter_arguments(filters)
+            same = ->(value, want) { !value.nil? && value.to_s == want }
+            offsets = entries.select do |e|
+                (!f.key?(:country) || same.call(e.country, f[:country])) &&
+                    (!f.key?(:type) || same.call(e.type, f[:type])) && (!f.key?(:kind) || same.call(e.kind, f[:kind]))
+            end.flat_map do |e|
                 ref = e.reference_id && @by_id[e.reference_id]
                 ref ? [e.pos, ref.pos] : [e.pos]
             end
-            @io_lock.synchronize { @io.hint(offsets, limit.nil? ? BGZF::BATCH_RECORDS : (2 * limit).clamp(8, BGZF::BATCH_RECORDS)) }
+            window = ->(found) { limit.nil? ? BGZF::BATCH_RECORDS : (limit - found).clamp(1, BGZF::BATCH_RECORDS) }
+            hint = @io_lock.synchronize { @io.hint(offsets, window.call(0)) }
+            found = 0
+            keep = lambda do |e|
+                accepted = matches.call(e)
+                hint.window = window.call(found += 1) if accepted && hint
+                accepted
+            end
             begin
-                yield entries
+                yield keep
             ensure
                 @io_lock.synchronize { @io.hint([]) unless @io.closed? }
             end

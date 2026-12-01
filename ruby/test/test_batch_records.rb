@@ -151,6 +151,7 @@ class BatchedRecordsTest < Minitest::Test
                     "files" => out.sort.map { |name, bytes| { "name" => name, "url" => name, "sha256" => Digest::SHA256.hexdigest(bytes), "size" => bytes.bytesize } } }
         out["OTC_latest-f1.json"] = JSON.generate(pointer)
         @active = stations.size
+        @rows = rows
         out
     end
 
@@ -233,6 +234,107 @@ class BatchedRecordsTest < Minitest::Test
         assert_raises(OpenTideConstants::ChecksumError) { query(cache) }
         assert(@server.ranges.any? { |r| r.include?(",") }, @server.ranges.inspect)
         assert_empty records(cache)
+    end
+
+    # The station ids of one archive request's ranges.
+    def ids(request)
+        by_start = @rows.to_h { |row| [row["compressed_offset"], row["station_id"]] }
+        request.delete_prefix("bytes=").split(",").map { |span| by_start.fetch(span.split("-")[0].to_i) }
+    end
+
+    def test_a_reference_station_comes_with_its_subordinate
+        serve_archive(:multipart)
+        hits = OpenTideConstants.open(base_url: @server.url, cache_dir: tmpdir) { |c| c.near(lat: 37.772, lon: -122.3, radius_km: 1) }
+        assert_equal ["OTC-T-0003"], hits.map { |h| h.station.station_id }
+        # OTC-T-0003 is a subordinate of OTC-T-0001, 15 km away, whose record its station reads
+        assert_equal [%w[OTC-T-0001 OTC-T-0003]], @server.ranges.map { |r| ids(r) }
+    end
+
+    def test_a_batch_holds_only_what_the_query_can_use
+        serve_archive(:multipart)
+        OpenTideConstants.open(base_url: @server.url, cache_dir: tmpdir) do |client|
+            assert_equal "OTC-T-0020", client.nearest(lat: 21.3, lon: -157.9).station.station_id
+            assert_equal [["OTC-T-0020"]], @server.ranges.map { |r| ids(r) }
+            @server.ranges.clear
+            norway = client.bbox(south: -90, west: -180, north: 90, east: 180, country: "NOR")
+            assert_equal %w[OTC-T-0006 OTC-T-0011], norway.map(&:station_id)
+            assert_equal [%w[OTC-T-0006 OTC-T-0011]], @server.ranges.map { |r| ids(r) }
+        end
+    end
+
+    def test_each_thread_has_its_own_hint
+        serve_archive(:multipart)
+        OpenTideConstants.open(base_url: @server.url, cache_dir: tmpdir) do |client|
+            source = client.release.instance_variable_get(:@io)
+            source.hint(@rows.map { |row| row["offset"] })
+            begin
+                assert_equal [], Thread.new { source.send(:following, @rows[0]) }.value
+                assert_equal @rows.size - 1, source.send(:following, @rows[0]).size
+            ensure
+                source.hint([])
+            end
+        end
+    end
+
+    DATA = ((0..255).to_a.pack("C*") * 400).freeze
+    # three spans with 40 000 bytes between them: a part that brings those bytes is far over the size cap
+    SPANS = [[100, 50], [40_000, 60], [80_000, 70]].freeze
+
+    # Reads spans from a file served for Range requests. mode: :shuffled (the
+    # parts in reverse order), :omit (the last part left out), :extra (a part
+    # that was not asked for first), :oversized (one part from the first
+    # start to the last end), :refuse (416), :merged (one 206 part, not
+    # multipart, that covers every span). A single Range is always answered
+    # correctly. Returns the Range header of each request.
+    def read_spans(mode, spans = SPANS)
+        total = DATA.bytesize
+        ranges = []
+        server = TestSupport::Server.new do |_path, headers|
+            ranges << headers["range"]
+            asked = headers["range"].delete_prefix("bytes=").split(",").map { |x| x.split("-").map(&:to_i) }
+            next [206, { "Content-Range" => "bytes #{asked[0][0]}-#{asked[0][1]}/#{total}" }, DATA.byteslice(asked[0][0]..asked[0][1])] if asked.size == 1
+            next [416, { "Content-Range" => "bytes */#{total}" }, ""] if mode == :refuse
+            if mode == :merged
+                a, b = asked[0][0], asked[-1][1]
+                next [206, { "Content-Range" => "bytes #{a}-#{b}/#{total}" }, DATA.byteslice(a..b)]
+            end
+            parts = case mode
+                    when :oversized then [[asked[0][0], asked[-1][1]]]
+                    when :shuffled then asked.reverse
+                    when :omit then asked[0...-1]
+                    when :extra then [[total - 10, total - 1]] + asked
+                    end
+            body = parts.map { |a, b| "\r\n--b\r\nContent-Range: bytes #{a}-#{b}/#{total}\r\n\r\n".b + DATA.byteslice(a..b) }.join + "\r\n--b--\r\n"
+            [206, { "Content-Type" => "multipart/byteranges; boundary=b" }, body]
+        end
+        (@servers ||= []) << server
+        got = OpenTideConstants::HTTP.new.get_ranges(server.url("/f"), spans, total)
+        assert_equal spans.to_h { |a, n| [a, DATA.byteslice(a, n)] }, got
+        ranges
+    end
+
+    def test_parts_out_of_order
+        assert_equal 1, read_spans(:shuffled).size
+    end
+
+    def test_a_part_left_out_is_read_alone
+        assert_equal ["bytes=80000-80069"], read_spans(:omit).drop(1)
+    end
+
+    def test_a_part_not_asked_for_is_ignored
+        assert_equal 1, read_spans(:extra).size
+    end
+
+    def test_an_oversized_answer_falls_back_to_single_ranges
+        assert_equal %w[bytes=100-149 bytes=40000-40059 bytes=80000-80069], read_spans(:oversized).drop(1).sort
+    end
+
+    def test_a_refused_multi_range_falls_back_to_single_ranges
+        assert_equal 4, read_spans(:refuse).size
+    end
+
+    def test_one_part_that_covers_every_span
+        assert_equal 1, read_spans(:merged, [[100, 50], [200, 60], [300, 70]]).size
     end
 
     def test_multipart_parts_and_bad_bodies

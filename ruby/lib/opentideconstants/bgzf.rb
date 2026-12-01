@@ -258,7 +258,7 @@ class OpenTideConstants
                 @profile = Reader.index_profile(index["stations"])
                 @closed = false
                 @position = 0
-                hint([])
+                @hint_key = :"opentideconstants_hint_#{object_id}"
                 archive_name = File.basename(@path)
                 if File.file?(@path) && (!verified || verified.dig("files", archive_name, "sha256") == rows[archive_name])
                     @file = File.open(@path, "rb")
@@ -281,16 +281,20 @@ class OpenTideConstants
                 0
             end
 
-            # The record offsets the running query reads, in order; [] when no
-            # query runs. A network read of one of them also reads up to
-            # window - 1 uncached ones after it, so a discovery query needs
-            # few requests.
+            # One query's hint: the record offsets it reads, in order, and how
+            # many records one batch may hold.
+            Hint = Struct.new(:offsets, :at, :window, :cursor)
+
+            # The record offsets that the calling thread's query reads, in
+            # order; [] when it is done. A network read of one of them also
+            # reads up to window - 1 uncached ones after it, so a discovery
+            # query needs few requests. Returns the hint, whose window the
+            # query narrows as it finds stations, or nil.
             def hint(offsets, window = BATCH_RECORDS)
-                @hint = offsets.select { |o| @rows.key?(o) }
-                @hint_at = {}
-                @hint.each_with_index { |o, i| @hint_at[o] ||= i }
-                @hint_cursor = 0
-                @window = window
+                offsets = offsets.select { |o| @rows.key?(o) }
+                at = {}
+                offsets.each_with_index { |o, i| at[o] ||= i }
+                Thread.current[@hint_key] = offsets.empty? ? nil : Hint.new(offsets, at, window, 0)
             end
 
             def bind_entry(entry)
@@ -357,12 +361,14 @@ class OpenTideConstants
             # The uncached hinted rows after row (or after the last hinted
             # read), at most window - 1 of them.
             def following(row)
-                at = @hint_at[row["offset"]]
-                at ? @hint_cursor = at : at = @hint_cursor
+                hint = Thread.current[@hint_key]
+                return [] unless hint
+                at = hint.at[row["offset"]]
+                at ? hint.cursor = at : at = hint.cursor
                 out = []
                 seen = { row["offset"] => true }
-                @hint.drop(at).each do |offset|
-                    break if out.size + 1 >= @window
+                hint.offsets.drop(at).each do |offset|
+                    break if out.size + 1 >= hint.window
                     next if seen[offset]
                     seen[offset] = true
                     other = @rows[offset]
