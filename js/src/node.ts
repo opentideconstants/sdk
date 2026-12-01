@@ -12,7 +12,7 @@ import * as zlib from "node:zlib";
 import { Readable, type Duplex } from "node:stream";
 import { pipeline } from 'node:stream/promises';
 import { MessageChannel, receiveMessageOnPort, Worker } from "node:worker_threads";
-import { CACHE_LAYOUT_VERSION, SDK_ID } from "./constants.js";
+import { CACHE_LAYOUT_VERSION, MULTI_RANGE_MAX, MULTI_RANGE_MAX_BYTES, RANGE_CONCURRENCY, SDK_ID } from "./constants.js";
 import { CacheError, ChecksumError, FileError, InvalidArgumentError, NetworkError, redactUrl } from "./errors.js";
 import type { BlockingResult, NodeMod, NodePath } from "./node-api.js";
 import type { CacheStore, HttpOptions, HttpResponse, LockOptions, Platform, Unlock } from "./platform.js";
@@ -530,7 +530,7 @@ const MAX_REDIRECTS = 5;
  * One GET that follows up to 5 redirects. A 6th redirect, a redirect from https to http and a
  * redirect with no usable Location are network errors.
  */
-type Transfer = { range?: { start: number; length: number; total: number }; sink?: number; size?: number | null };
+type Transfer = { range?: { start: number; length: number; total: number }; multi?: { limit: number }; sink?: number; size?: number | null };
 async function nodeGet(url: string, o: HttpOptions, transfer?: Transfer): Promise<HttpResponse> {
     let current = url;
     // decided by the URL asked for, not the redirect hop: a CDN may send the .gz from a URL with no suffix
@@ -641,8 +641,8 @@ function nodeGetOnce(url: string, o: HttpOptions, keepGz: boolean, transfer?: Tr
                 finish(null, { status: res.statusCode ?? 0, header, body: new Uint8Array() });
                 return;
             }
-            const range = transfer?.range;
-            if (transfer && res.statusCode !== (range ? 206 : 200)) {
+            const range = transfer?.range, multi = transfer?.multi;
+            if (transfer && res.statusCode !== (range || multi ? 206 : 200)) {
                 // Preserve status and Retry-After for the shared retry policy, without reading an error/full body.
                 res.destroy();
                 finish(null, { status: res.statusCode ?? 0, header, body: new Uint8Array() });
@@ -655,6 +655,11 @@ function nodeGetOnce(url: string, o: HttpOptions, keepGz: boolean, transfer?: Tr
                 finish(new NetworkError(`invalid Range response: ${url}`, { url, status: res.statusCode ?? null }));
                 return;
             }
+            if (multi && header('content-encoding') !== null && header('content-encoding')?.toLowerCase() !== 'identity') {
+                res.destroy();
+                finish(new NetworkError(`invalid multi-range response: ${url}`, { url, status: res.statusCode ?? null }));
+                return;
+            }
             const chunks: Buffer[] = [];
             let received = 0;
             res.setTimeout(readMs, () => {
@@ -663,7 +668,7 @@ function nodeGetOnce(url: string, o: HttpOptions, keepGz: boolean, transfer?: Tr
             });
             res.on("data", (c: Buffer) => {
                 received += c.length;
-                const bound = range?.length ?? transfer?.size;
+                const bound = range?.length ?? multi?.limit ?? transfer?.size;
                 if (bound != null && received > bound) { res.destroy(); finish(fail('response exceeds expected size')); return; }
                 if (transfer?.sink !== undefined) {
                     try {
@@ -748,6 +753,7 @@ async function nodeTransfer(url: string, options: HttpOptions, transfer: Transfe
         timeout: options.timeout, proxy: options.proxy, caFile: options.caFile,
         userAgent: options.headers['User-Agent'] ?? SDK_ID, onNetworkError: 'raise', logger: null,
         mode: 'stream', commercialOnly: false }, url);
+    if (transfer.multi) return response;
     if (response.status !== (transfer.range ? 206 : 200)) {
         throw new NetworkError(`HTTP ${response.status}: ${url}`, { url, status: response.status });
     }
@@ -757,6 +763,106 @@ async function nodeTransfer(url: string, options: HttpOptions, transfer: Transfe
 export async function range(url: string, options: HttpOptions, start: number, length: number, total: number): Promise<Uint8Array> {
     const response = await nodeTransfer(url, { ...options, headers: { ...options.headers, Range: `bytes=${start}-${start + length - 1}`, 'Accept-Encoding': 'identity' } }, { range: { start, length, total } });
     return response.body;
+}
+
+/** @internal [start, length] of a Content-Range "bytes a-b/total", or null. */
+function contentRange(value: string | null, total: number): [number, number] | null {
+    const m = /^\s*bytes\s+([0-9]+)-([0-9]+)\/([0-9]+)\s*$/.exec(value ?? '');
+    if (!m || Number(m[3]) !== total || Number(m[2]) < Number(m[1]) || Number(m[2]) >= total) return null;
+    return [Number(m[1]), Number(m[2]) - Number(m[1]) + 1];
+}
+
+/** @internal The [start, bytes] parts of a multipart/byteranges body; throws Error when it is not one. */
+export function multipartByteranges(body: Uint8Array, contentType: string, total: number): [number, Uint8Array][] {
+    const m = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType);
+    if (!m) throw new Error('no multipart boundary');
+    const delimiter = Buffer.from(`--${m[1] ?? m[2]}`, 'latin1'), bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+    let position = bytes.indexOf(delimiter);
+    if (position < 0) throw new Error('no multipart delimiter');
+    const parts: [number, Uint8Array][] = [];
+    for (;;) {
+        position += delimiter.length;
+        if (bytes.toString('latin1', position, position + 2) === '--') return parts;
+        const start = bytes.indexOf('\r\n', position), end = start < 0 ? -1 : bytes.indexOf('\r\n\r\n', start);
+        if (start < 0 || end < 0) throw new Error('truncated multipart headers');
+        const headers = new Map<string, string>();
+        for (const line of bytes.toString('latin1', start + 2, end).split('\r\n')) {
+            const colon = line.indexOf(':');
+            headers.set((colon < 0 ? line : line.slice(0, colon)).trim().toLowerCase(), colon < 0 ? '' : line.slice(colon + 1).trim());
+        }
+        const span = contentRange(headers.get('content-range') ?? null, total);
+        if (!span) throw new Error('a multipart part has no valid Content-Range');
+        const data = bytes.subarray(end + 4, end + 4 + span[1]);
+        position = end + 4 + span[1];
+        if (data.length !== span[1] || bytes.toString('latin1', position, position + 2) !== '\r\n' || !bytes.subarray(position + 2, position + 2 + delimiter.length).equals(delimiter)) {
+            throw new Error('a multipart part is truncated');
+        }
+        parts.push([span[0], new Uint8Array(data)]);
+        position += 2;
+    }
+}
+
+/** The parts of one multi-range answer, or [] when the server did not answer 206. */
+async function multiRange(url: string, options: HttpOptions, spans: readonly [number, number][], total: number): Promise<[number, Uint8Array][]> {
+    const header = `bytes=${spans.map(([s, n]) => `${s}-${s + n - 1}`).join(',')}`;
+    const limit = spans.reduce((sum, [, n]) => sum + n, 0) + 256 * spans.length + 1024;
+    let response: HttpResponse;
+    try {
+        response = await nodeTransfer(url, { ...options, headers: { ...options.headers, Range: header, 'Accept-Encoding': 'identity' } }, { multi: { limit } });
+    } catch (error) {
+        // a 4xx other than 429: the server refuses this request, not each span
+        if (error instanceof NetworkError && error.status !== null && error.status >= 400 && error.status < 500 && error.status !== 429) return [];
+        throw error;
+    }
+    if (response.status !== 206) return [];
+    const type = response.header('content-type') ?? '';
+    if (!type.toLowerCase().startsWith('multipart/byteranges')) {
+        const span = contentRange(response.header('content-range'), total);
+        if (!span || span[1] !== response.body.length) throw new NetworkError(`invalid multi-range response: ${url}`, { url, status: 206 });
+        return [[span[0], response.body]];
+    }
+    try { return multipartByteranges(response.body, type, total); }
+    catch (cause) { throw new NetworkError(`invalid multipart/byteranges response (${(cause as Error).message}): ${url}`, { url, status: 206, cause }); }
+}
+
+/**
+ * @internal Several bounded immutable compressed spans: [start, bytes] for every [start, length] asked for. Spans go
+ * in multi-range requests of at most MULTI_RANGE_MAX ranges and MULTI_RANGE_MAX_BYTES bytes. A span that a
+ * multi-range answer does not cover (the server sent 200, one part, or ignored the request) is read with its own
+ * Range request, at most RANGE_CONCURRENCY at once. Any failure is thrown; nothing is partial.
+ */
+export async function ranges(url: string, options: HttpOptions, spans: readonly [number, number][], total: number): Promise<[number, Uint8Array][]> {
+    const sorted = [...new Map(spans.map(span => [`${span[0]}:${span[1]}`, span])).values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (sorted.some(([s, n]) => s < 0 || n <= 0 || s + n > total) || sorted.some((span, i) => i > 0 && sorted[i - 1][0] + sorted[i - 1][1] > span[0])) {
+        throw new InvalidArgumentError('invalid compressed Range bounds');
+    }
+    const groups: [number, number][][] = [];
+    for (const span of sorted) {
+        const group = groups[groups.length - 1];
+        if (!group || group.length === MULTI_RANGE_MAX || group.reduce((sum, [, n]) => sum + n, 0) + span[1] > MULTI_RANGE_MAX_BYTES) groups.push([span]);
+        else group.push(span);
+    }
+    const out: [number, Uint8Array][] = [], missing: [number, number][] = [];
+    for (const group of groups) {
+        if (group.length === 1) { missing.push(...group); continue; }
+        const parts = await multiRange(url, options, group, total);
+        for (const [s, n] of group) {
+            const part = parts.find(([p, data]) => p <= s && s + n <= p + data.length);
+            if (part) out.push([s, part[1].slice(s - part[0], s - part[0] + n)]);
+            else missing.push([s, n]);
+        }
+    }
+    let next = 0;
+    const worker = async () => {
+        while (next < missing.length) {
+            const [s, n] = missing[next++];
+            out.push([s, await range(url, options, s, n, total)]);
+        }
+    };
+    const results = await Promise.allSettled(Array.from({ length: Math.min(RANGE_CONCURRENCY, missing.length) }, worker));
+    const failed = results.find(r => r.status === 'rejected');
+    if (failed) { next = missing.length; throw (failed as PromiseRejectedResult).reason; }
+    return out;
 }
 
 function gunzipMember(bytes: Uint8Array): Uint8Array { return zlib.gunzipSync(bytes, { maxOutputLength: 65536 }); }

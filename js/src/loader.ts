@@ -264,6 +264,7 @@ export function jsonlLineSource(header: ReleaseHeader, read: LineReader, opts: {
     fromIndex: boolean;
     dropIndex?: () => void;
     close?: () => void;
+    hint?: StationSource["hint"];
 }): StationSource {
     const convs = new Set(header.conventions.map(c => String(c["convention_id"])));
     const lics = new Set(header.licences.map(l => String(l["licence_id"])));
@@ -287,6 +288,7 @@ export function jsonlLineSource(header: ReleaseHeader, read: LineReader, opts: {
             return opts.fromIndex ? compareIndexedSource(v, e, header, convs, lics, bad) : deepFreeze(v);
         },
         close: opts.close ?? (() => undefined),
+        ...(opts.hint ? { hint: opts.hint } : {}),
     };
 }
 
@@ -299,6 +301,8 @@ export function prepareReleaseFromJsonl(meta: Uint8Array, jsonl: Uint8Array | nu
     preparedIndex?: StreamIndex | null;
     reader?: LineReader | null;
     close?: () => void;
+    /** The reader's StationSource.hint, when it reads records over the network. */
+    hint?: StationSource["hint"];
     zenodoVersionDoi?: string | null;
     /** Called when a line read through `index` does not match its entry: delete index-v1.json. */
     dropIndex?: () => void;
@@ -325,7 +329,7 @@ export function prepareReleaseFromJsonl(meta: Uint8Array, jsonl: Uint8Array | nu
         source = { doc: (_e, i) => docs[i] as JsonObject, close: () => undefined };
     } else {
         const read: LineReader = opts.reader ?? bufferLineReader(jsonl as Uint8Array);
-        source = jsonlLineSource(header, read, { fromIndex: Boolean(opts.index), dropIndex: opts.dropIndex, close: opts.close });
+        source = jsonlLineSource(header, read, { fromIndex: Boolean(opts.index), dropIndex: opts.dropIndex, close: opts.close, hint: opts.hint });
     }
     return prepareReleaseFields(header, entries, source, opts.files, opts.eager, opts.zenodoVersionDoi ?? null, opts.warn, opts.commercialOnly ?? false, opts.commercialBasis ?? "strict", opts.historicalOffsetsPolicy ?? "fallback");
 }

@@ -131,6 +131,9 @@ export interface ReleaseHeader {
 export interface StationSource {
     doc(entry: IndexEntry, position: number): JsonObject;
     close(): void;
+    /** The record offsets the running query reads, in order ([] when no query runs): a source that reads records
+     * over the network reads up to `window` of them together. */
+    hint?(offsets: readonly number[], window: number): void;
 }
 
 /**
@@ -1914,9 +1917,26 @@ get historicalOffsetsPolicy()
         })();
     }
 
+    /** Run a query; the hint that #eligiblePage gives the source lasts until its stations are built. */
+    #hinting<R>(query: () => R): R {
+        try { return query(); }
+        finally { this.#source.hint?.([], 0); }
+    }
+
     #eligiblePage<T>(ordered: Iterable<T>, entry: (item: T) => IndexEntry, f: CheckedFilters,
         offset: number, limit: number | null, family?: PublicStationQuery["family"]): T[] {
         const page: T[] = [];
+        if (this.#source.hint) {
+            // the candidates' records, each subordinate's reference station after it, so they come in few requests
+            const items = [...ordered], offsets: number[] = [];
+            for (const item of items) {
+                const e = entry(item), reference = e.reference_station_id === null ? undefined : this.#byId.get(e.reference_station_id);
+                offsets.push(e.offset);
+                if (reference) offsets.push(reference.offset);
+            }
+            this.#source.hint(offsets, limit === null ? 64 : Math.max(8, Math.min(64, 2 * limit)));
+            ordered = items;
+        }
         for (const item of ordered) {
             if (!this.#matches(entry(item), f, family)) continue;
             if (offset > 0) {
@@ -1932,7 +1952,7 @@ get historicalOffsetsPolicy()
     /** Name search, accent-insensitive and ranked. */
     search(options: SearchOptions): readonly Station[] {
         this.#open();
-        return Object.freeze(this.#searchPage(options).map(entry => this.#station(entry)));
+        return this.#hinting(() => Object.freeze(this.#searchPage(options).map(entry => this.#station(entry))));
     }
 
     #searchPage(options: SearchOptions, offset = 0, family?: PublicStationQuery["family"]): IndexEntry[] {
@@ -1956,7 +1976,7 @@ get historicalOffsetsPolicy()
     /** Stations inside inclusive bounds, ordered by station_id. West > east crosses the date line. */
     bbox(options: BboxOptions): readonly Station[] {
         this.#open();
-        return Object.freeze(this.#bboxPage(options).map(entry => this.#station(entry)));
+        return this.#hinting(() => Object.freeze(this.#bboxPage(options).map(entry => this.#station(entry))));
     }
 
     #bboxPage(options: BboxOptions, offset = 0, family?: PublicStationQuery["family"]): IndexEntry[] {
@@ -1988,17 +2008,20 @@ get historicalOffsetsPolicy()
     near(options: NearOptions): readonly Nearby<Station>[] {
         this.#open();
         const { lat, lon, radius, limit, f } = validateNearOptions(options);
-        const hits = this.#distances(lat, lon, radius, f, limit);
-        return Object.freeze(hits.map(([d, e]) => nearbyOf(this.#station(e), d)));
+        return this.#hinting(() => {
+            const hits = this.#distances(lat, lon, radius, f, limit);
+            return Object.freeze(hits.map(([d, e]) => nearbyOf(this.#station(e), d)));
+        });
     }
 
     /** The nearest station, within maxKm if given, or null. */
     nearest(options: NearestOptions): Nearby<Station> | null {
         this.#open();
         const { lat, lon, max, f } = validateNearestOptions(options);
-        const hits = this.#distances(lat, lon, max, f, 1);
-        const h = hits[0];
-        return h ? nearbyOf(this.#station(h[1]), h[0]) : null;
+        return this.#hinting(() => {
+            const h = this.#distances(lat, lon, max, f, 1)[0];
+            return h ? nearbyOf(this.#station(h[1]), h[0]) : null;
+        });
     }
 
     /** @internal */
@@ -2008,15 +2031,17 @@ get historicalOffsetsPolicy()
             throw new InvalidArgumentError("a station page needs a nonnegative offset and a positive limit");
         }
         const { family } = query;
-        if (query.kind === "near") {
-            const { lat, lon, radius, f } = validateNearOptions({ ...query.options, limit });
-            const hits = this.#distances(lat, lon, radius, f, limit, offset, family);
-            return Object.freeze(hits.map(([d, entry]) => nearbyOf(this.#station(entry), d)));
-        }
-        const entries = query.kind === "search" ? this.#searchPage({ ...query.options, limit }, offset, family)
-            : query.kind === "bbox" ? this.#bboxPage({ ...query.options, limit }, offset, family)
-                : this.#eligiblePage(this.#active, entry => entry, checkFilters(query.options ?? {}), offset, limit, family);
-        return Object.freeze(entries.map(entry => ({ station: this.#station(entry) })));
+        return this.#hinting(() => {
+            if (query.kind === "near") {
+                const { lat, lon, radius, f } = validateNearOptions({ ...query.options, limit });
+                const hits = this.#distances(lat, lon, radius, f, limit, offset, family);
+                return Object.freeze(hits.map(([d, entry]) => nearbyOf(this.#station(entry), d)));
+            }
+            const entries = query.kind === "search" ? this.#searchPage({ ...query.options, limit }, offset, family)
+                : query.kind === "bbox" ? this.#bboxPage({ ...query.options, limit }, offset, family)
+                    : this.#eligiblePage(this.#active, entry => entry, checkFilters(query.options ?? {}), offset, limit, family);
+            return Object.freeze(entries.map(entry => ({ station: this.#station(entry) })));
+        });
     }
 
     /** The entry of an active Station of this release; null, an unknown station or another release's Station is
