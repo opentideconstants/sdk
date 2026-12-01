@@ -916,11 +916,14 @@ export async function inflateIndex(bytes: Uint8Array, file: string, expected: st
     try {
         const inflater = zlib.createGunzip();
         inflater.on('data', (chunk: Buffer) => { hash.update(chunk); size += chunk.length; });
-        await pipeline(Readable.from([bytes]), inflater, fs.createWriteStream(temporary));
+        // fsync the handle that wrote the file: Windows refuses fsync on a read-only handle (EPERM)
+        const fd = fs.openSync(temporary, 'w', 0o644);
+        try {
+            await pipeline(Readable.from([bytes]), inflater, fs.createWriteStream(temporary, { fd, autoClose: false }));
+            fs.fsyncSync(fd);
+        } finally { fs.closeSync(fd); }
         const actual = hash.digest();
         if (actual !== expected) throw new ChecksumError('decoded discovery index checksum differs', { file, expected, actual });
-        const fd = fs.openSync(temporary, 'r');
-        try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
         fs.renameSync(temporary, file);
         return size;
     } finally { fs.rmSync(temporary, { force: true }); }
@@ -945,7 +948,8 @@ async function downloadFiles(dir: string, files: Parameters<NodeMod['downloadFil
             const temp = tmpName(dir);
             staged.push([temp, path.join(dir, file.name)]);
             if (file.bytes) writeFsyncSync(temp, file.bytes);
-            else if (file.source) { fs.copyFileSync(file.source, temp); const fd = fs.openSync(temp, 'r'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); } }
+            // r+, not r: Windows refuses fsync on a read-only handle (EPERM)
+            else if (file.source) { fs.copyFileSync(file.source, temp); const fd = fs.openSync(temp, 'r+'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); } }
             else {
                 if (!file.url) throw new FileError('download has no source', { path: file.name });
                 const fd = fs.openSync(temp, 'w');
