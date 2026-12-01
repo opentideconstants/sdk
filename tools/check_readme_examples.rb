@@ -90,7 +90,13 @@ texts.each do |path, text|
     missing << "a link to #{LICENCE_URL}" unless text.include?(LICENCE_URL)
     missing << 'a statement that each constant set has its own licence' unless text.match?(/each constant set (?:carries|has) its own licen[cs]e/i)
     missing << 'a non-commercial notice' unless text.match?(/non-commercial/i)
-    missing << 'a pointer to the commercial_use field' unless text.include?('commercial_use')
+missing << 'a pointer to the commercial_use field' unless text.include?('commercial_use')
+# commercial_use alone is not enough: a licence with commercial_use true can carry a
+# restriction that strict mode excludes (the TICON-4 "as published" sets).
+alone = text.split(/\n\s*\n/).select { |para| para.include?('commercial_use') && !para.include?('restriction') }
+missing << "no paragraph that offers commercial_use without the restriction field (#{alone.size} found)" unless alone.empty?
+api = { js: 'commercialOnly: true', python: 'commercial_only=True', ruby: 'commercial_only: true' }[READMES[path]]
+missing << "the commercial-only option `#{api}`" if api && !text.include?(api)
     # Not every non-commercial licence ID ends in -nc (gesla-rws, gesla-smhi, ...).
     missing << 'no claim that -nc marks non-commercial sets' if text.match?(/(?<![\w-])-nc\b/)
     missing << 'the separate code licence (MIT)' unless text.match?(/\bMIT\b/)

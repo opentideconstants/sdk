@@ -229,15 +229,16 @@ The `alternative_paths` field lists actual sets and stored offset routes with th
 
 The MIT licence covers the SDK code only. It does not cover the data. Each constant set carries its own licence,
 taken from the terms of its source. Read it from the set's `licence`. Some sets are for non-commercial use only,
-for example CHS IWLS sets, many GESLA sets, UHSLC sets and sets fitted to Bureau of Meteorology prediction
-tables. Check each licence's `commercial_use` field, or use `commercialOnly`. Do not infer it from the licence ID.
-Some sets are labelled licence-reading fallbacks, for example TICON-4 constants used "as
-published". They do not meet the strict commercial criterion.
+for example CHS IWLS sets, many GESLA sets, UHSLC sets and sets fitted to Bureau of Meteorology prediction tables.
+Some sets are labelled licence-reading fallbacks, for example TICON-4 constants used "as published". Their licences
+say `commercial_use: true` but carry a restriction, and they do not meet the strict commercial criterion.
 
-Open the client with `commercialOnly: true` to keep only the sets whose licence allows commercial use. The default
-`commercialBasis: "strict"` also excludes the fallbacks; `"as_published_upstream"` accepts them. The SDK does not
-grant new permissions. Show the text of `attribution()` wherever you show the data. For each source's licence and
-the full policy, see https://opentideconstants.org/about/#licence.
+For commercial use, open the client with `commercialOnly: true`. With the default `commercialBasis: "strict"`, this
+excludes the non-commercial sets and the fallbacks; `"as_published_upstream"` accepts the fallbacks. If you inspect
+licences yourself, check both `commercial_use` and `restriction`: a licence with `commercial_use: true` can still
+carry a restriction, as the TICON-4 "as published" sets do, and strict mode excludes them. Do not infer commercial
+use from the licence ID. The SDK does not grant new permissions. Show the text of `attribution()` wherever you show
+the data. For each source's licence and the full policy, see https://opentideconstants.org/about/#licence.
 
 ## Development checks
 
