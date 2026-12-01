@@ -220,6 +220,32 @@ class BGZFBoundedSourceTest < Minitest::Test
         end
     end
 
+    # The discovery index leaves out subordinate_offset_alternatives, so a
+    # station's eligibility reads its record. near, bbox, nearest and search
+    # test the index geometry and names first: a query must read the records
+    # of the stations it can return, not every record of the release.
+    def test_bgzf_discovery_reads_only_the_records_it_returns
+        doc = JSON.parse(File.read(File.join(FIXTURES, "good/OTC_20991231.2.json")))
+        with_bgzf_policy(doc, omit_entry: ["subordinate_offset_alternatives"]) do |path|
+            OpenTideConstants.open(file: path) do |client|
+                assert_operator client.release.station_count, :>, 10
+                queries = [
+                    [-> { client.near(lat: 37.8063, lon: -122.4659, radius_km: 1).map { |h| h.station.station_id } }, ["OTC-T-0001"]],
+                    [-> { client.bbox(south: 69, west: 18, north: 70, east: 19).map(&:station_id) }, ["OTC-T-0006"]],
+                    [-> { [client.nearest(lat: 21.3, lon: -157.9).station.station_id] }, ["OTC-T-0020"]],
+                    [-> { client.search(name: "alameda").map(&:station_id) }, ["OTC-T-0003"]],
+                    [-> { client.near(lat: 37.8063, lon: -122.4659, radius_km: 50, limit: 1).map { |h| h.station.station_id } }, ["OTC-T-0001"]]
+                ]
+                queries.each_with_index do |(query, expected), number|
+                    observe_bgzf_reads do |reads|
+                        assert_equal expected, query.call, "query #{number}"
+                        assert_empty reads - expected, "query #{number} read records it does not return"
+                    end
+                end
+            end
+        end
+    end
+
     def test_bgzf_legacy_policy_preserves_flags_sources_bins_and_commercial_filters
         doc = JSON.parse(File.read(File.join(FIXTURES, "good/OTC_20991231.2.json")))
         filters = [{}, { include_flagged: true }, { include_fallback: true }, { source: "noaa" },
@@ -267,12 +293,12 @@ class BGZFBoundedSourceTest < Minitest::Test
         with_bgzf_policy(doc, omit: %w[source_record_id source_version datum fallback current_bins]) do |path|
             OpenTideConstants.open(file: path) do |client|
                 observe_bgzf_reads do |reads|
-                    assert_empty client.search(name: "no matching station")
+                    refute_empty client.release.__send__(:filter, {})
                     assert_operator reads.length, :>, 0
                     # Emulate normal Station LRU eviction without creating 257 large fits.
                     client.release.instance_variable_get(:@station_cache).clear
                     reads.clear
-                    assert_empty client.search(name: "no matching station")
+                    refute_empty client.release.__send__(:filter, {})
                     assert_empty reads, "a checked policy summary was discarded with the Station"
                 end
             end

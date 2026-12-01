@@ -241,6 +241,40 @@ class BGZFTest(unittest.TestCase):
             finally:
                 server.close()
 
+    def test_actual_discovery_reads_only_the_records_it_returns(self):
+        # The discovery index leaves out subordinate_offset_alternatives, so a station's eligibility reads its
+        # record. near, bbox, nearest and search test the index geometry and names first: a query must read
+        # the records of the stations it can return, not one Range request for every station of the release.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script, _ = _bgzf_fixture(root)
+            server = _Server(script=script)
+            archive = "/OTC_20991231.2.jsonl.gz"
+
+            def ranges():
+                return sum(1 for path, headers in server.requests if path == archive and "Range" in headers)
+            try:
+                with otc.OpenTideConstants(base_url=server.url, cache_dir=root / "cache") as client:
+                    self.assertGreater(client.release.station_count, 10)
+                    queries = [
+                        (lambda: [h.station.station_id for h in client.near(lat=37.8063, lon=-122.4659, radius_km=1)],
+                         ["OTC-T-0001"]),
+                        (lambda: [s.station_id for s in client.bbox(south=69, west=18, north=70, east=19)],
+                         ["OTC-T-0006"]),
+                        (lambda: [client.nearest(lat=21.3, lon=-157.9).station.station_id], ["OTC-T-0020"]),
+                        (lambda: [s.station_id for s in client.search(name="alameda")], ["OTC-T-0003"]),
+                        (lambda: [h.station.station_id for h in client.near(lat=37.8063, lon=-122.4659,
+                                                                            radius_km=50, limit=1)],
+                         ["OTC-T-0001"]),
+                    ]
+                    for number, (query, expected) in enumerate(queries):
+                        with self.subTest(query=number):
+                            before = ranges()
+                            self.assertEqual(query(), expected)
+                            self.assertLessEqual(ranges() - before, len(expected))
+            finally:
+                server.close()
+
     def test_actual_pinned_bootstrap_receipt_uses_loaded_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
