@@ -2292,8 +2292,8 @@ otc_status otc_attribution(const otc_release *rel, const char *const *ids, size_
         free((void *)lic); free((void *)seen_prov); free((void *)seen_att);
         return otc__fail(rel, OTC_E_NOMEM, "out of memory");
     }
-    if (doi) snprintf(head, head_cap, "Tidal constants: OpenTideConstants %s, doi:%s, CC BY 4.0.", d, doi);
-    else snprintf(head, head_cap, "Tidal constants: OpenTideConstants %s, https://data.opentideconstants.org/OTC_%s.json, CC BY 4.0.", d, d);
+    if (doi) snprintf(head, head_cap, "Tidal constants: OpenTideConstants %s, doi:%s.", d, doi);
+    else snprintf(head, head_cap, "Tidal constants: OpenTideConstants %s, https://data.opentideconstants.org/OTC_%s.json.", d, d);
     /* one entry per licence id (sorted), then one per provider */
     total = strlen(head) + strlen(" Sources: ") + 1;
     for (i = 0; i < n_lic; i++) {

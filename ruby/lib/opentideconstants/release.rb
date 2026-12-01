@@ -274,7 +274,7 @@ class OpenTideConstants
                 parts << "#{lic.provider}: #{lic.attribution}"
             end
             ident = @concept_doi ? "doi:#{@concept_doi}" : default_url
-            head = "Tidal constants: OpenTideConstants #{@datestamp}, #{ident}, CC BY 4.0."
+            head = "Tidal constants: OpenTideConstants #{@datestamp}, #{ident}."
             # An empty scope: the dataset header alone.
             return head if ids.empty?
             text = "#{head} Sources: " + parts.join("; ")

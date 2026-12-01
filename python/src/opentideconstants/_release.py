@@ -1380,7 +1380,7 @@ class Release:
             seen.add(lic.provider)
             parts.append(f"{lic.provider}: {lic.attribution}")
         ident = f"doi:{self.concept_doi}" if self.concept_doi else f"{DATA_URL}OTC_{self.datestamp}.json"
-        head = f"Tidal constants: OpenTideConstants {self.datestamp}, {ident}, CC BY 4.0."
+        head = f"Tidal constants: OpenTideConstants {self.datestamp}, {ident}."
         if not lic_ids:  # an empty scope: the dataset header alone
             return head
         text = head + " Sources: " + "; ".join(parts)

@@ -2132,7 +2132,7 @@ get historicalOffsetsPolicy()
             parts.push(`${l.provider}: ${l.attribution ?? ""}`);
         }
         const ident = this.concept_doi ? `doi:${this.concept_doi}` : `https://data.opentideconstants.org/OTC_${this.datestamp}.json`;
-        const head = `Tidal constants: OpenTideConstants ${this.datestamp}, ${ident}, CC BY 4.0.`;
+        const head = `Tidal constants: OpenTideConstants ${this.datestamp}, ${ident}.`;
         // an empty scope: the dataset header alone
         if (ids.size === 0) return head;
         let text = `${head} Sources: ${parts.join("; ")}`;

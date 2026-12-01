@@ -301,7 +301,7 @@ class Release internal constructor(
             else if (seen.add(provider)) parts.add("$provider: ${licence.attribution}")
         }
         val identity = conceptDoi?.let { "doi:$it" } ?: "https://data.opentideconstants.org/OTC_$datestamp.json"
-        var result = "Tidal constants: OpenTideConstants $datestamp, $identity, CC BY 4.0."
+        var result = "Tidal constants: OpenTideConstants $datestamp, $identity."
         if (parts.isNotEmpty()) result += " Sources: " + parts.joinToString("; ")
         val restricted = chosen.filter { !it.commercialUse }
         if (restricted.isNotEmpty()) result += ". Non-commercial use only: " + restricted.joinToString("; ") {
