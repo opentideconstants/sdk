@@ -2,7 +2,8 @@
 # Check the package READMEs against the live data service.
 #
 # 1. No README states one blanket licence for the data. Each package README
-#    has a licence notice that links the site's licence page.
+#    has a licence notice that links the site's licence page. No shipped
+#    Python, Ruby or TypeScript library source states one either.
 # 2. Every release datestamp that a README names exists on the data service.
 # 3. Every TypeScript, Python and Ruby code example, and every `otc` command
 #    example, runs to completion against the SDK built and installed from
@@ -73,7 +74,7 @@ end
 texts = READMES.keys.to_h { |path| [path, File.read(File.join(root, path), encoding: 'UTF-8')] }
 
 # 1. Licence statements.
-blanket = /\b(?:the\s+)?data(?:\s+is|\s+are|\s*:)\s+(?:licensed\s+(?:under\s+)?)?CC[\s-]BY\b/i
+blanket = /\b(?:the\s+)?data(?:\s+licen[cs]e)?(?:\s+is|\s+are|\s*:)\s+(?:licensed\s+(?:under\s+)?)?CC[\s-]BY\b/i
 texts.each do |path, text|
     hits = text.lines.each_with_index.select { |line, _| line.match?(blanket) }
     if hits.empty?
@@ -96,6 +97,18 @@ texts.each do |path, text|
     else
         fail! "#{path}: licence notice", "missing #{missing.join(', ')}"
     end
+end
+
+# Docstrings and comments in the shipped library sources (for example help() in Python).
+sources = Dir.glob(%w[python/src/**/*.py ruby/lib/**/*.rb js/src/**/*.ts], base: root).sort
+source_hits = sources.flat_map do |relative|
+    File.read(File.join(root, relative), encoding: 'UTF-8').lines.each_with_index
+        .select { |line, _| line.match?(blanket) }.map { |line, i| "#{relative}:#{i + 1}: #{line.strip}" }
+end
+if source_hits.empty?
+    pass "library sources: no blanket data licence (#{sources.size} files)"
+else
+    fail! 'library sources: no blanket data licence', source_hits.join("\n")
 end
 
 # 2. Release datestamps named in the READMEs.
