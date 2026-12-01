@@ -15,7 +15,8 @@ class ReadmeTest < Minitest::Test
     end
 
     def run_block(code, srv, cache, dir)
-        code = code.gsub("20261008", "20991231.2").gsub("9414290", "9900001").gsub("vendor/tides", File.join(dir, "tides"))
+        code = code.gsub("20261130", "20991231.2").gsub("9414290", "9900001").gsub("vendor/tides", File.join(dir, "tides"))
+        code = code.gsub('"data', "\"#{File.join(dir, "data")}")
         old = ENV.to_h.slice("OPENTIDECONSTANTS_BASE_URL", "OPENTIDECONSTANTS_CACHE_DIR")
         ENV["OPENTIDECONSTANTS_BASE_URL"] = srv.url("/")
         ENV["OPENTIDECONSTANTS_CACHE_DIR"] = cache
@@ -37,7 +38,7 @@ class ReadmeTest < Minitest::Test
         out = blocks.map { |b| run_block(b, srv, cache, dir) }.join
         assert_match(/M2 [0-9.]+ m/, out)
         assert_includes out, "Tidal constants: OpenTideConstants 20991231.2"
-        # Block 3's claim: the file open after download is loaded_from :file, so the .sha256 is next to it.
+        # The bundle block's claim: the file open after download is loaded_from :file, so the .sha256 is next to it.
         %w[jsonl meta.json sha256].each { |x| assert File.file?(File.join(dir, "tides", "OTC_20991231.2.#{x}")), x }
         c = OTC.new(file: File.join(dir, "tides", "OTC_20991231.2.jsonl"))
         assert_equal :file, c.loaded_from

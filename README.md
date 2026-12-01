@@ -2,12 +2,12 @@
 
 Client libraries for [OpenTideConstants](https://opentideconstants.org), an open dataset of tidal harmonic constants: Ruby, Python, TypeScript/JavaScript and C.
 
-**Status: not released.** The packages on RubyGems, PyPI and npm are `0.0.0` placeholders that reserve the name `opentideconstants`. They contain no SDK code.
+0.1.0 is the first release of the Ruby, Python and TypeScript/JavaScript packages. Install one with `gem install opentideconstants`, `pip install opentideconstants` or `npm install opentideconstants`. The earlier `0.0.0` packages only reserved the name. The C, Swift and Kotlin SDKs build from this repository.
 
 - `ruby/`, `python/`, `js/`, `c/`, `swift/`: SDK source code and language-specific documentation.
 - `.github/workflows/placeholder-pypi.yml`: publishes the Python placeholder with PyPI trusted publishing (run it by hand).
 
-Code licence: MIT. The data is CC BY 4.0; see https://opentideconstants.org/licence/.
+Code licence: MIT. The MIT licence covers the SDK code only, not the data. Each constant set carries its own licence, taken from the terms of its source. Some sets are for non-commercial use only (for example CHS IWLS, GESLA `-nc`, UHSLC and Bureau of Meteorology prediction sets). Some are labelled licence-reading fallbacks that the SDKs' strict commercial mode excludes. See https://opentideconstants.org/about/#licence.
 
 For the daily water-level astronomy model, its inputs, conventions, and limits,
 see [Daily astronomy corrections](docs/daily-corrections.md).

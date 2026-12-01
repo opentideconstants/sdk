@@ -2,6 +2,12 @@
 
 The Ruby SDK for [OpenTideConstants](https://opentideconstants.org), an open dataset of tidal harmonic constants. It downloads a release, checks its SHA-256, caches it, and gives you the stations and their constants. Pure Ruby, standard library only, Ruby 3.3 or later.
 
+```
+gem install opentideconstants
+```
+
+Or add it to a Gemfile with `bundle add opentideconstants`. 0.1.0 is the first release. The earlier `0.0.0` gem only reserved the name.
+
 ```ruby
 require "opentideconstants"
 
@@ -9,14 +15,14 @@ otc = OpenTideConstants.new                       # the latest release, cached
 st  = otc.station_by_alias(:noaa, "9414290")      # nil when no station has this id
 m2  = st&.recommended_set&.constituent("M2")      # a station can have no recommended set
 puts "#{st.name}: M2 #{m2.amplitude_m} m, #{m2.phase_deg}°" if m2
-puts otc.attribution([st]) if st                  # CC BY 4.0 attribution text
+puts otc.attribution([st]) if st                  # the attribution text for this station
 otc.close
 ```
 
 Pin a release in production, and bump the pin in a reviewed change:
 
 ```ruby
-otc = OpenTideConstants.new(release: "20261008")
+otc = OpenTideConstants.new(release: "20261130")
 otc.close
 ```
 
@@ -24,7 +30,7 @@ Other ways to open:
 
 | Option | Use |
 |---|---|
-| `file: "OTC_20261008.jsonl.gz"` | a local BGZF `.jsonl.gz` bundle, or a legacy `.json`, `.json.gz` or `.jsonl` (+ `.meta.json`). Keep all bundle companions together. With a matching `OTC_{D}.sha256` manifest, `loaded_from` is `:file`. Legacy files without a manifest open as `:file_unverified`. Then `verify` fails with `checksum_mismatch`. |
+| `file: "OTC_20261130.jsonl.gz"` | a local BGZF `.jsonl.gz` bundle, or a legacy `.json`, `.json.gz` or `.jsonl` (+ `.meta.json`). Keep all bundle companions together. With a matching `OTC_{D}.sha256` manifest, `loaded_from` is `:file`. Legacy files without a manifest open as `:file_unverified`. Then `verify` fails with `checksum_mismatch`. |
 | `offline: true` | never open a socket. Opening the latest release (the default) loads the newest cached release; `latest`, `check_for_update` and `update!` fail with `offline_unavailable` |
 | `mode: :stream` | low memory: stations are read from the `.jsonl` file when a query needs them |
 
@@ -51,8 +57,11 @@ Queries: `station`, `require_station`, `tombstone`, `station_by_alias`, `station
 
 Use `bbox` on the client or a held release to find stations inside inclusive latitude and longitude bounds. Results use station-ID order and the usual discovery filters. `limit: nil` returns all matches; a positive integer limits the filtered results before station loading. When west exceeds east, the box crosses the date line.
 
+Over the network, `bbox` and `near` can fetch many station records one at a time, which is slow. For discovery, download the release once and open the local bundle:
+
 ```ruby
-OpenTideConstants.open do |otc|
+OpenTideConstants.open(release: "20261130") { |otc| otc.download("20261130", to: "data", formats: [:jsonl]) }
+OpenTideConstants.open(file: Dir.glob("data/OTC_20261130.jsonl{,.gz}").first) do |otc|
     boston = otc.bbox(south: 42.2, west: -71.2, north: 42.5, east: -70.7, limit: 3)
     pacific = otc.release.bbox(south: -25, west: 170, north: -10, east: -170)
 end
@@ -65,26 +74,24 @@ The gem reads format 1.0 (`OpenTideConstants::SUPPORTED_FORMAT_VERSION`). A pinn
 Bundle a BGZF release with your app:
 
 ```ruby
-OpenTideConstants.open(release: "20261008", mode: :stream) do |otc|
-    otc.download("20261008", to: "vendor/tides", formats: [:jsonl])
+OpenTideConstants.open(release: "20261130", mode: :stream) do |otc|
+    otc.download("20261130", to: "vendor/tides", formats: [:jsonl])
 end
-bundle = Dir.glob("vendor/tides/OTC_20261008.jsonl{,.gz}").first
+bundle = Dir.glob("vendor/tides/OTC_20261130.jsonl{,.gz}").first
 otc = OpenTideConstants.new(file: bundle)
 otc.close
 ```
 
 The `jsonl` selector requests the logical format. The release determines its physical files.
 Keep the complete bundle together: `.jsonl.gz`, `.jsonl.gz.gzi`, `.index-v1.json.gz`,
-`.station-index.json.gz`, `.meta.json` and `.sha256`, all with the same `OTC_20261008` prefix.
-For a legacy JSONL release, open `vendor/tides/OTC_20261008.jsonl` with its matching `.meta.json` and `.sha256`.
+`.station-index.json.gz`, `.meta.json` and `.sha256`, all with the same `OTC_20261130` prefix.
+For a legacy JSONL release, open `vendor/tides/OTC_20261130.jsonl` with its matching `.meta.json` and `.sha256`.
 The manifest lets the SDK check the bundle (`loaded_from` is `:file`).
-The datestamp is illustrative. Select a release available from your data endpoint.
+`20261130` is the current release at the time of writing. Select a release available from your data endpoint.
 
 `download` writes the complete bundle or none of it. It returns the paths it writes, except unchanged files already in the destination.
 
 Run the public tests with `ruby -Iruby/lib ruby/test/test_unit.rb` from the repository root.
-
-Code: MIT. Data: CC BY 4.0, with a licence per constant set (`set.licence`).
 
 Native prediction uses `otc-predict-1`. Pass Ruby `Time` values. The SDK floors each instant to a whole UTC second.
 
@@ -120,3 +127,9 @@ Discovery excludes flagged and fallback sets by default. Use `include_flagged: t
 Install `tzinfo` to use `result.to_local("America/New_York")`. Core prediction does not require it. Local conversion preserves the UTC instant and exposes `local_time`, `utc_offset_s` and `local_time_object`. Without the optional module, conversion raises `LocalTimeUnavailableError`.
 
 Fixture unit tests run through `ruby -Iruby/lib ruby/test/test_unit.rb`. External-source tests run separately through `test_core_native.rb` and `test_noaa_historical.rb`. They require the source artifact paths in their environment. The full source dataset is not bundled in the gem.
+
+## Data licences
+
+The MIT licence covers the SDK code only. It does not cover the data. Each constant set carries its own licence, taken from the terms of its source. Read it from `set.licence`. Some sets are for non-commercial use only, for example CHS IWLS sets, GESLA sets with an `-nc` licence, UHSLC sets and sets fitted to Bureau of Meteorology prediction tables. Some sets are labelled licence-reading fallbacks, for example TICON-4 constants used "as published". They do not meet the strict commercial criterion.
+
+Open the client with `commercial_only: true` to keep only the sets whose licence allows commercial use. The default `commercial_basis: :strict` also excludes the fallbacks; `:as_published_upstream` accepts them. The SDK does not grant new permissions. Show the text of `attribution` wherever you show the data. For each source's licence and the full policy, see https://opentideconstants.org/about/#licence.
