@@ -28,7 +28,7 @@ Gem::Specification.new do |s|
         "documentation_uri" => "https://opentideconstants.org/sdk/",
         "source_code_uri" => "https://github.com/opentideconstants/sdk",
         "bug_tracker_uri" => "https://github.com/opentideconstants/sdk/issues",
-        "changelog_uri" => "https://github.com/opentideconstants/sdk/releases",
+        "changelog_uri" => "https://github.com/opentideconstants/sdk/blob/main/ruby/CHANGELOG.md",
         "rubygems_mfa_required" => "true"
     }
 end

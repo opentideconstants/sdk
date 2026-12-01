@@ -72,8 +72,9 @@ use: `from opentideconstants import *` replaces the built-in FileExistsError in 
 
 The MIT licence covers the SDK code only. It does not cover the data. Each constant set carries its own licence,
 taken from the terms of its source. Read it from the set's `licence`. Some sets are for non-commercial use only,
-for example CHS IWLS sets, GESLA sets with an `-nc` licence, UHSLC sets and sets fitted to Bureau of Meteorology
-prediction tables. Some sets are labelled licence-reading fallbacks, for example TICON-4 constants used "as
+for example CHS IWLS sets, many GESLA sets, UHSLC sets and sets fitted to Bureau of Meteorology prediction
+tables. Check each licence's `commercial_use` field, or use `commercial_only`. Do not infer it from the licence ID.
+Some sets are labelled licence-reading fallbacks, for example TICON-4 constants used "as
 published". They do not meet the strict commercial criterion.
 
 Open the client with `commercial_only=True` to keep only the sets whose licence allows commercial use. The default

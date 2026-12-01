@@ -60,11 +60,17 @@ For a legacy JSONL release, open `data/OTC_20261130.jsonl` with its matching `.m
 The manifest lets the SDK check the bundle (`loadedFrom` is `file`).
 `20261130` is the current release at the time of writing. Select a release available from your data endpoint.
 
-To predict from your own release file without downloading a release:
+To predict from a release file on disk, download the bundle once, then open the file:
 
 ```js
 import { OpenTideConstants } from "opentideconstants";
 
+const online = await OpenTideConstants.open({ release: "20261130" });
+try {
+    await online.download({ release: "20261130", to: "data/", formats: ["jsonl"] });  // writes the bundle once
+} finally {
+    online.close();
+}
 const otc = await OpenTideConstants.open({ file: "data/OTC_20261130.jsonl.gz", mode: "stream" });
 try {
     const station = otc.stationByAlias("noaa", "9414290");
@@ -181,6 +187,12 @@ const dateLine = otc.release.bbox({ south: -25, west: 170, north: -10, east: -17
 ## Predictions
 
 ```js
+const online = await OpenTideConstants.open({ release: "20261130" });
+try {
+    await online.download({ release: "20261130", to: "data/", formats: ["jsonl"] });  // writes the bundle once
+} finally {
+    online.close();
+}
 const otc = await OpenTideConstants.open({ file: "data/OTC_20261130.jsonl.gz" });
 try {
     const station = otc.stationByAlias("noaa", "9414290");
@@ -217,8 +229,9 @@ The `alternative_paths` field lists actual sets and stored offset routes with th
 
 The MIT licence covers the SDK code only. It does not cover the data. Each constant set carries its own licence,
 taken from the terms of its source. Read it from the set's `licence`. Some sets are for non-commercial use only,
-for example CHS IWLS sets, GESLA sets with an `-nc` licence, UHSLC sets and sets fitted to Bureau of Meteorology
-prediction tables. Some sets are labelled licence-reading fallbacks, for example TICON-4 constants used "as
+for example CHS IWLS sets, many GESLA sets, UHSLC sets and sets fitted to Bureau of Meteorology prediction
+tables. Check each licence's `commercial_use` field, or use `commercialOnly`. Do not infer it from the licence ID.
+Some sets are labelled licence-reading fallbacks, for example TICON-4 constants used "as
 published". They do not meet the strict commercial criterion.
 
 Open the client with `commercialOnly: true` to keep only the sets whose licence allows commercial use. The default

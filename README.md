@@ -6,7 +6,7 @@ Client libraries for [OpenTideConstants](https://opentideconstants.org), an open
 
 - `ruby/`, `python/`, `js/`, `c/`, `swift/`: SDK source code and language-specific documentation.
 
-Code licence: MIT. The MIT licence covers the SDK code only, not the data. Each constant set carries its own licence, taken from the terms of its source. Some sets are for non-commercial use only (for example CHS IWLS, GESLA `-nc`, UHSLC and Bureau of Meteorology prediction sets). Some are labelled licence-reading fallbacks that the SDKs' strict commercial mode excludes. See https://opentideconstants.org/about/#licence.
+Code licence: MIT. The MIT licence covers the SDK code only, not the data. Each constant set carries its own licence, taken from the terms of its source. Some sets are for non-commercial use only (for example CHS IWLS, many GESLA, UHSLC and Bureau of Meteorology prediction sets). Check each licence's `commercial_use` field, or use the SDKs' commercial-only mode. Do not infer it from the licence ID. Some are labelled licence-reading fallbacks that the SDKs' strict commercial mode excludes. See https://opentideconstants.org/about/#licence.
 
 For the daily water-level astronomy model, its inputs, conventions, and limits,
 see [Daily astronomy corrections](docs/daily-corrections.md).
