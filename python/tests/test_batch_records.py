@@ -136,7 +136,7 @@ class BatchedRecordsTest(unittest.TestCase):
         with otc.OpenTideConstants(file=GOOD / f"OTC_{D}.json", mode="eager") as local:
             self.expected = [_dump(s) for s in local.bbox(south=-90, west=-180, north=90, east=180)]
         # the world bbox reads every active station's record: its eligibility, then the stations it returns
-        lines = (GOOD / f"OTC_{D}.jsonl").read_text().splitlines()
+        lines = (GOOD / f"OTC_{D}.jsonl").read_text(encoding="utf-8").splitlines()
         self.active = sum(1 for line in lines if json.loads(line).get("status") == "active")
 
     def serve(self, mode):
