@@ -4,10 +4,12 @@
 # 1. No README states one blanket licence for the data. Each package README
 #    has a licence notice that links the site's licence page. No shipped
 #    Python, Ruby or TypeScript library source states one either.
-# 2. Every release datestamp that a README names exists on the data service.
+# 2. Every release datestamp that a README names exists on the data service,
+#    and every changelog URL in the package metadata names a file in the repository.
 # 3. Every TypeScript, Python and Ruby code example, and every `otc` command
 #    example, runs to completion against the SDK built and installed from
-#    this source copy.
+#    this source copy. Each example runs in an empty folder, as a registry
+#    user would run it.
 #
 # Usage: ruby tools/check_readme_examples.rb [--root PATH] [--work DIR]
 #            [--python PYTHON] [--static-only]
@@ -24,11 +26,13 @@ root = File.expand_path('..', __dir__)
 work = nil
 python = ENV.fetch('PYTHON', 'python3')
 static_only = false
+sdks = %w[js python ruby]
 OptionParser.new do |parser|
     parser.on('--root PATH', 'Check this source copy') { |path| root = File.expand_path(path) }
     parser.on('--work DIR', 'Build, install and run here (default: a new temporary folder)') { |dir| work = File.expand_path(dir) }
     parser.on('--python PYTHON', 'Python 3.10 or later for the virtual environment') { |exe| python = exe }
     parser.on('--static-only', 'Check licence text and release ids only') { static_only = true }
+    parser.on('--sdk LIST', Array, 'Build and run examples for these SDKs only (js,python,ruby)') { |list| sdks = list }
 end.parse!
 abort 'unexpected arguments' unless ARGV.empty?
 
@@ -86,6 +90,9 @@ texts.each do |path, text|
     missing << "a link to #{LICENCE_URL}" unless text.include?(LICENCE_URL)
     missing << 'a statement that each constant set has its own licence' unless text.match?(/each constant set (?:carries|has) its own licen[cs]e/i)
     missing << 'a non-commercial notice' unless text.match?(/non-commercial/i)
+    missing << 'a pointer to the commercial_use field' unless text.include?('commercial_use')
+    # Not every non-commercial licence ID ends in -nc (gesla-rws, gesla-smhi, ...).
+    missing << 'no claim that -nc marks non-commercial sets' if text.match?(/(?<![\w-])-nc\b/)
     missing << 'the separate code licence (MIT)' unless text.match?(/\bMIT\b/)
     installs = { js: ['npm install opentideconstants'], python: ['pip install opentideconstants'],
                  ruby: ['gem install opentideconstants'] }
@@ -137,6 +144,19 @@ stamps.sort.each do |stamp, places|
     end
 end
 
+changelogs = {
+    'python/pyproject.toml' => File.read(File.join(root, 'python/pyproject.toml'))[/^Changelog\s*=\s*"([^"]+)"/, 1],
+    'ruby/opentideconstants.gemspec' => File.read(File.join(root, 'ruby/opentideconstants.gemspec'))[/"changelog_uri"\s*=>\s*"([^"]+)"/, 1]
+}
+changelogs.each do |manifest, url|
+    path = url && url[%r{\Ahttps://github\.com/opentideconstants/sdk/blob/main/(.+)\z}, 1]
+    if path && File.file?(File.join(root, path))
+        pass "#{manifest}: changelog URL names #{path}"
+    else
+        fail! "#{manifest}: changelog URL names a file in the repository", "got #{url.inspect}"
+    end
+end
+
 if static_only
     puts
     puts $failures.empty? ? 'OK' : "#{$failures.size} check(s) failed"
@@ -167,9 +187,12 @@ FileUtils.cp(File.join(root, 'LICENSE'), src)
 installed = {}
 
 venv = File.join(work, 'venv')
-ok, out = run!('python install', python, '-m', 'venv', '--clear', venv, chdir: work)
+ok, out = sdks.include?('python') ? [true, ''] : [false, 'skipped']
+ok, out = run!('python install', python, '-m', 'venv', '--clear', venv, chdir: work) if ok
 ok, out = run!('python install', File.join(venv, 'bin', 'python'), '-m', 'pip', 'install', '--quiet', File.join(src, 'python'), chdir: work) if ok
-if ok
+if !sdks.include?('python')
+    puts 'SKIP python (--sdk)'
+elsif ok
     pass 'python: pip install from source'
     installed[:python] = File.join(venv, 'bin', 'python')
 else
@@ -177,7 +200,7 @@ else
 end
 
 js_app = File.join(work, 'js-app')
-ok, out = run!('js build', 'npm', 'ci', '--no-audit', '--no-fund', chdir: File.join(src, 'js'))
+ok, out = sdks.include?('js') ? run!('js build', 'npm', 'ci', '--no-audit', '--no-fund', chdir: File.join(src, 'js')) : [false, 'skipped']
 ok, out = run!('js pack', 'npm', 'pack', '--pack-destination', work, chdir: File.join(src, 'js')) if ok
 tgz = Dir.glob(File.join(work, 'opentideconstants-*.tgz')).max_by { |path| File.mtime(path) }
 if ok && tgz
@@ -186,7 +209,9 @@ if ok && tgz
     File.write(File.join(js_app, 'package.json'), %({"name":"readme-check","private":true,"type":"module"}\n))
     ok, out = run!('js install', 'npm', 'install', '--no-audit', '--no-fund', tgz, chdir: js_app)
 end
-if ok && tgz
+if !sdks.include?('js')
+    puts 'SKIP js (--sdk)'
+elsif ok && tgz
     pass 'js: npm pack and install from source'
     installed[:js] = js_app
 else
@@ -195,50 +220,32 @@ end
 
 gems = File.join(work, 'gems')
 gem_file = File.join(work, 'opentideconstants.gem')
-ok, out = run!('ruby build', 'gem', 'build', 'opentideconstants.gemspec', '--output', gem_file, chdir: File.join(src, 'ruby'))
+ok, out = sdks.include?('ruby') ? run!('ruby build', 'gem', 'build', 'opentideconstants.gemspec', '--output', gem_file, chdir: File.join(src, 'ruby')) : [false, 'skipped']
 ok, out = run!('ruby install', 'gem', 'install', '--local', '--no-document', '--install-dir', gems, gem_file, chdir: work) if ok
-if ok
+if !sdks.include?('ruby')
+    puts 'SKIP ruby (--sdk)'
+elsif ok
     pass 'ruby: gem build and install from source'
     installed[:ruby] = gems
 else
     fail! 'ruby: gem build and install from source', out
 end
 
-# A release bundle in data/ for the examples that open a local file.
-bundle = File.join(work, 'bundle')
-FileUtils.mkdir_p(bundle)
-%w[jsonl.gz jsonl.gz.gzi index-v1.json.gz station-index.json.gz meta.json sha256].each do |suffix|
-    stamp = '20261130'
-    name = "OTC_#{stamp}.#{suffix}"
-    target = File.join(bundle, name)
-    next if File.size?(target)
-    uri = URI("#{BASE_URL}#{name}")
-    Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https', read_timeout: 300) do |http|
-        http.request_get(uri.request_uri) do |response|
-            raise "GET #{uri} -> #{response.code}" unless response.code == '200'
-            File.open("#{target}.part", 'wb') { |file| response.read_body { |chunk| file.write(chunk) } }
-        end
-    end
-    File.rename("#{target}.part", target)
-end
-
 def blocks(text, languages)
     text.scan(/^```([A-Za-z]*)[^\n]*\n(.*?)^```/m).select { |lang, _| languages.include?(lang) }.map(&:last)
 end
 
-# An example that downloads its own bundle gets an empty folder; the others get data/ with the release bundle.
-def example_dir(work, label, code)
+def example_dir(work, label)
     dir = File.join(work, 'examples', label)
     FileUtils.rm_rf(dir)
     FileUtils.mkdir_p(dir)
-    FileUtils.ln_s(File.join(work, 'bundle'), File.join(dir, 'data')) unless code.include?('download(')
     dir
 end
 
 if installed[:js]
     blocks(texts['js/README.md'], %w[js ts javascript typescript]).each_with_index do |code, i|
         label = "js-#{i + 1}"
-        dir = example_dir(work, label, code)
+        dir = example_dir(work, label)
         FileUtils.ln_s(File.join(installed[:js], 'node_modules'), File.join(dir, 'node_modules'))
         # A fragment that uses an open client runs inside one; a fragment without its import gets it.
         unless code.include?('OpenTideConstants.open')
@@ -290,7 +297,7 @@ end
 if installed[:python]
     blocks(texts['python/README.md'], %w[python py]).each_with_index do |code, i|
         label = "python-#{i + 1}"
-        dir = example_dir(work, label, code)
+        dir = example_dir(work, label)
         code = "from opentideconstants import OpenTideConstants\n#{code}" unless code.include?('import')
         File.write(File.join(dir, 'example.py'), code)
         ok, out = run!(label, installed[:python], '-I', 'example.py', chdir: dir, env: env_for.call('python'))
@@ -302,7 +309,7 @@ if installed[:ruby]
     env = env_for.call('ruby').merge('GEM_HOME' => installed[:ruby], 'GEM_PATH' => installed[:ruby], 'RUBYOPT' => nil, 'BUNDLE_GEMFILE' => nil)
     blocks(texts['ruby/README.md'], %w[ruby rb]).each_with_index do |code, i|
         label = "ruby-#{i + 1}"
-        dir = example_dir(work, label, code)
+        dir = example_dir(work, label)
         code = "require \"opentideconstants\"\n#{code}" unless code.include?('require "opentideconstants"')
         File.write(File.join(dir, 'example.rb'), code)
         ok, out = run!(label, 'ruby', 'example.rb', chdir: dir, env: env)
