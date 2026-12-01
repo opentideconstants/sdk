@@ -354,8 +354,10 @@ OTC_API otc_status otc_release_constituent_names(const otc_release *rel, const c
  * when the concept DOI is null) and {version} is
  * " (version DOI: https://doi.org/{zenodo_version_doi})" when the release has one. */
 OTC_API otc_status otc_release_citation(const otc_release *rel, char *buf, size_t len, size_t *needed);
-/* The CC BY 4.0 attribution text: "Tidal constants: OpenTideConstants
- * {D}, doi:{concept_doi}, CC BY 4.0. Sources: {provider}: {attribution}; ...".
+/* The attribution text: "Tidal constants: OpenTideConstants {D}, {ident}.",
+ * then " Sources: {provider}: {attribution}; ..." and the non-commercial
+ * notice. {ident} is doi:{concept_doi}, or the release URL when concept_doi is
+ * null. The header states no licence for the data.
  * ids = NULL or n_ids = 0: every licence in the release; else the licences
  * of these stations (the recommended set's, plus for a subordinate station
  * its offsets' licence and its reference station's). An id that is not an

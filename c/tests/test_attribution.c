@@ -29,14 +29,14 @@ int main(void)
     CHECK_STATUS(otc_open_file(path, NULL, &rel), OTC_OK);
     if (!rel) return test_done("test_attribution");
     CHECK_STATUS(otc_attribution(rel, NULL, 0, full, sizeof full, &need), OTC_OK);
-    CHECK(!strcmp(full, "Tidal constants: OpenTideConstants 20990101, doi:10.1/x, CC BY 4.0. Sources: P: A1; Anonymous B; "
+    CHECK(!strcmp(full, "Tidal constants: OpenTideConstants 20990101, doi:10.1/x. Sources: P: A1; Anonymous B; "
                         "Anonymous C"));
-    if (strcmp(full, "Tidal constants: OpenTideConstants 20990101, doi:10.1/x, CC BY 4.0. Sources: P: A1; Anonymous B; Anonymous C"))
+    if (strcmp(full, "Tidal constants: OpenTideConstants 20990101, doi:10.1/x. Sources: P: A1; Anonymous B; Anonymous C"))
         fprintf(stderr, "full: %s\n", full);
     CHECK_STATUS(otc_attribution(rel, one, 0, buf, sizeof buf, &need), OTC_OK);
     CHECK(!strcmp(buf, full));
     CHECK_STATUS(otc_attribution(rel, one, 1, buf, sizeof buf, &need), OTC_OK);
-    CHECK(!strcmp(buf, "Tidal constants: OpenTideConstants 20990101, doi:10.1/x, CC BY 4.0. Sources: Anonymous B"));
+    CHECK(!strcmp(buf, "Tidal constants: OpenTideConstants 20990101, doi:10.1/x. Sources: Anonymous B"));
     CHECK_STATUS(otc_attribution(rel, bad, 2, buf, sizeof buf, &need), OTC_E_INVALID_ARGUMENT);
     CHECK_STATUS(otc_attribution(rel, gone, 1, buf, sizeof buf, &need), OTC_E_INVALID_ARGUMENT);
     otc_close(rel);

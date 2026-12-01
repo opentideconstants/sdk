@@ -383,6 +383,17 @@ def _line_view(e, presence=None, raw=None):
             freeze(e.get('subordinate_offset_alternatives')), freeze(e.get('prediction_profiles')))
 
 
+def _first(limit, items, keep):
+    """The first limit items (all when limit is None) that keep accepts, in order; keep is not called after that."""
+    out = []
+    for item in items:
+        if limit is not None and len(out) == limit:
+            break
+        if keep(item):
+            out.append(item)
+    return out
+
+
 def _usable_index(idx, name, sha256, size, conv, lic, *, consume=False):
     """The entries of a fresh index-v1.json, or None when it is stale or cannot be used. An integer
     key may be written as a number with an integral value."""
@@ -1076,23 +1087,30 @@ class Release:
             if cs is not None and self._set_eligible(cs, include_flagged, include_fallback, co.get("licence_id")):
                 yield cs
 
-    def _filtered(self, country=None, type=None, kind=None, source=None, source_type=None,
-                  include_flagged=False, include_fallback=False):  # noqa: A002
+    def _matcher(self, country=None, type=None, kind=None, source=None, source_type=None,
+                 include_flagged=False, include_fallback=False):  # noqa: A002
+        """The filter test for one entry. Eligibility can read the station's record to fill policy fields the
+        index does not carry, so queries apply their cheap index tests (bounds, distance, name) first and call
+        this only for the entries that pass them."""
         self._check_open()
         _validate_station_filters(country, type, kind, source, source_type, include_flagged, include_fallback)
-        out = []
-        for e in self._entries:
+
+        def matches(e):
             if country is not None and e.get("country") != country:
-                continue
+                return False
             if type is not None and _typed(E.StationType, e.get("type")) != str(type):
-                continue
+                return False
             if kind is not None and _typed(E.Kind, e.get("kind")) != str(kind):
-                continue
-            if any((source is None or cs.get("source") == source)
-                   and (source_type is None or _typed(E.SourceType, cs.get("source_type")) == str(source_type))
-                   for cs in self._eligible_paths(e, include_flagged, include_fallback)):
-                out.append(e)
-        return out
+                return False
+            return any((source is None or cs.get("source") == source)
+                       and (source_type is None or _typed(E.SourceType, cs.get("source_type")) == str(source_type))
+                       for cs in self._eligible_paths(e, include_flagged, include_fallback))
+        return matches
+
+    def _filtered(self, country=None, type=None, kind=None, source=None, source_type=None,
+                  include_flagged=False, include_fallback=False):  # noqa: A002
+        matches = self._matcher(country, type, kind, source, source_type, include_flagged, include_fallback)
+        return [e for e in self._entries if matches(e)]
 
     def stations(self, *, country=None, type=None, kind=None, source=None,  # noqa: A002
                  source_type=None, include_flagged=False, include_fallback=False) -> Tuple[Station, ...]:
@@ -1116,8 +1134,9 @@ class Release:
     def search(self, *, name, limit=None, match=None, country=None, type=None, kind=None, source=None,  # noqa: A002
                source_type=None, include_flagged=False, include_fallback=False) -> Tuple[Station, ...]:
         q, limit = _validate_search_arguments(name, limit, match)
+        matches = self._matcher(country, type, kind, source, source_type, include_flagged, include_fallback)
         ranked = []
-        for e in self._filtered(country, type, kind, source, source_type, include_flagged, include_fallback):
+        for e in self._entries:
             n = e["name_folded"] or ""
             if n == q:
                 r = 0
@@ -1133,26 +1152,20 @@ class Release:
                 continue
             ranked.append((r, n, e["station_id"], e))
         ranked.sort(key=lambda x: x[:3])
-        if limit is not None:
-            ranked = ranked[:limit]
-        return tuple(self._station_from_entry(x[3]) for x in ranked)
+        return tuple(self._station_from_entry(e) for e in _first(limit, (x[3] for x in ranked), matches))
 
     def bbox(self, *, south, west, north, east, limit=None, country=None, type=None, kind=None,  # noqa: A002
              source=None, source_type=None, include_flagged=False, include_fallback=False) -> Tuple[Station, ...]:
         """Stations inside inclusive bounds, ordered by station_id; west > east crosses the date line."""
         south, west, north, east, limit = _validate_bbox_arguments(south, west, north, east, limit)
-        entries = []
-        for e in self._filtered(country, type, kind, source, source_type, include_flagged, include_fallback):
-            if south <= e["lat"] <= north and (
-                west <= e["lon"] <= east if west <= east else e["lon"] >= west or e["lon"] <= east
-            ):
-                entries.append(e)
-                if limit is not None and len(entries) == limit:
-                    break
-        return tuple(self._station_from_entry(e) for e in entries)
+        matches = self._matcher(country, type, kind, source, source_type, include_flagged, include_fallback)
+        inside = (e for e in self._entries if south <= e["lat"] <= north and (
+            west <= e["lon"] <= east if west <= east else e["lon"] >= west or e["lon"] <= east))
+        return tuple(self._station_from_entry(e) for e in _first(limit, inside, matches))
 
-    def _distances(self, lat, lon, radius_km, filters):
-        cands = self._filtered(**filters)
+    def _distances(self, lat, lon, radius_km, filters, limit=None):
+        matches = self._matcher(**filters)
+        cands = self._entries
         hits = []
         band = None if radius_km is None else radius_km / EARTH_R_KM  # radians
         if band is not None and band < math.pi:
@@ -1173,7 +1186,7 @@ class Release:
             if radius_km is None or d <= radius_km:
                 hits.append((d, e["station_id"], e))
         hits.sort(key=lambda h: (h[0], h[1]))
-        return hits
+        return _first(limit, hits, lambda h: matches(h[2]))
 
     def near(self, *, lat, lon, radius_km, limit=None, country=None, type=None, kind=None, source=None,  # noqa: A002
              source_type=None, include_flagged=False, include_fallback=False) -> Tuple[Nearby, ...]:
@@ -1182,9 +1195,8 @@ class Release:
         radius_km = _number("radius_km", radius_km, 0)
         limit = _limit(limit)
         hits = self._distances(lat, lon, radius_km, dict(country=country, type=type, kind=kind, source=source,
-                                                         source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback))
-        if limit is not None:
-            hits = hits[:limit]
+                                                         source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback),
+                               limit)
         return tuple(Nearby(self._station_from_entry(h[2]), h[0]) for h in hits)
 
     def nearest(self, *, lat, lon, max_km=None, country=None, type=None, kind=None, source=None,  # noqa: A002
@@ -1193,7 +1205,8 @@ class Release:
         lon = _number("lon", lon, -180, 180)
         max_km = _number("max_km", max_km, 0, allow_none=True)
         hits = self._distances(lat, lon, max_km, dict(country=country, type=type, kind=kind, source=source,
-                                                      source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback))
+                                                      source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback),
+                               1)
         return Nearby(self._station_from_entry(hits[0][2]), hits[0][0]) if hits else None
 
     def _own_station(self, station, what):
@@ -1342,7 +1355,8 @@ class Release:
         return tuple(self.station(s) for s in sorted(self._subs.get(station.station_id, ())))
 
     def attribution(self, stations: Optional[Sequence[Station]] = None) -> str:
-        """The CC BY 4.0 attribution text for what an app shows."""
+        """The attribution text for what an app shows: "Tidal constants: OpenTideConstants {D}, {ident}.", then the
+        per-set licences (Sources) and the non-commercial notice. The header states no licence for the data."""
         self._check_open()
         _validate_attribution_container(stations)
         stations = None if stations is None else list(stations)
@@ -1380,7 +1394,7 @@ class Release:
             seen.add(lic.provider)
             parts.append(f"{lic.provider}: {lic.attribution}")
         ident = f"doi:{self.concept_doi}" if self.concept_doi else f"{DATA_URL}OTC_{self.datestamp}.json"
-        head = f"Tidal constants: OpenTideConstants {self.datestamp}, {ident}, CC BY 4.0."
+        head = f"Tidal constants: OpenTideConstants {self.datestamp}, {ident}."
         if not lic_ids:  # an empty scope: the dataset header alone
             return head
         text = head + " Sources: " + "; ".join(parts)

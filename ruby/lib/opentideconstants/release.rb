@@ -231,7 +231,10 @@ class OpenTideConstants
             "OpenTideConstants contributors (#{@datestamp[0, 4]}). OpenTideConstants, release #{@datestamp} [Data set]. #{link}#{version}"
         end
 
-        # The CC BY 4.0 attribution text for what an app shows. With
+        # The attribution text for what an app shows: "Tidal constants:
+        # OpenTideConstants {D}, {ident}.", then the per-set licences
+        # (Sources) and the non-commercial notice. The header states no
+        # licence for the data. With
         # no stations, or an empty list, every licence in the release. A
         # Station that is not one of this release's is invalid_argument, never
         # skipped. A licence with no provider prints its attribution
@@ -274,7 +277,7 @@ class OpenTideConstants
                 parts << "#{lic.provider}: #{lic.attribution}"
             end
             ident = @concept_doi ? "doi:#{@concept_doi}" : default_url
-            head = "Tidal constants: OpenTideConstants #{@datestamp}, #{ident}, CC BY 4.0."
+            head = "Tidal constants: OpenTideConstants #{@datestamp}, #{ident}."
             # An empty scope: the dataset header alone.
             return head if ids.empty?
             text = "#{head} Sources: " + parts.join("; ")
@@ -464,8 +467,9 @@ class OpenTideConstants
             check_open!
             q = validate_search_arguments(name, limit, match)
             exact = !match.nil?
+            matches = matcher(filters)
             ranked = []
-            filter(filters).each do |e|
+            @entries.each do |e|
                 n = e.folded
                 rank = if n == q then 0
                        elsif exact then nil
@@ -476,34 +480,31 @@ class OpenTideConstants
                 ranked << [rank, n, e.station_id, e] if rank
             end
             ranked.sort_by! { |r| r[0, 3] }
-            ranked = ranked.first(limit) if limit
-            ranked.map { |r| materialize(r[3]) }.freeze
+            first_matching(limit, ranked.map { |r| r[3] }, matches).map { |e| materialize(e) }.freeze
         end
 
         def bbox(south: nil, west: nil, north: nil, east: nil, limit: nil, **filters)
             check_open!
             validate_bbox_arguments(south, west, north, east, limit)
-            hits = filter(filters).select do |e|
+            matches = matcher(filters)
+            inside = @entries.lazy.select do |e|
                 e.lat >= south && e.lat <= north &&
                     (west <= east ? e.lon >= west && e.lon <= east : e.lon >= west || e.lon <= east)
             end
-            hits = hits.first(limit) if limit
-            hits.map { |e| materialize(e) }.freeze
+            first_matching(limit, inside, matches).map { |e| materialize(e) }.freeze
         end
 
         def near(lat: nil, lon: nil, radius_km: nil, limit: nil, **filters)
             check_open!
             validate_near_arguments(lat, lon, radius_km, limit)
-            hits = distances(lat, lon, filters).select { |d, _| d <= radius_km }
-            hits = hits.first(limit) if limit
-            hits.map { |d, e| Nearby.new(materialize(e), d) }.freeze
+            distances(lat, lon, radius_km, filters, limit).map { |d, e| Nearby.new(materialize(e), d) }.freeze
         end
 
         def nearest(lat: nil, lon: nil, max_km: nil, **filters)
             check_open!
             validate_nearest_arguments(lat, lon, max_km)
-            d, e = distances(lat, lon, filters).first
-            return nil if e.nil? || (max_km && d > max_km)
+            d, e = distances(lat, lon, max_km, filters, 1).first
+            return nil if e.nil?
             Nearby.new(materialize(e), d)
         end
 
@@ -629,9 +630,25 @@ class OpenTideConstants
             false
         end
 
-        def distances(lat, lon, filters)
-            filter(filters).map { |e| [haversine(lat, lon, e.lat, e.lon), e] }
-                           .sort_by { |d, e| [d, e.station_id] }
+        # The [distance, entry] pairs within max_km (any distance when nil),
+        # nearest first, that match filters; at most limit of them.
+        def distances(lat, lon, max_km, filters, limit = nil)
+            matches = matcher(filters)
+            hits = @entries.map { |e| [haversine(lat, lon, e.lat, e.lon), e] }
+            hits.select! { |d, _| d <= max_km } if max_km
+            hits.sort_by! { |d, e| [d, e.station_id] }
+            first_matching(limit, hits, ->((_, e)) { matches.call(e) })
+        end
+
+        # The first limit items (all when limit is nil) that keep accepts, in
+        # order; keep is not called after that.
+        def first_matching(limit, items, keep)
+            out = []
+            items.each do |item|
+                break if limit && out.size == limit
+                out << item if keep.call(item)
+            end
+            out
         end
 
         def haversine(lat1, lon1, lat2, lon2)
@@ -645,11 +662,20 @@ class OpenTideConstants
         end
 
         def filter(filters, lazy: false)
+            matches = matcher(filters)
+            (lazy ? @entries.lazy : @entries).select { |e| matches.call(e) }
+        end
+
+        # The filter test for one entry. Eligibility can read the station's
+        # record to fill policy fields the index does not carry, so queries
+        # apply their cheap index tests (bounds, distance, name) first and call
+        # this only for the entries that pass them.
+        def matcher(filters)
             f = validate_filter_arguments(filters)
 
             # A field that is null matches no filter value, also not "".
             same = ->(value, want) { !value.nil? && value.to_s == want }
-            (lazy ? @entries.lazy : @entries).select do |e|
+            lambda do |e|
                 (!f.key?(:country) || same.call(e.country, f[:country])) &&
                     (!f.key?(:type) || same.call(e.type, f[:type])) &&
                     (!f.key?(:kind) || same.call(e.kind, f[:kind])) &&
