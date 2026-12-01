@@ -446,7 +446,7 @@ public func nearest(lat:Double,lon:Double,maxKm:Double?=nil,country:String?=nil,
         var seen=Set<String>(),parts:[String]=[]
         for id in ids.sorted() { let l=licById[id]!;if let p=l.raw["provider"].string { if seen.insert(p).inserted { parts.append("\(p): \(l.attribution)") } } else { parts.append(l.attribution) } }
         let ident=conceptDoi.map { "doi:\($0)" } ?? "https://data.opentideconstants.org/OTC_\(datestamp).json"
-        var text="Tidal constants: OpenTideConstants \(datestamp), \(ident), CC BY 4.0."
+        var text="Tidal constants: OpenTideConstants \(datestamp), \(ident)."
         if !parts.isEmpty { text += " Sources: "+parts.joined(separator:"; ") }
         let nc=ids.sorted().compactMap { licById[$0] }.filter { !$0.commercialUse }
         if !nc.isEmpty { text += ". Non-commercial use only: "+nc.map { "\($0.raw["provider"].string ?? $0.licenceId) (\($0.spdx), \($0.termsUrl ?? ""))" }.joined(separator:"; ") }

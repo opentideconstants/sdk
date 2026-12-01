@@ -27,17 +27,17 @@ fun main() = runBlocking {
         verify("referenceStation") { check(release.referenceStation(subordinate)?.stationId == "OTC-T-0001" && release.referenceStation(reference) == null) }
         verify("subordinatesOf") { check(release.subordinatesOf(reference).map { it.stationId } == listOf("OTC-T-0003", "OTC-T-0004")) }
         verify("attribution all") {
-            check(release.attribution() == "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.")
+            check(release.attribution() == "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.")
         }
         verify("attribution subordinate") {
-            check(release.attribution(listOf(subordinate)) == "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.")
+            check(release.attribution(listOf(subordinate)) == "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.")
         }
     }
     val restricted = File("../conformance/fixtures/v1/OTC_20991231.3.json")
     OpenTideConstants.open(file = restricted.path, mode = Mode.EAGER).use { client ->
         verify("attribution restricted") {
             val stations = listOf("OTC-T-0106", "OTC-T-0101").map { client.release.requireStation(it) }
-            check(client.release.attribution(stations) == "Tidal constants: OpenTideConstants 20991231.3, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Meteorological Agency: Synthetic test data in the style of JMA.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: Example Meteorological Agency (LicenseRef-JMA-Test, https://example.org/jma-test-terms)")
+            check(client.release.attribution(stations) == "Tidal constants: OpenTideConstants 20991231.3, doi:10.5072/zenodo.1. Sources: Example Meteorological Agency: Synthetic test data in the style of JMA.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: Example Meteorological Agency (LicenseRef-JMA-Test, https://example.org/jma-test-terms)")
         }
     }
     OpenTideConstants.open(file = restricted.path, mode = Mode.EAGER, commercialOnly = true).use { client ->

@@ -540,7 +540,7 @@ def attribution(rel, station_ids=None):
         seen.add(lic["provider"])
         parts.append(f"{lic['provider']}: {lic['attribution']}")
     ident = f"doi:{r['concept_doi']}" if r.get("concept_doi") else f"https://data.opentideconstants.org/OTC_{r['datestamp']}.json"
-    head = f"Tidal constants: OpenTideConstants {r['datestamp']}, {ident}, CC BY 4.0."
+    head = f"Tidal constants: OpenTideConstants {r['datestamp']}, {ident}."
     if not lic_ids: # an empty scope: the dataset header alone
         return head
     text = head + " Sources: " + "; ".join(parts)
@@ -3437,22 +3437,22 @@ def rules_r2_pk09():
 # The exact texts of expected behavior (fixtures and cases), byte for byte. The oracle must give each of them:
 # build_cases.py fails when it does not, so the expected behaviour and the cases cannot drift apart.
 KNC_TEXT = {
-    "non-commercial-exact": "Tidal constants: OpenTideConstants 20991231.3, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Meteorological Agency: Synthetic test data in the style of JMA.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: Example Meteorological Agency (LicenseRef-JMA-Test, https://example.org/jma-test-terms)",
-    "all-licences-with-nc": "Tidal constants: OpenTideConstants 20991231.3, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Meteorological Agency: Synthetic test data in the style of JMA.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: Example Meteorological Agency (LicenseRef-JMA-Test, https://example.org/jma-test-terms)",
-    "non-commercial-per-licence": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Restricted Agency: Synthetic restricted test data.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: Example Restricted Agency (LicenseRef-NC-Test, https://example.org/nc-test-terms); Example Restricted Agency (LicenseRef-NC-Test-2, https://example.org/nc-test-2-terms)",
-    "null-provider-1": "Tidal constants: OpenTideConstants 20991231, https://data.opentideconstants.org/OTC_20991231.json, CC BY 4.0. Sources: Anonymous synthetic test data.; Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: anon (LicenseRef-Anon-Test, https://example.org/anon-terms)",
-    "null-provider-2": "Tidal constants: OpenTideConstants 20991231, https://data.opentideconstants.org/OTC_20991231.json, CC BY 4.0. Sources: Example tide model, interpolated by OpenTideConstants tests.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.",
-    "empty-scope-v1": "Tidal constants: OpenTideConstants 20991231.3, doi:10.5072/zenodo.1, CC BY 4.0.",
-    "default-off-0188": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Restricted Agency: Synthetic restricted test data.. Non-commercial use only: Example Restricted Agency (LicenseRef-NC-Test, https://example.org/nc-test-terms)",
-    "default-off-0189": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Restricted Agency: Synthetic restricted test data.. Non-commercial use only: Example Restricted Agency (LicenseRef-NC-Test, https://example.org/nc-test-terms)",
-    "default-off-0190": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Restricted Agency: Synthetic restricted test data.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: Example Restricted Agency (LicenseRef-NC-Test, https://example.org/nc-test-terms)",
-    "co-0186": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.",
-    "co-0190": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Ocean Service: Synthetic test data in the style of a public-domain US agency.",
-    "co-0189": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.",
-    "co-all": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Terms Agency: Synthetic test data, Example Terms Agency.; Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.",
-    "co-empty": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0.",
-    "co-good-0004": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.",
-    "good-0004": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.",
+    "non-commercial-exact": "Tidal constants: OpenTideConstants 20991231.3, doi:10.5072/zenodo.1. Sources: Example Meteorological Agency: Synthetic test data in the style of JMA.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: Example Meteorological Agency (LicenseRef-JMA-Test, https://example.org/jma-test-terms)",
+    "all-licences-with-nc": "Tidal constants: OpenTideConstants 20991231.3, doi:10.5072/zenodo.1. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Meteorological Agency: Synthetic test data in the style of JMA.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: Example Meteorological Agency (LicenseRef-JMA-Test, https://example.org/jma-test-terms)",
+    "non-commercial-per-licence": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Restricted Agency: Synthetic restricted test data.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: Example Restricted Agency (LicenseRef-NC-Test, https://example.org/nc-test-terms); Example Restricted Agency (LicenseRef-NC-Test-2, https://example.org/nc-test-2-terms)",
+    "null-provider-1": "Tidal constants: OpenTideConstants 20991231, https://data.opentideconstants.org/OTC_20991231.json. Sources: Anonymous synthetic test data.; Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: anon (LicenseRef-Anon-Test, https://example.org/anon-terms)",
+    "null-provider-2": "Tidal constants: OpenTideConstants 20991231, https://data.opentideconstants.org/OTC_20991231.json. Sources: Example tide model, interpolated by OpenTideConstants tests.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.",
+    "empty-scope-v1": "Tidal constants: OpenTideConstants 20991231.3, doi:10.5072/zenodo.1.",
+    "default-off-0188": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Restricted Agency: Synthetic restricted test data.. Non-commercial use only: Example Restricted Agency (LicenseRef-NC-Test, https://example.org/nc-test-terms)",
+    "default-off-0189": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Restricted Agency: Synthetic restricted test data.. Non-commercial use only: Example Restricted Agency (LicenseRef-NC-Test, https://example.org/nc-test-terms)",
+    "default-off-0190": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Restricted Agency: Synthetic restricted test data.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.. Non-commercial use only: Example Restricted Agency (LicenseRef-NC-Test, https://example.org/nc-test-terms)",
+    "co-0186": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.",
+    "co-0190": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Ocean Service: Synthetic test data in the style of a public-domain US agency.",
+    "co-0189": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.",
+    "co-all": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Terms Agency: Synthetic test data, Example Terms Agency.; Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.",
+    "co-empty": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1.",
+    "co-good-0004": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.",
+    "good-0004": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency.",
 }
 
 
@@ -3503,7 +3503,7 @@ def group_knc():
          step("search", {"station_ids": []}, source="noaa", **search_args),
          step("search", {"station_ids": [station_id]}, source="gesla-fit", **search_args),
          step("attribution", {"attribution": "Tidal constants: OpenTideConstants 20991231.7, "
-              "https://data.opentideconstants.org/OTC_20991231.7.json, CC BY 4.0. "
+              "https://data.opentideconstants.org/OTC_20991231.7.json. "
               "Sources: Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4."},
               station_ids=[station_id])],
         requires=["fs", "json", "eager"],
@@ -3562,6 +3562,19 @@ def group_knc():
                      root="bad/licence-provider-null-nc", release="20991231"))
     out.append(mcase("attribution/empty-scope", "v1, station OTC-T-0104 (a reference station with no recommended set): no licence in scope, the dataset header alone ", "reader behavior",
                      [att_text("empty-scope-v1", V, ["OTC-T-0104"])], root="v1", release=V1))
+    # ---- the dataset header names the release and states no licence: CC BY 4.0 covers OTC's own text and
+    # documentation only, and the data carries the per-set licences that the Sources list and the notice give
+    header = r"^Tidal constants: OpenTideConstants 20991231\.2, doi:10\.5072/zenodo\.1\. Sources: "
+    no_blanket = {"$all": [{"$regex": header}, {"$not_contains": "CC BY 4.0"},
+                           {"$contains": ". Non-commercial use only: "}]}
+    for ids in (None, ["OTC-T-0188"]):
+        got = attribution(K, ids)
+        if not re.match(header, got) or "CC BY 4.0" in got or ". Non-commercial use only: " not in got:
+            raise SystemExit(f"commercial-use: the header states a licence or the notice is missing: {got!r}")
+    out.append(mcase("attribution/header-no-blanket-licence", "knc, no stations and non-commercial station OTC-T-0188: the header names the release only and states no blanket licence; the per-set licences and the notice follow", "reader behavior",
+                     [step("attribution", {"attribution": no_blanket}),
+                      step("attribution", {"attribution": no_blanket}, station_ids=["OTC-T-0188"])],
+                     root="knc", release="20991231.2"))
     # ---- commercial_only
     knc = {"root": "knc", "release": "20991231.2"}
     out.append(mcase("commercial-only/default-off", "knc without the option: the release's recommended set, and the reference-chain walk with the notice", "reader behavior",

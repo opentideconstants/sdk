@@ -816,7 +816,7 @@ class FormatOneTest < Minitest::Test
         assert_nil c.release.zenodo_version_doi
         assert_equal "OpenTideConstants contributors (2099). OpenTideConstants, release 20991231.2 [Data set]. " \
                      "https://doi.org/10.5072/zenodo.1", c.release.citation
-        assert c.attribution.start_with?("Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0.")
+        assert c.attribution.start_with?("Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1.")
         c.close
         c = open("good", "20991231")
         assert c.release.citation.end_with?("[Data set]. https://data.opentideconstants.org/OTC_20991231.json")

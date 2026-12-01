@@ -71,7 +71,7 @@ int main(void)
     CHECK(!otc_licence_commercial_use(NULL));
     CHECK(rec_is(rel, "OTC-X-1/a-nc"));
     CHECK_STATUS(otc_attribution(rel, NULL, 0, buf, sizeof buf, &need), OTC_OK);
-    CHECK(!strcmp(buf, "Tidal constants: OpenTideConstants 20990101, doi:10.1/x, CC BY 4.0. Sources: C Co: C text; "
+    CHECK(!strcmp(buf, "Tidal constants: OpenTideConstants 20990101, doi:10.1/x. Sources: C Co: C text; "
                        "N Co: N text; T Co: T text. Non-commercial use only: N Co (LicenseRef-N, https://example.org/n)"));
     if (strstr(buf, "Non-commercial") == NULL) fprintf(stderr, "attribution: %s\n", buf);
     otc_close(rel);
@@ -85,7 +85,7 @@ int main(void)
     if (rel) {
         CHECK(rec_is(rel, "OTC-X-1/b-c"));
         CHECK_STATUS(otc_attribution(rel, NULL, 0, buf, sizeof buf, &need), OTC_OK);
-        CHECK(!strcmp(buf, "Tidal constants: OpenTideConstants 20990101, doi:10.1/x, CC BY 4.0. Sources: C Co: C text; T Co: T text"));
+        CHECK(!strcmp(buf, "Tidal constants: OpenTideConstants 20990101, doi:10.1/x. Sources: C Co: C text; T Co: T text"));
     }
     otc_close(rel);
     rel = NULL;

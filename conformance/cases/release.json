@@ -117,7 +117,7 @@
     {
      "op": "attribution",
      "expect": {
-      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
+      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
      }
     }
    ]
@@ -236,7 +236,7 @@
     {
      "op": "attribution",
      "expect": {
-      "attribution": "Tidal constants: OpenTideConstants 20991231, https://data.opentideconstants.org/OTC_20991231.json, CC BY 4.0. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
+      "attribution": "Tidal constants: OpenTideConstants 20991231, https://data.opentideconstants.org/OTC_20991231.json. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
      }
     }
    ]
@@ -611,7 +611,7 @@
     {
      "op": "attribution",
      "expect": {
-      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
+      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
      }
     },
     {
@@ -718,7 +718,7 @@
       ]
      },
      "expect": {
-      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority."
+      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority."
      }
     }
    ]
@@ -742,7 +742,7 @@
       ]
      },
      "expect": {
-      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority."
+      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Mapping Authority: Synthetic test data, Example Mapping Authority."
      }
     }
    ]
@@ -764,7 +764,7 @@
       ]
      },
      "expect": {
-      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
+      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Mapping Authority: Synthetic test data, Example Mapping Authority.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
      }
     }
    ]
@@ -786,7 +786,7 @@
       ]
      },
      "expect": {
-      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
+      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Tide Model Group: Example tide model, interpolated by OpenTideConstants tests.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
      }
     }
    ]
@@ -811,7 +811,7 @@
       ]
      },
      "expect": {
-      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1, CC BY 4.0. Sources: Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
+      "attribution": "Tidal constants: OpenTideConstants 20991231.2, doi:10.5072/zenodo.1. Sources: Example Gauge Agency via GESLA: Contains synthetic test data in the style of GESLA-4.; Example Ocean Service: Synthetic test data in the style of a public-domain US agency."
      }
     }
    ]

@@ -1355,7 +1355,8 @@ class Release:
         return tuple(self.station(s) for s in sorted(self._subs.get(station.station_id, ())))
 
     def attribution(self, stations: Optional[Sequence[Station]] = None) -> str:
-        """The CC BY 4.0 attribution text for what an app shows."""
+        """The attribution text for what an app shows: "Tidal constants: OpenTideConstants {D}, {ident}.", then the
+        per-set licences (Sources) and the non-commercial notice. The header states no licence for the data."""
         self._check_open()
         _validate_attribution_container(stations)
         stations = None if stations is None else list(stations)
@@ -1393,7 +1394,7 @@ class Release:
             seen.add(lic.provider)
             parts.append(f"{lic.provider}: {lic.attribution}")
         ident = f"doi:{self.concept_doi}" if self.concept_doi else f"{DATA_URL}OTC_{self.datestamp}.json"
-        head = f"Tidal constants: OpenTideConstants {self.datestamp}, {ident}, CC BY 4.0."
+        head = f"Tidal constants: OpenTideConstants {self.datestamp}, {ident}."
         if not lic_ids:  # an empty scope: the dataset header alone
             return head
         text = head + " Sources: " + "; ".join(parts)

@@ -231,7 +231,10 @@ class OpenTideConstants
             "OpenTideConstants contributors (#{@datestamp[0, 4]}). OpenTideConstants, release #{@datestamp} [Data set]. #{link}#{version}"
         end
 
-        # The CC BY 4.0 attribution text for what an app shows. With
+        # The attribution text for what an app shows: "Tidal constants:
+        # OpenTideConstants {D}, {ident}.", then the per-set licences
+        # (Sources) and the non-commercial notice. The header states no
+        # licence for the data. With
         # no stations, or an empty list, every licence in the release. A
         # Station that is not one of this release's is invalid_argument, never
         # skipped. A licence with no provider prints its attribution
@@ -274,7 +277,7 @@ class OpenTideConstants
                 parts << "#{lic.provider}: #{lic.attribution}"
             end
             ident = @concept_doi ? "doi:#{@concept_doi}" : default_url
-            head = "Tidal constants: OpenTideConstants #{@datestamp}, #{ident}, CC BY 4.0."
+            head = "Tidal constants: OpenTideConstants #{@datestamp}, #{ident}."
             # An empty scope: the dataset header alone.
             return head if ids.empty?
             text = "#{head} Sources: " + parts.join("; ")
