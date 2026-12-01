@@ -31,15 +31,12 @@ with OpenTideConstants() as otc:                      # the latest release, cach
         print(otc.attribution([st]))
 ```
 
-Over the network, `near` and `bbox` can fetch many station records one at a time, which is slow. For discovery,
-download the release once and open the local bundle:
+Over the network, `near` and `bbox` read the station records they need in a few batched requests, and cache them:
 
 ```python
 from opentideconstants import OpenTideConstants
 
 with OpenTideConstants() as otc:
-    otc.download("20261130", to="data/", formats=["jsonl"])
-with OpenTideConstants(file="data/OTC_20261130.jsonl.gz") as otc:
     for hit in otc.near(lat=37.8, lon=-122.4, radius_km=25, limit=5):
         print(hit.station.station_id, hit.distance_km)
     for station in otc.bbox(south=37.7, west=-122.5, north=37.9, east=-122.3, limit=10):
