@@ -1,12 +1,14 @@
 # opentideconstants (Python)
 
 The Python SDK for [OpenTideConstants](https://opentideconstants.org), an open dataset of harmonic tidal
-constants. Standard library only; Python 3.10 or later. Code licence: MIT. The data is CC BY 4.0: show the
-text of `attribution()` where you show the data.
+constants. Standard library only; Python 3.10 or later. Code licence: MIT. Each constant set carries its own
+data licence; see [Data licences](#data-licences).
 
 ```
 pip install opentideconstants
 ```
+
+0.1.0 is the first release. The earlier `0.0.0` package only reserved the name.
 
 ## Quickstart
 
@@ -27,33 +29,61 @@ with OpenTideConstants() as otc:                      # the latest release, cach
             # for example greenwich_utc or local)
             print(st.name, m2.amplitude_m, m2.phase_deg, cs.convention.phase_reference)
         print(otc.attribution([st]))
-    for hit in otc.near(lat=37.8, lon=-122.4, radius_km=25):
+```
+
+Over the network, `near` and `bbox` can fetch many station records one at a time, which is slow. For discovery,
+download the release once and open the local bundle:
+
+```python
+from opentideconstants import OpenTideConstants
+
+with OpenTideConstants() as otc:
+    otc.download("20261130", to="data/", formats=["jsonl"])
+with OpenTideConstants(file="data/OTC_20261130.jsonl.gz") as otc:
+    for hit in otc.near(lat=37.8, lon=-122.4, radius_km=25, limit=5):
         print(hit.station.station_id, hit.distance_km)
     for station in otc.bbox(south=37.7, west=-122.5, north=37.9, east=-122.3, limit=10):
         print(station.station_id, station.name)
     # west > east includes both sides of the date line.
-    pacific = otc.bbox(south=-25, west=170, north=-10, east=-170)
+    pacific = otc.bbox(south=-25, west=170, north=-10, east=-170, limit=5)
 ```
 
 `bbox` returns a tuple in station-ID order with inclusive bounds. It accepts the same discovery filters
 as `stations`, and applies `limit` after filtering. The same method is available on a held `otc.release`.
 
-In production, pin a release: `OpenTideConstants(release="20261008")`. Offline: `offline=True` (or
+In production, pin a release: `OpenTideConstants(release="20261130")`. Offline: `offline=True` (or
 `OPENTIDECONSTANTS_OFFLINE=1`). Low memory: `mode="stream"`.
 
-To bundle a release, run `otc.download("20261008", to="data/", formats=["jsonl"])`.
+To bundle a release, run `otc.download("20261130", to="data/", formats=["jsonl"])`.
 The `jsonl` selector requests the logical format. The release determines its physical files.
-For a BGZF release, open the archive with `OpenTideConstants(file="data/OTC_20261008.jsonl.gz")`.
+For a BGZF release, open the archive with `OpenTideConstants(file="data/OTC_20261130.jsonl.gz")`.
 Keep the complete bundle together: `.jsonl.gz`, `.jsonl.gz.gzi`, `.index-v1.json.gz`,
-`.station-index.json.gz`, `.meta.json` and `.sha256`, all with the same `OTC_20261008` prefix.
-For a legacy JSONL release, open `data/OTC_20261008.jsonl` with its matching `.meta.json` and `.sha256`.
+`.station-index.json.gz`, `.meta.json` and `.sha256`, all with the same `OTC_20261130` prefix.
+For a legacy JSONL release, open `data/OTC_20261130.jsonl` with its matching `.meta.json` and `.sha256`.
 The manifest lets the SDK check the bundle (`loaded_from` is `file`).
-The datestamp is illustrative. Select a release available from your data endpoint.
+`20261130` is the current release at the time of writing. Select a release available from your data endpoint.
 
 Every error the SDK raises is a subclass of `OpenTideConstantsError` and has a stable `.code`. A lookup that
 finds nothing returns `None` instead of raising, so check the result before you use it. Import the names you
 use: `from opentideconstants import *` replaces the built-in FileExistsError in your module with the SDK's
 `FileExistsError`, so `except FileExistsError` no longer catches the OS error of `os.mkdir` or `open(path, "x")`.
+
+## Data licences
+
+The MIT licence covers the SDK code only. It does not cover the data. Each constant set carries its own licence,
+taken from the terms of its source. Read it from the set's `licence`. Some sets are for non-commercial use only,
+for example CHS IWLS sets, many GESLA sets, UHSLC sets and sets fitted to Bureau of Meteorology prediction tables.
+Some sets are labelled licence-reading fallbacks, for example TICON-4 constants used "as published". Their licences
+say `commercial_use: true` but carry a restriction, and they do not meet the strict commercial criterion.
+
+For commercial use, open the client with `commercial_only=True`. With the default `commercial_basis="strict"`, this
+excludes the non-commercial sets and the fallbacks; `"as_published_upstream"` accepts the fallbacks. If you inspect
+licences yourself, check both `commercial_use` and `restriction`: a licence with `commercial_use: true` can still
+carry a restriction, as the TICON-4 "as published" sets do, and strict mode excludes them. Do not infer commercial
+use from the licence ID. The SDK does not grant new permissions. Show the text of `attribution()` wherever you show
+the data. For each source's licence and the full policy, see https://opentideconstants.org/about/#licence.
+
+## Tests
 
 Run the public SDK tests from the repository root:
 

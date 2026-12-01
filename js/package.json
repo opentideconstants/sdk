@@ -5,6 +5,9 @@
   "license": "MIT",
   "author": "Jordan Ritter",
   "homepage": "https://opentideconstants.org",
+  "bugs": {
+    "url": "https://github.com/opentideconstants/sdk/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/opentideconstants/sdk.git",

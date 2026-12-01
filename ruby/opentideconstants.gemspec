@@ -25,7 +25,10 @@ Gem::Specification.new do |s|
     s.required_ruby_version = ">= 3.3"
     s.metadata    = {
         "homepage_uri" => "https://opentideconstants.org",
+        "documentation_uri" => "https://opentideconstants.org/sdk/",
         "source_code_uri" => "https://github.com/opentideconstants/sdk",
+        "bug_tracker_uri" => "https://github.com/opentideconstants/sdk/issues",
+        "changelog_uri" => "https://github.com/opentideconstants/sdk/blob/main/ruby/CHANGELOG.md",
         "rubygems_mfa_required" => "true"
     }
 end

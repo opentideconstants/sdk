@@ -20,7 +20,7 @@ The same package runs in a browser. It reads releases and predicts tides and cur
 npm install opentideconstants
 ```
 
-This SDK uses version `0.1.0`. The earlier `0.0.0` package is a placeholder.
+0.1.0 is the first release. The earlier `0.0.0` package only reserved the name.
 See [release provenance](RELEASE.md) and the [changelog](CHANGELOG.md) for the
 source and package contents.
 
@@ -41,31 +41,37 @@ try {
         const m2 = station.recommendedSet?.constituent("M2");
         // metres, and the phase lag in degrees against the reference of the set's convention
         console.log(m2?.amplitude_m, m2?.phase_deg, station.recommendedSet?.convention.phase_reference);
-        console.log(otc.attribution([station]));             // the CC BY 4.0 attribution text
+        console.log(otc.attribution([station]));             // the attribution text for this station
     }
 } finally {
     otc.close();
 }
 ```
 
-- Pin a release in production: `OpenTideConstants.open({ release: "20261008" })`. A cached, pinned release opens with no network access.
+- Pin a release in production: `OpenTideConstants.open({ release: "20261130" })`. A cached, pinned release opens with no network access.
 - Offline: `open({ offline: true })` (or `OPENTIDECONSTANTS_OFFLINE` set to `1`, `true`, `yes` or `on`) uses the newest cached release, and opens no socket.
-- A bundled file (Node): `await otc.download({ release: "20261008", to: "data/", formats: ["jsonl"] })` writes the release bundle into `data/`. The `jsonl` selector requests the logical format. The release determines its physical files.
+- A bundled file (Node): `await otc.download({ release: "20261130", to: "data/", formats: ["jsonl"] })` writes the release bundle into `data/`. The `jsonl` selector requests the logical format. The release determines its physical files.
 - Low memory: `open({ mode: "stream" })` reads one station at a time from `.jsonl`.
 
-For a BGZF release, open the archive with `open({ file: "data/OTC_20261008.jsonl.gz" })`.
+For a BGZF release, open the archive with `open({ file: "data/OTC_20261130.jsonl.gz" })`.
 Keep the complete bundle together: `.jsonl.gz`, `.jsonl.gz.gzi`, `.index-v1.json.gz`,
-`.station-index.json.gz`, `.meta.json` and `.sha256`, all with the same `OTC_20261008` prefix.
-For a legacy JSONL release, open `data/OTC_20261008.jsonl` with its matching `.meta.json` and `.sha256`.
+`.station-index.json.gz`, `.meta.json` and `.sha256`, all with the same `OTC_20261130` prefix.
+For a legacy JSONL release, open `data/OTC_20261130.jsonl` with its matching `.meta.json` and `.sha256`.
 The manifest lets the SDK check the bundle (`loadedFrom` is `file`).
-The datestamp is illustrative. Select a release available from your data endpoint.
+`20261130` is the current release at the time of writing. Select a release available from your data endpoint.
 
-To predict from your own release file without downloading a release:
+To predict from a release file on disk, download the bundle once, then open the file:
 
 ```js
 import { OpenTideConstants } from "opentideconstants";
 
-const otc = await OpenTideConstants.open({ file: "data/OTC_20261011.jsonl", mode: "stream" });
+const online = await OpenTideConstants.open({ release: "20261130" });
+try {
+    await online.download({ release: "20261130", to: "data/", formats: ["jsonl"] });  // writes the bundle once
+} finally {
+    online.close();
+}
+const otc = await OpenTideConstants.open({ file: "data/OTC_20261130.jsonl.gz", mode: "stream" });
 try {
     const station = otc.stationByAlias("noaa", "9414290");
     if (!station) throw new Error("This release does not contain NOAA station 9414290");
@@ -82,7 +88,7 @@ try {
 }
 ```
 
-Keep the file's matching `.meta.json` and `.sha256` companions beside it. The
+Keep the complete bundle (the companion files listed above) beside the file. The
 file must contain a prediction-capable model for the selected station and dates.
 Changing the file does not require changing the reader or installing a wrapper.
 
@@ -181,7 +187,13 @@ const dateLine = otc.release.bbox({ south: -25, west: 170, north: -10, east: -17
 ## Predictions
 
 ```js
-const otc = await OpenTideConstants.open({ file: "data/OTC_20261011.jsonl" });
+const online = await OpenTideConstants.open({ release: "20261130" });
+try {
+    await online.download({ release: "20261130", to: "data/", formats: ["jsonl"] });  // writes the bundle once
+} finally {
+    online.close();
+}
+const otc = await OpenTideConstants.open({ file: "data/OTC_20261130.jsonl.gz" });
 try {
     const station = otc.stationByAlias("noaa", "9414290");
     if (station) {
@@ -212,6 +224,21 @@ The `alternative_paths` field lists actual sets and stored offset routes with th
 `toLocal(zone)` returns a new result. It leaves the UTC instants unchanged and adds wall times and UTC offsets. Node reports its native time-zone database version. Browsers report `null` when that version is unavailable.
 
 `station.source_records` retains source records, provenance, dispositions and licence information, including records that cannot support a prediction. Inspect each record's licence and upstream licence before use. `commercialOnly` enforces the selected data's stated permissions; the SDK does not grant new permissions.
+
+## Data licences
+
+The MIT licence covers the SDK code only. It does not cover the data. Each constant set carries its own licence,
+taken from the terms of its source. Read it from the set's `licence`. Some sets are for non-commercial use only,
+for example CHS IWLS sets, many GESLA sets, UHSLC sets and sets fitted to Bureau of Meteorology prediction tables.
+Some sets are labelled licence-reading fallbacks, for example TICON-4 constants used "as published". Their licences
+say `commercial_use: true` but carry a restriction, and they do not meet the strict commercial criterion.
+
+For commercial use, open the client with `commercialOnly: true`. With the default `commercialBasis: "strict"`, this
+excludes the non-commercial sets and the fallbacks; `"as_published_upstream"` accepts the fallbacks. If you inspect
+licences yourself, check both `commercial_use` and `restriction`: a licence with `commercial_use: true` can still
+carry a restriction, as the TICON-4 "as published" sets do, and strict mode excludes them. Do not infer commercial
+use from the licence ID. The SDK does not grant new permissions. Show the text of `attribution()` wherever you show
+the data. For each source's licence and the full policy, see https://opentideconstants.org/about/#licence.
 
 ## Development checks
 

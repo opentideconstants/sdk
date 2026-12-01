@@ -11,7 +11,8 @@ Import the names you use. ``from opentideconstants import *`` replaces the built
 module with this package's FileExistsError (an error the API names), so ``except FileExistsError``
 no longer catches the OS error of ``os.mkdir`` or ``open(path, "x")``.
 
-See https://opentideconstants.org. Code licence: MIT. Data licence: CC BY 4.0.
+See https://opentideconstants.org. Code licence: MIT. Each constant set carries its own data licence: some
+are non-commercial, and strict mode excludes the labelled fallbacks. See https://opentideconstants.org/about/#licence.
 """
 from typing import TYPE_CHECKING
 

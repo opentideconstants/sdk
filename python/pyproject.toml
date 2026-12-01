@@ -26,7 +26,10 @@ tz = ["tzdata"]
 
 [project.urls]
 Homepage = "https://opentideconstants.org"
+Documentation = "https://opentideconstants.org/sdk/"
 Source = "https://github.com/opentideconstants/sdk"
+Issues = "https://github.com/opentideconstants/sdk/issues"
+Changelog = "https://github.com/opentideconstants/sdk/blob/main/python/CHANGELOG.md"
 
 [tool.setuptools.dynamic]
 version = { attr = "opentideconstants._client.__version__" }
