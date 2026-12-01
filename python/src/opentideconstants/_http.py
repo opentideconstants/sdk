@@ -271,7 +271,9 @@ class Http:
                     raise NetworkError(f"invalid multi-range response for {url}", url=url, status=status)
                 body = resp.read(bounds.limit + 1)
                 if len(body) > bounds.limit:
-                    raise NetworkError(f"oversized multi-range body for {url}", url=url, status=status)
+                    # more than the spans asked for (a server that merged them with the bytes between):
+                    # left unread, and the caller reads each span alone
+                    return Response(status, rh, None)
                 clen = rh.get("content-length")
                 if clen is not None and clen.isdigit() and int(clen) != len(body):
                     raise _Retry(NetworkError(f"short multi-range body for {url}", url=url, status=status))
@@ -413,7 +415,8 @@ class Http:
         return out
 
     def _multi_range(self, url, multi):
-        """The parts of one multi-range answer: [(start, bytes)], or [] when the server did not send 206."""
+        """The parts of one multi-range answer: [(start, bytes)], or [] when the server did not send 206 or sent more
+        bytes than the spans and their part headers need."""
         headers = {"Range": multi.header, "Accept-Encoding": "identity"}
         for attempt in range(ATTEMPTS):
             try:
@@ -423,7 +426,7 @@ class Http:
                 if attempt + 1 == ATTEMPTS:
                     raise error.error from error
                 time.sleep(max(BACKOFF_S[attempt], error.retry_after or 0))
-        if response.status != 206:
+        if response.status != 206 or response.body is None:
             return []
         content_type = response.headers.get("content-type", "")
         if not content_type.lower().startswith("multipart/byteranges"):

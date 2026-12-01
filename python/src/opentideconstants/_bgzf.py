@@ -8,6 +8,7 @@ import io
 import json
 import re
 import struct
+import threading
 import zlib
 from contextlib import nullcontext
 from pathlib import Path
@@ -256,6 +257,15 @@ def load_release(path, files, rows, *, http=None, url=None, offline=True, cache_
         raise
 
 
+class _Hint:
+    """One query's hint: the record offsets it reads, in order, and how many records one batch may hold."""
+
+    def __init__(self, offsets, window):
+        self.offsets, self.window, self.cursor, self.at = offsets, window, 0, {}
+        for i, offset in enumerate(offsets):
+            self.at.setdefault(offset, i)
+
+
 class Source:
     def __init__(self, path, directory, entries, pairs, *, http, url, offline, cache_records, local_archive):
         self.path, self.http, self.url = path, http, url
@@ -265,7 +275,7 @@ class Source:
         self.position = 0
         self.closed = False
         self.rows = {}
-        self.hint(())
+        self._hints = threading.local()
         logical_starts = [logical for _, logical in pairs]
         station_rows = directory.get("stations")
         if not isinstance(station_rows, list) or len(station_rows) != len(entries):
@@ -300,28 +310,29 @@ class Source:
             seen.add(sid)
 
     def hint(self, offsets, window=BATCH_RECORDS):
-        """The record offsets the running query reads, in order; () when no query runs. A network read of one of
-        them also reads up to window - 1 uncached ones after it, so a discovery query needs few requests."""
-        self._hint = tuple(o for o in offsets if o in self.rows)
-        self._hint_at = {}
-        for i, o in enumerate(self._hint):
-            self._hint_at.setdefault(o, i)
-        self._hint_cursor = 0
-        self._window = window
+        """The record offsets that the calling thread's query reads, in order; () when it is done. A network read
+        of one of them also reads up to window - 1 uncached ones after it, so a discovery query needs few
+        requests. Returns the hint, whose window the query narrows as it finds stations, or None."""
+        offsets = tuple(o for o in offsets if o in self.rows)
+        self._hints.current = _Hint(offsets, window) if offsets else None
+        return self._hints.current
 
     def _record_path(self, row):
         return self.path.parent / "station-records" / (row["sha256"] + ".json")
 
     def _following(self, row):
         """The uncached hinted rows after row (or after the last hinted read), at most window - 1 of them."""
-        at = self._hint_at.get(row["offset"])
+        hint = getattr(self._hints, "current", None)
+        if hint is None:
+            return []
+        at = hint.at.get(row["offset"])
         if at is None:
-            at = self._hint_cursor
+            at = hint.cursor
         else:
-            self._hint_cursor = at
+            hint.cursor = at
         out, seen = [], {row["offset"]}
-        for offset in self._hint[at:]:
-            if len(out) + 1 >= self._window:
+        for offset in hint.offsets[at:]:
+            if len(out) + 1 >= hint.window:
                 break
             if offset in seen:
                 continue

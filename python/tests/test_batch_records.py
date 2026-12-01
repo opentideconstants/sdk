@@ -197,6 +197,119 @@ class BatchedRecordsTest(unittest.TestCase):
         self.assertEqual(self.records(cache), set())
 
 
+    def ids(self, archive, request):
+        """The station ids of one archive request's ranges."""
+        by_start = {row["compressed_offset"]: row["station_id"] for row in self.rows}
+        return [by_start[int(span.split("-")[0])] for span in request.removeprefix("bytes=").split(",")]
+
+    def test_a_reference_station_comes_with_its_subordinate(self):
+        server, archive = self.serve("multipart")
+        with otc.OpenTideConstants(base_url=server.url, cache_dir=self.root / "cache") as client:
+            hits = client.near(lat=37.772, lon=-122.3, radius_km=1)
+        self.assertEqual([h.station.station_id for h in hits], ["OTC-T-0003"])
+        # OTC-T-0003 is a subordinate of OTC-T-0001, 15 km away, whose record its station reads
+        self.assertEqual([self.ids(archive, r) for r in archive.ranges], [["OTC-T-0001", "OTC-T-0003"]])
+
+    def test_a_batch_holds_only_what_the_query_can_use(self):
+        server, archive = self.serve("multipart")
+        with otc.OpenTideConstants(base_url=server.url, cache_dir=self.root / "cache") as client:
+            self.assertEqual(client.nearest(lat=21.3, lon=-157.9).station.station_id, "OTC-T-0020")
+            self.assertEqual([self.ids(archive, r) for r in archive.ranges], [["OTC-T-0020"]])
+            del archive.ranges[:]
+            norway = client.bbox(south=-90, west=-180, north=90, east=180, country="NOR")
+            self.assertEqual([s.station_id for s in norway], ["OTC-T-0006", "OTC-T-0011"])
+            self.assertEqual([self.ids(archive, r) for r in archive.ranges], [["OTC-T-0006", "OTC-T-0011"]])
+
+    def test_each_thread_has_its_own_hint(self):
+        server, _ = self.serve("multipart")
+        with otc.OpenTideConstants(base_url=server.url, cache_dir=self.root / "cache") as client:
+            source = client.release._fh
+            source.hint([row["offset"] for row in self.rows])
+            try:
+                seen = []
+                other = threading.Thread(target=lambda: seen.append(source._following(self.rows[0])))
+                other.start()
+                other.join()
+                self.assertEqual(seen, [[]])
+                self.assertEqual(len(source._following(self.rows[0])), len(self.rows) - 1)
+            finally:
+                source.hint(())
+
+
+class _Spans:
+    """A file served for Range requests. mode: "shuffled" (the parts in reverse order), "omit" (the last part left
+    out), "extra" (a part that was not asked for first), "oversized" (one part from the first start to the last
+    end, the bytes between included), "refuse" (416), "merged" (one 206 part, not multipart, that covers every
+    span). A single Range is always answered correctly."""
+
+    def __init__(self, data, mode):
+        self.data, self.mode, self.ranges = data, mode, []
+
+    def __call__(self, headers):
+        value = headers.get("Range")
+        self.ranges.append(value)
+        data, total = self.data, len(self.data)
+        spans = [tuple(map(int, s.split("-"))) for s in value.removeprefix("bytes=").split(",")]
+        if len(spans) == 1:
+            start, end = spans[0]
+            return 206, {"Content-Range": f"bytes {start}-{end}/{total}"}, data[start:end + 1]
+        if self.mode == "refuse":
+            return 416, {"Content-Range": f"bytes */{total}"}, b""
+        if self.mode == "merged":
+            start, end = spans[0][0], spans[-1][1]
+            return 206, {"Content-Range": f"bytes {start}-{end}/{total}"}, data[start:end + 1]
+        if self.mode == "oversized":
+            spans = [(spans[0][0], spans[-1][1])]
+        elif self.mode == "shuffled":
+            spans = spans[::-1]
+        elif self.mode == "omit":
+            spans = spans[:-1]
+        elif self.mode == "extra":
+            spans = [(total - 10, total - 1)] + spans
+        body = b"".join(f"\r\n--b\r\nContent-Range: bytes {a}-{b}/{total}\r\n\r\n".encode() + data[a:b + 1]
+                        for a, b in spans) + b"\r\n--b--\r\n"
+        return 206, {"Content-Type": "multipart/byteranges; boundary=b"}, body
+
+
+class TransportTest(unittest.TestCase):
+    DATA = bytes(range(256)) * 400
+    # three spans with 40 000 bytes between them: a part that brings those bytes is far over the size cap
+    SPANS = [(100, 50), (40_000, 60), (80_000, 70)]
+
+    def read(self, mode):
+        spans = _Spans(self.DATA, mode)
+        server = _Server(script={"/f": spans})
+        self.addCleanup(server.close)
+        from opentideconstants._http import Http
+        got = Http(user_agent="test").ranges(server.url + "f", self.SPANS, len(self.DATA))
+        self.assertEqual(got, {s: self.DATA[s:s + n] for s, n in self.SPANS})
+        return spans.ranges
+
+    def test_parts_out_of_order(self):
+        self.assertEqual(len(self.read("shuffled")), 1)
+
+    def test_a_part_left_out_is_read_alone(self):
+        ranges = self.read("omit")
+        self.assertEqual(ranges[1:], ["bytes=80000-80069"])
+
+    def test_a_part_not_asked_for_is_ignored(self):
+        self.assertEqual(len(self.read("extra")), 1)
+
+    def test_an_oversized_answer_falls_back_to_single_ranges(self):
+        self.assertEqual(sorted(self.read("oversized")[1:]), ["bytes=100-149", "bytes=40000-40059", "bytes=80000-80069"])
+
+    def test_a_refused_multi_range_falls_back_to_single_ranges(self):
+        self.assertEqual(len(self.read("refuse")), 4)
+
+    def test_one_part_that_covers_every_span(self):
+        spans = [(100, 50), (200, 60), (300, 70)]
+        server = _Server(script={"/f": _Spans(self.DATA, "merged")})
+        self.addCleanup(server.close)
+        from opentideconstants._http import Http
+        got = Http(user_agent="test").ranges(server.url + "f", spans, len(self.DATA))
+        self.assertEqual(got, {s: self.DATA[s:s + n] for s, n in spans})
+
+
 class MultipartTest(unittest.TestCase):
     def test_parts_and_bad_bodies(self):
         from opentideconstants._http import multipart_byteranges
