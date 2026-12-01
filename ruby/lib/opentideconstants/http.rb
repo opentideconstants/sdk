@@ -15,6 +15,12 @@ class OpenTideConstants
         MAX_RETRY_AFTER = 60
         CONNECT_TIMEOUT = 10
         READ_TIMEOUT = 60
+        # Several compressed spans in one request: at most this many ranges and
+        # bytes per request, and at most this many single-range requests at
+        # once when a multi-range request gets no multipart/byteranges answer.
+        MULTI_RANGE_MAX = 64
+        MULTI_RANGE_MAX_BYTES = 4 << 20
+        RANGE_CONCURRENCY = 8
         TIMEOUT_MIN = 0.001 # the range of the timeout option, in every SDK
         TIMEOUT_MAX = 1e6
         USER_AGENT = "opentideconstants-ruby/#{VERSION} (+https://opentideconstants.org)".freeze
@@ -136,7 +142,128 @@ class OpenTideConstants
             response.body
         end
 
+        # Several bounded immutable compressed spans: {start => bytes} for every
+        # [start, length] asked for. Spans go in multi-range requests of at most
+        # MULTI_RANGE_MAX ranges and MULTI_RANGE_MAX_BYTES bytes. A span that a
+        # multi-range answer does not cover (the server sent 200, one part, or
+        # ignored the request) is read with its own Range request, at most
+        # RANGE_CONCURRENCY at once. Any failure is raised; nothing is partial.
+        def get_ranges(url, spans, total)
+            spans = spans.uniq.sort
+            if spans.any? { |s, n| s.negative? || n <= 0 || s + n > total } || spans.each_cons(2).any? { |a, b| a[0] + a[1] > b[0] }
+                raise InvalidArgumentError, "invalid compressed Range bounds"
+            end
+            groups = []
+            spans.each do |span|
+                groups << [] if groups.empty? || groups.last.size == MULTI_RANGE_MAX ||
+                                groups.last.sum { |_, n| n } + span[1] > MULTI_RANGE_MAX_BYTES
+                groups.last << span
+            end
+            out = {}
+            missing = []
+            groups.each do |group|
+                next missing.concat(group) if group.size == 1
+                parts = multi_range(url, group, total)
+                group.each do |s, n|
+                    part = parts.find { |p, data| p <= s && s + n <= p + data.bytesize }
+                    part ? out[s] = part[1].byteslice(s - part[0], n) : missing << [s, n]
+                end
+            end
+            out.merge!(ranges_alone(url, missing, total))
+        end
+
+        # [start, bytes] parts of a multipart/byteranges body; ArgumentError
+        # when it is not one.
+        def self.multipart_byteranges(body, content_type, total)
+            m = /boundary=(?:"([^"]+)"|([^;\s]+))/i.match(content_type.to_s)
+            raise ArgumentError, "no multipart boundary" unless m
+            delimiter = "--#{m[1] || m[2]}".b
+            body = body.b
+            position = body.index(delimiter) or raise ArgumentError, "no multipart delimiter"
+            parts = []
+            loop do
+                position += delimiter.bytesize
+                return parts if body.byteslice(position, 2) == "--"
+                start = body.index("\r\n", position)
+                finish = start && body.index("\r\n\r\n", start)
+                raise ArgumentError, "truncated multipart headers" unless finish
+                headers = body.byteslice(start + 2, finish - start - 2).split("\r\n").to_h do |line|
+                    name, value = line.split(":", 2)
+                    [name.to_s.strip.downcase, value.to_s.strip]
+                end
+                span = content_range(headers["content-range"], total) or raise ArgumentError, "a multipart part has no valid Content-Range"
+                data = body.byteslice(finish + 4, span[1]).to_s
+                position = finish + 4 + span[1]
+                unless data.bytesize == span[1] && body.byteslice(position, 2) == "\r\n" &&
+                       body.byteslice(position + 2, delimiter.bytesize) == delimiter
+                    raise ArgumentError, "a multipart part is truncated"
+                end
+                parts << [span[0], data]
+                position += 2
+            end
+        end
+
+        # [start, length] of a Content-Range "bytes a-b/total", or nil.
+        def self.content_range(value, total)
+            m = %r{\A\s*bytes\s+([0-9]+)-([0-9]+)/([0-9]+)\s*\z}.match(value.to_s)
+            return nil unless m && m[3].to_i == total && m[2].to_i >= m[1].to_i && m[2].to_i < total
+            [m[1].to_i, m[2].to_i - m[1].to_i + 1]
+        end
+
         private
+
+        # The parts of one multi-range answer: [[start, bytes]], or [] when the
+        # server did not answer 206.
+        def multi_range(url, group, total)
+            header = "bytes=" + group.map { |s, n| "#{s}-#{s + n - 1}" }.join(",")
+            limit = group.sum { |_, n| n } + 256 * group.size + 1024
+            response = request(url, multi: header) do |res|
+                body = +"".b
+                res.read_body do |chunk|
+                    if body.bytesize + chunk.bytesize > limit
+                        raise NetworkError.new("#{url}: multi-range body exceeds #{limit} bytes", url: url, status: 206)
+                    end
+                    body << chunk
+                end
+                check_length!(URI(url), expected_length(URI(url), res), body.bytesize)
+                [res["content-type"].to_s, res["content-range"], body]
+            end
+            return [] unless response.is_a?(Array)
+            content_type, content_range, body = response
+            unless content_type.downcase.start_with?("multipart/byteranges")
+                span = HTTP.content_range(content_range, total)
+                raise NetworkError.new("#{url}: invalid multi-range response", url: url, status: 206) unless span && span[1] == body.bytesize
+                return [[span[0], body]]
+            end
+            HTTP.multipart_byteranges(body, content_type, total)
+        rescue ArgumentError => e
+            raise NetworkError.new("#{url}: invalid multipart/byteranges response (#{e.message})", url: url, status: 206)
+        end
+
+        # {start => bytes} of single-range requests, at most RANGE_CONCURRENCY
+        # at once. The first failure is raised once every request has ended.
+        def ranges_alone(url, spans, total)
+            return {} if spans.empty?
+            return { spans[0][0] => get_range(url, spans[0][0], spans[0][1], total) } if spans.size == 1
+            queue = Queue.new
+            spans.each { |span| queue << span }
+            queue.close
+            threads = Array.new([RANGE_CONCURRENCY, spans.size].min) do
+                Thread.new do
+                    Thread.current.report_on_exception = false
+                    got = {}
+                    while (span = queue.pop)
+                        got[span[0]] = get_range(url, span[0], span[1], total)
+                    end
+                    got
+                rescue Exception # rubocop:disable Lint/RescueException
+                    queue.clear
+                    raise
+                end
+            end
+            threads.each { |t| t.join rescue nil } # rubocop:disable Style/RescueModifier
+            threads.each_with_object({}) { |t, out| out.merge!(t.value) }
+        end
 
         # Runs one local file operation on path; a system error becomes SinkError.
         def sink(path)
@@ -156,7 +283,7 @@ class OpenTideConstants
         # Sends the GET with the retries of, following up to 5 redirects.
         # Each attempt is independent: no state is kept on the
         # instance, so one HTTP can serve several threads.
-        def request(url, etag: nil, range: nil, &on_ok)
+        def request(url, etag: nil, range: nil, multi: nil, &on_ok)
             uri = URI(url)
             # decided by the URL asked for, not the redirect hop: a CDN may send the .gz
             # from a URL with no suffix
@@ -168,7 +295,7 @@ class OpenTideConstants
                 wait = nil
                 cause = nil
                 begin
-                    kind, value, retry_wait = once(uri, etag, keep_gz, range, &on_ok)
+                    kind, value, retry_wait = once(uri, etag, keep_gz, range, multi, &on_ok)
                     return value if kind == :ok
                     if kind == :redirect
                         redirects += 1
@@ -230,7 +357,7 @@ class OpenTideConstants
 
         # One request: [:ok, the block's value] for a 200, [:redirect, the
         # Location], or [:status, the code, the Retry-After wait or nil].
-        def once(uri, etag, keep_gz, range = nil)
+        def once(uri, etag, keep_gz, range = nil, multi = nil)
             http = connection(uri)
             http.start do |conn|
                 req = Net::HTTP::Get.new(uri)
@@ -240,8 +367,21 @@ class OpenTideConstants
                 # bytes, also when a server adds Content-Encoding: gzip.
                 req["Accept-Encoding"] = "identity" if keep_gz || range
                 req["Range"] = "bytes=#{range[0]}-#{range[0] + range[1] - 1}" if range
+                if multi
+                    req["Range"] = multi
+                    req["Accept-Encoding"] = "identity"
+                end
                 conn.request(req) do |res|
                     code = res.code.to_i
+                    if multi && code == 206
+                        unless ["", "identity"].include?(res["content-encoding"].to_s.strip.downcase)
+                            raise NetworkError.new("#{uri}: invalid HTTP 206 multi-range response", url: uri.to_s, status: code)
+                        end
+                        return [:ok, yield(res)]
+                    elsif multi && !(REDIRECTS.include?(code) || code == 429 || code >= 500)
+                        # not a multi-range answer, left unread: the caller reads each span alone
+                        return [:ok, nil]
+                    end
                     if range && (code == 200 || code == 206)
                         offset, length, total = range
                         expected_range = "bytes #{offset}-#{offset + length - 1}/#{total}"

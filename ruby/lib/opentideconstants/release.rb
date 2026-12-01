@@ -480,7 +480,9 @@ class OpenTideConstants
                 ranked << [rank, n, e.station_id, e] if rank
             end
             ranked.sort_by! { |r| r[0, 3] }
-            first_matching(limit, ranked.map { |r| r[3] }, matches).map { |e| materialize(e) }.freeze
+            hinted(ranked.map { |r| r[3] }, limit) do |ordered|
+                first_matching(limit, ordered, matches).map { |e| materialize(e) }.freeze
+            end
         end
 
         def bbox(south: nil, west: nil, north: nil, east: nil, limit: nil, **filters)
@@ -491,21 +493,26 @@ class OpenTideConstants
                 e.lat >= south && e.lat <= north &&
                     (west <= east ? e.lon >= west && e.lon <= east : e.lon >= west || e.lon <= east)
             end
-            first_matching(limit, inside, matches).map { |e| materialize(e) }.freeze
+            hinted(inside.to_a, limit) do |ordered|
+                first_matching(limit, ordered, matches).map { |e| materialize(e) }.freeze
+            end
         end
 
         def near(lat: nil, lon: nil, radius_km: nil, limit: nil, **filters)
             check_open!
             validate_near_arguments(lat, lon, radius_km, limit)
-            distances(lat, lon, radius_km, filters, limit).map { |d, e| Nearby.new(materialize(e), d) }.freeze
+            distances(lat, lon, radius_km, filters, limit) do |hits|
+                hits.map { |d, e| Nearby.new(materialize(e), d) }.freeze
+            end
         end
 
         def nearest(lat: nil, lon: nil, max_km: nil, **filters)
             check_open!
             validate_nearest_arguments(lat, lon, max_km)
-            d, e = distances(lat, lon, max_km, filters, 1).first
-            return nil if e.nil?
-            Nearby.new(materialize(e), d)
+            distances(lat, lon, max_km, filters, 1) do |hits|
+                d, e = hits.first
+                e && Nearby.new(materialize(e), d)
+            end
         end
 
         def reference_station(station)
@@ -631,13 +638,33 @@ class OpenTideConstants
         end
 
         # The [distance, entry] pairs within max_km (any distance when nil),
-        # nearest first, that match filters; at most limit of them.
+        # nearest first, that match filters; at most limit of them. They are
+        # yielded while the source has the candidates as its hint.
         def distances(lat, lon, max_km, filters, limit = nil)
             matches = matcher(filters)
             hits = @entries.map { |e| [haversine(lat, lon, e.lat, e.lon), e] }
             hits.select! { |d, _| d <= max_km } if max_km
             hits.sort_by! { |d, e| [d, e.station_id] }
-            first_matching(limit, hits, ->((_, e)) { matches.call(e) })
+            hinted(hits.map(&:last), limit) do
+                yield first_matching(limit, hits, ->((_, e)) { matches.call(e) })
+            end
+        end
+
+        # Yields entries after telling a BGZF source their records, with the
+        # reference station after each subordinate, so the records the query
+        # reads come in few requests; the hint is cleared after the block.
+        def hinted(entries, limit)
+            return yield(entries) unless @io.respond_to?(:hint)
+            offsets = entries.flat_map do |e|
+                ref = e.reference_id && @by_id[e.reference_id]
+                ref ? [e.pos, ref.pos] : [e.pos]
+            end
+            @io_lock.synchronize { @io.hint(offsets, limit.nil? ? BGZF::BATCH_RECORDS : (2 * limit).clamp(8, BGZF::BATCH_RECORDS)) }
+            begin
+                yield entries
+            ensure
+                @io_lock.synchronize { @io.hint([]) unless @io.closed? }
+            end
         end
 
         # The first limit items (all when limit is nil) that keep accepts, in
