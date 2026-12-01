@@ -1276,10 +1276,9 @@ export function prepareReleaseFields(header: ReleaseHeader, entries: IndexEntry[
     const prepared_conventions = Object.freeze(header.conventions.map(conventionOf));
     const prepared_licences = Object.freeze(header.licences.map(licenceOf));
     const policy = new Map<IndexEntry, StoredEntry>();
-    const policyContext: ReleasePolicyContext = {
-        header: prepared_header, source: prepared_source, pos: prepared_pos, datestamp: prepared_datestamp, licences: prepared_licences, policy,
-    };
-    const prepared_effective = commercialOnly ? new Map(prepared_active.map((e) => [e.station_id, releaseEffectiveSet(policyContext, e, commercialBasis)])) : null;
+    // commercial_only: an empty memo, filled per station on first use (#effectiveSet). Resolving every station here
+    // reads each station record whose policy the index omits, one range request per station, before open returns.
+    const prepared_effective = commercialOnly ? new Map<string, StoredSet | null>() : null;
 
     return { authenticHeader: header, entries, eager, cache, policy, header: prepared_header, commercialOnly: prepared_commercialOnly, commercialBasis: prepared_commercialBasis, historicalPolicy: prepared_historicalPolicy, source: prepared_source, lru: prepared_lru, datestamp: prepared_datestamp, created: prepared_created, format_version: prepared_format_version, concept_doi: prepared_concept_doi, zenodo_version_doi: prepared_zenodo_version_doi, source_versions: prepared_source_versions, build_commit: prepared_build_commit, changelog_url: prepared_changelog_url, files: prepared_files, pos: prepared_pos, active: prepared_active, byId: prepared_byId, tombById: prepared_tombById, alias: prepared_alias, tombAlias: prepared_tombAlias, subs: prepared_subs, conventions: prepared_conventions, licences: prepared_licences, effective: prepared_effective };
 }
