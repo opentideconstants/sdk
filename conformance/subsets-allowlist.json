@@ -3530,7 +3530,7 @@
       "value": {
         "fail-fast": false,
         "matrix": {
-          "include": "${{ fromJSON(inputs.mode == 'full' && '[{\"os\":\"ubuntu-24.04\",\"cc\":\"gcc\",\"runner\":\"c/build/otc_runner\"},{\"os\":\"ubuntu-24.04\",\"cc\":\"clang\",\"runner\":\"c/build/otc_runner\"},{\"os\":\"macos-14\",\"cc\":\"clang\",\"runner\":\"c/build/otc_runner\"},{\"os\":\"windows-2022\",\"cc\":\"msvc\",\"runner\":\"c/build/Debug/otc_runner.exe\"}]' || '[{\"os\":\"windows-2022\",\"cc\":\"msvc\",\"runner\":\"c/build/Debug/otc_runner.exe\"}]') }}"
+          "include": "${{ fromJSON(inputs.mode == 'full' && '[{\"os\":\"ubuntu-24.04\",\"cc\":\"gcc\",\"runner\":\"c/build/otc_runner\"},{\"os\":\"ubuntu-24.04\",\"cc\":\"clang\",\"runner\":\"c/build/otc_runner\"},{\"os\":\"macos-26\",\"cc\":\"clang\",\"runner\":\"c/build/otc_runner\"},{\"os\":\"windows-2022\",\"cc\":\"msvc\",\"runner\":\"c/build/Debug/otc_runner.exe\"}]' || '[{\"os\":\"windows-2022\",\"cc\":\"msvc\",\"runner\":\"c/build/Debug/otc_runner.exe\"}]') }}"
         }
       },
       "surfaces": [
