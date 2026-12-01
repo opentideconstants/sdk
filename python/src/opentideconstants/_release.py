@@ -1112,6 +1112,27 @@ class Release:
         matches = self._matcher(country, type, kind, source, source_type, include_flagged, include_fallback)
         return [e for e in self._entries if matches(e)]
 
+    def _hinted(self, entries, limit):
+        """entries as a list, told to a BGZF source with the reference station after each subordinate, so the
+        records the query reads come in few requests. The caller clears the hint (_unhint) when it is done."""
+        entries = list(entries)
+        hint = getattr(self._fh, "hint", None)
+        if hint is not None:
+            offsets = []
+            for e in entries:
+                e = e[-1] if isinstance(e, tuple) else e
+                offsets.append(e["offset"])
+                ref = self._by_id.get(e.get("reference_station_id"))
+                if ref is not None:
+                    offsets.append(ref["offset"])
+            hint(offsets, 64 if limit is None else max(8, min(64, 2 * limit)))
+        return entries
+
+    def _unhint(self):
+        hint = getattr(self._fh, "hint", None)
+        if hint is not None:
+            hint(())
+
     def stations(self, *, country=None, type=None, kind=None, source=None,  # noqa: A002
                  source_type=None, include_flagged=False, include_fallback=False) -> Tuple[Station, ...]:
         """Active stations matching every filter, ordered by station_id."""
@@ -1152,7 +1173,11 @@ class Release:
                 continue
             ranked.append((r, n, e["station_id"], e))
         ranked.sort(key=lambda x: x[:3])
-        return tuple(self._station_from_entry(e) for e in _first(limit, (x[3] for x in ranked), matches))
+        try:
+            ordered = self._hinted((x[3] for x in ranked), limit)
+            return tuple(self._station_from_entry(e) for e in _first(limit, ordered, matches))
+        finally:
+            self._unhint()
 
     def bbox(self, *, south, west, north, east, limit=None, country=None, type=None, kind=None,  # noqa: A002
              source=None, source_type=None, include_flagged=False, include_fallback=False) -> Tuple[Station, ...]:
@@ -1161,7 +1186,11 @@ class Release:
         matches = self._matcher(country, type, kind, source, source_type, include_flagged, include_fallback)
         inside = (e for e in self._entries if south <= e["lat"] <= north and (
             west <= e["lon"] <= east if west <= east else e["lon"] >= west or e["lon"] <= east))
-        return tuple(self._station_from_entry(e) for e in _first(limit, inside, matches))
+        try:
+            inside = self._hinted(inside, limit)
+            return tuple(self._station_from_entry(e) for e in _first(limit, inside, matches))
+        finally:
+            self._unhint()
 
     def _distances(self, lat, lon, radius_km, filters, limit=None):
         matches = self._matcher(**filters)
@@ -1186,7 +1215,7 @@ class Release:
             if radius_km is None or d <= radius_km:
                 hits.append((d, e["station_id"], e))
         hits.sort(key=lambda h: (h[0], h[1]))
-        return _first(limit, hits, lambda h: matches(h[2]))
+        return _first(limit, self._hinted(hits, limit), lambda h: matches(h[2]))
 
     def near(self, *, lat, lon, radius_km, limit=None, country=None, type=None, kind=None, source=None,  # noqa: A002
              source_type=None, include_flagged=False, include_fallback=False) -> Tuple[Nearby, ...]:
@@ -1194,20 +1223,26 @@ class Release:
         lon = _number("lon", lon, -180, 180)
         radius_km = _number("radius_km", radius_km, 0)
         limit = _limit(limit)
-        hits = self._distances(lat, lon, radius_km, dict(country=country, type=type, kind=kind, source=source,
-                                                         source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback),
-                               limit)
-        return tuple(Nearby(self._station_from_entry(h[2]), h[0]) for h in hits)
+        try:
+            hits = self._distances(lat, lon, radius_km, dict(country=country, type=type, kind=kind, source=source,
+                                                             source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback),
+                                   limit)
+            return tuple(Nearby(self._station_from_entry(h[2]), h[0]) for h in hits)
+        finally:
+            self._unhint()
 
     def nearest(self, *, lat, lon, max_km=None, country=None, type=None, kind=None, source=None,  # noqa: A002
                 source_type=None, include_flagged=False, include_fallback=False) -> Optional[Nearby]:
         lat = _number("lat", lat, -90, 90)
         lon = _number("lon", lon, -180, 180)
         max_km = _number("max_km", max_km, 0, allow_none=True)
-        hits = self._distances(lat, lon, max_km, dict(country=country, type=type, kind=kind, source=source,
-                                                      source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback),
-                               1)
-        return Nearby(self._station_from_entry(hits[0][2]), hits[0][0]) if hits else None
+        try:
+            hits = self._distances(lat, lon, max_km, dict(country=country, type=type, kind=kind, source=source,
+                                                          source_type=source_type, include_flagged=include_flagged, include_fallback=include_fallback),
+                                   1)
+            return Nearby(self._station_from_entry(hits[0][2]), hits[0][0]) if hits else None
+        finally:
+            self._unhint()
 
     def _own_station(self, station, what):
         """station, checked as attribution checks it: a Station that is an active station of this

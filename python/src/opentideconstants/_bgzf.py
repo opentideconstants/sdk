@@ -17,6 +17,10 @@ from ._errors import ChecksumError, FileError, InvalidReleaseError, OfflineError
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _ROW_KEYS = {"station_id", "offset", "length", "sha256", "bgzf_virtual_offset",
              "compressed_offset", "compressed_length", "block_count"}
+# A record read over the network brings at most this many uncached records that the running query will read next
+# (Source.hint), in multi-range requests; compressed spans closer than MERGE_GAP bytes are read as one range.
+BATCH_RECORDS = 64
+MERGE_GAP = 16 << 10
 
 
 def names(datestamp):
@@ -261,6 +265,7 @@ class Source:
         self.position = 0
         self.closed = False
         self.rows = {}
+        self.hint(())
         logical_starts = [logical for _, logical in pairs]
         station_rows = directory.get("stations")
         if not isinstance(station_rows, list) or len(station_rows) != len(entries):
@@ -294,6 +299,72 @@ class Source:
             self.rows[row["offset"]] = (row, row["offset"] - logical)
             seen.add(sid)
 
+    def hint(self, offsets, window=BATCH_RECORDS):
+        """The record offsets the running query reads, in order; () when no query runs. A network read of one of
+        them also reads up to window - 1 uncached ones after it, so a discovery query needs few requests."""
+        self._hint = tuple(o for o in offsets if o in self.rows)
+        self._hint_at = {}
+        for i, o in enumerate(self._hint):
+            self._hint_at.setdefault(o, i)
+        self._hint_cursor = 0
+        self._window = window
+
+    def _record_path(self, row):
+        return self.path.parent / "station-records" / (row["sha256"] + ".json")
+
+    def _following(self, row):
+        """The uncached hinted rows after row (or after the last hinted read), at most window - 1 of them."""
+        at = self._hint_at.get(row["offset"])
+        if at is None:
+            at = self._hint_cursor
+        else:
+            self._hint_cursor = at
+        out, seen = [], {row["offset"]}
+        for offset in self._hint[at:]:
+            if len(out) + 1 >= self._window:
+                break
+            if offset in seen:
+                continue
+            seen.add(offset)
+            other = self.rows[offset][0]
+            if not self._record_path(other).is_file():
+                out.append(other)
+        return out
+
+    def _fetch(self, row):
+        """The compressed span of row. The uncached hinted records after it come in the same requests; each is
+        checked as a single read is and cached. One that fails its check is not cached: the read that needs it
+        fetches it again and raises."""
+        from ._cache import atomic_write, ensure_dir
+        batch = [row] + self._following(row) if self.cache_records else [row]
+        if len(batch) == 1:
+            return self.http.range(self.url, row["compressed_offset"], row["compressed_length"], self.total)
+        merged = []
+        for r in sorted(batch, key=lambda r: r["compressed_offset"]):
+            start, end = r["compressed_offset"], r["compressed_offset"] + r["compressed_length"]
+            if merged and start <= merged[-1][1] + MERGE_GAP:
+                merged[-1][1] = max(merged[-1][1], end)
+            else:
+                merged.append([start, end])
+        got = self.http.ranges(self.url, [(a, b - a) for a, b in merged], self.total)
+        starts = [a for a, _ in merged]
+
+        def span(r):
+            a = merged[bisect.bisect_right(starts, r["compressed_offset"]) - 1][0]
+            return got[a][r["compressed_offset"] - a:r["compressed_offset"] - a + r["compressed_length"]]
+
+        for other in batch[1:]:
+            _, skip = self.rows[other["offset"]]
+            try:
+                data = decode_blocks(span(other), skip, other["length"], other["block_count"])
+            except (ChecksumError, InvalidReleaseError):
+                continue
+            path = self._record_path(other)
+            if hashlib.sha256(data).hexdigest() == other["sha256"] and not path.is_file():
+                ensure_dir(path.parent)
+                atomic_write(path, data)
+        return span(row)
+
     def seek(self, offset):
         if self.closed:
             raise ValueError("closed BGZF source")
@@ -306,7 +377,7 @@ class Source:
         if length != row["length"]:
             raise InvalidReleaseError("BGZF source requires an exact authenticated record span")
         from ._cache import atomic_write, ensure_dir, lock_dir
-        record_path = self.path.parent / "station-records" / (row["sha256"] + ".json")
+        record_path = self._record_path(row)
         def cached():
             if not record_path.is_file():
                 return None
@@ -337,7 +408,7 @@ class Source:
             elif self.offline or self.http is None:
                 raise OfflineError(f"offline, and station {row['station_id']} is not in the cache")
             else:
-                compressed = self.http.range(self.url, row["compressed_offset"], row["compressed_length"], self.total)
+                compressed = self._fetch(row)
             data = decode_blocks(compressed, skip, length, row["block_count"])
             if hashlib.sha256(data).hexdigest() != row["sha256"]:
                 raise ChecksumError("BGZF station record checksum does not match", expected=row["sha256"],
