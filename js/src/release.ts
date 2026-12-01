@@ -131,9 +131,10 @@ export interface ReleaseHeader {
 export interface StationSource {
     doc(entry: IndexEntry, position: number): JsonObject;
     close(): void;
-    /** The record offsets the running query reads, in order ([] when no query runs): a source that reads records
-     * over the network reads up to `window` of them together. */
-    hint?(offsets: readonly number[], window: number): void;
+    /** The record offsets the running query reads, in order ([] when it is done): a source that reads records
+     * over the network reads up to `window` of them together. Returns the hint, whose window the query narrows as
+     * it finds stations. */
+    hint?(offsets: readonly number[], window: number): { window: number } | undefined;
 }
 
 /**
@@ -1604,6 +1605,12 @@ get historicalOffsetsPolicy()
         }
         return paths;
     }
+    /** The filters that the index alone decides: false means #matches is false without reading a record. */
+    #indexMatches(e: IndexEntry, f: CheckedFilters, family?: PublicStationQuery["family"]): boolean {
+        if (f.country !== null && e.country !== f.country || f.type !== null && en(e.type,STATION_TYPE_VALUES) !== f.type || f.kind !== null && en(e.kind,KINDS) !== f.kind) return false;
+        return family === undefined || e.kind === family || family === "current" && e.kind === null;
+    }
+
     #matches(e: IndexEntry, f: CheckedFilters, family?: PublicStationQuery["family"]): boolean {
         if (f.country !== null && e.country !== f.country || f.type !== null && en(e.type,STATION_TYPE_VALUES) !== f.type || f.kind !== null && en(e.kind,KINDS) !== f.kind) return false;
         const sourceMatches = (cs: StoredSet | JsonObject) => (f.source === null || cs.source === f.source)
@@ -1926,24 +1933,32 @@ get historicalOffsetsPolicy()
     #eligiblePage<T>(ordered: Iterable<T>, entry: (item: T) => IndexEntry, f: CheckedFilters,
         offset: number, limit: number | null, family?: PublicStationQuery["family"]): T[] {
         const page: T[] = [];
+        // A batch is at most what the page can still use: the stations it skips and the stations it takes.
+        const window = () => limit === null ? 64 : Math.max(1, Math.min(64, offset + limit - page.length));
+        let hint: { window: number } | undefined;
         if (this.#source.hint) {
-            // the candidates' records, each subordinate's reference station after it, so they come in few requests
+            // the records of the candidates that pass the index-only filters, each subordinate's reference station
+            // after it, so they come in few requests
             const items = [...ordered], offsets: number[] = [];
             for (const item of items) {
-                const e = entry(item), reference = e.reference_station_id === null ? undefined : this.#byId.get(e.reference_station_id);
+                const e = entry(item);
+                if (!this.#indexMatches(e, f, family)) continue;
+                const reference = e.reference_station_id === null ? undefined : this.#byId.get(e.reference_station_id);
                 offsets.push(e.offset);
                 if (reference) offsets.push(reference.offset);
             }
-            this.#source.hint(offsets, limit === null ? 64 : Math.max(8, Math.min(64, 2 * limit)));
+            hint = this.#source.hint(offsets, window());
             ordered = items;
         }
         for (const item of ordered) {
             if (!this.#matches(entry(item), f, family)) continue;
             if (offset > 0) {
                 offset--;
+                if (hint) hint.window = window();
                 continue;
             }
             page.push(item);
+            if (hint) hint.window = window();
             if (page.length === limit) break;
         }
         return page;

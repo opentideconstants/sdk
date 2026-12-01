@@ -31,6 +31,8 @@ function member(bytes) {
     return Buffer.concat([header, compressed, footer]);
 }
 
+let fixtureRows = [];
+
 /** The good fixture as a BGZF release with one member per JSONL line, and a pointer to it: {name: bytes}. */
 function assets() {
     const logical = fs.readFileSync(new URL(`${stem}.jsonl`, good)), meta = fs.readFileSync(new URL(`${stem}.meta.json`, good));
@@ -45,6 +47,7 @@ function assets() {
             bgzf_virtual_offset: String(physical * 65536), compressed_offset: physical, compressed_length: m.length, block_count: 1 });
         members.push(m); physical += m.length;
     }
+    fixtureRows = rows;
     const archive = Buffer.concat(members), gzi = Buffer.alloc(8 + 16 * pairs.length);
     gzi.writeBigUInt64LE(BigInt(pairs.length), 0);
     pairs.forEach(([c, u], i) => { gzi.writeBigUInt64LE(BigInt(c), 8 + 16 * i); gzi.writeBigUInt64LE(BigInt(u), 16 + 16 * i); });
@@ -168,6 +171,74 @@ test('a corrupt record that the query needs is a checksum error', async () => {
         assert.deepEqual(records(cacheDir), []);
     });
 });
+
+/** The station ids of one archive request's ranges. */
+const ids = range => range.slice(6).split(',').map(span => fixtureRows.find(row => row.compressed_offset === Number(span.split('-')[0])).station_id);
+
+test('a reference station comes with its subordinate', async () => {
+    await withServer('multipart', async ({ baseUrl, cacheDir, requests }) => {
+        const client = await OpenTideConstants.open({ baseUrl, cacheDir });
+        try { assert.deepEqual(client.near({ lat: 37.772, lon: -122.3, radiusKm: 1 }).map(h => h.station.station_id), ['OTC-T-0003']); }
+        finally { client.close(); }
+        // OTC-T-0003 is a subordinate of OTC-T-0001, 15 km away, whose record its station reads
+        assert.deepEqual(requests().map(r => ids(r.range)), [['OTC-T-0001', 'OTC-T-0003']]);
+    });
+});
+
+test('a batch holds only what the query can use', async () => {
+    await withServer('multipart', async ({ baseUrl, cacheDir, requests }) => {
+        const client = await OpenTideConstants.open({ baseUrl, cacheDir });
+        try {
+            assert.equal(client.nearest({ lat: 21.3, lon: -157.9 }).station.station_id, 'OTC-T-0020');
+            assert.deepEqual(requests().map(r => ids(r.range)), [['OTC-T-0020']]);
+            const before = requests().length;
+            assert.deepEqual(client.bbox({ ...world, country: 'NOR' }).map(s => s.station_id), ['OTC-T-0006', 'OTC-T-0011']);
+            assert.deepEqual(requests().slice(before).map(r => ids(r.range)), [['OTC-T-0006', 'OTC-T-0011']]);
+        } finally { client.close(); }
+    });
+});
+
+// Transport: a file served for Range requests. mode: "shuffled" (the parts in reverse order), "omit" (the last part
+// left out), "extra" (a part that was not asked for first), "oversized" (one part from the first start to the last
+// end), "refuse" (416), "merged" (one 206 part, not multipart, that covers every span). A single Range is always
+// answered correctly.
+const DATA = Buffer.alloc(102400, 0).map((_, i) => i % 256);
+const SPANS = [[100, 50], [40000, 60], [80000, 70]];
+
+async function readSpans(mode, spans = SPANS) {
+    const { ranges } = await import('../dist/node.js');
+    const { createServer } = await import('node:http');
+    const seen = [], total = DATA.length;
+    const server = createServer((req, res) => {
+        seen.push(req.headers.range);
+        const asked = req.headers.range.slice(6).split(',').map(s => s.split('-').map(Number));
+        const send = (status, headers, body) => res.writeHead(status, { ...headers, 'Content-Length': body.length }).end(body);
+        if (asked.length === 1) return send(206, { 'Content-Range': `bytes ${asked[0][0]}-${asked[0][1]}/${total}` }, DATA.subarray(asked[0][0], asked[0][1] + 1));
+        if (mode === 'refuse') return send(416, { 'Content-Range': `bytes */${total}` }, Buffer.alloc(0));
+        const [a, b] = [asked[0][0], asked[asked.length - 1][1]];
+        if (mode === 'merged') return send(206, { 'Content-Range': `bytes ${a}-${b}/${total}` }, DATA.subarray(a, b + 1));
+        const parts = mode === 'oversized' ? [[a, b]] : mode === 'shuffled' ? [...asked].reverse() : mode === 'omit' ? asked.slice(0, -1) : [[total - 10, total - 1], ...asked];
+        send(206, { 'Content-Type': 'multipart/byteranges; boundary=b' }, Buffer.concat([...parts.map(([x, y]) =>
+            Buffer.concat([Buffer.from(`\r\n--b\r\nContent-Range: bytes ${x}-${y}/${total}\r\n\r\n`), DATA.subarray(x, y + 1)])), Buffer.from('\r\n--b--\r\n')]));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+        const got = await ranges(`http://127.0.0.1:${server.address().port}/f`, { headers: { 'User-Agent': 'test' } }, spans, total);
+        assert.deepEqual(new Map(got.map(([s, bytes]) => [s, Buffer.from(bytes).toString('hex')])),
+            new Map(spans.map(([s, n]) => [s, DATA.subarray(s, s + n).toString('hex')])));
+        return seen;
+    } finally { server.close(); }
+}
+
+test('transport: parts out of order', async () => assert.equal((await readSpans('shuffled')).length, 1));
+test('transport: a part left out is read alone', async () => assert.deepEqual((await readSpans('omit')).slice(1), ['bytes=80000-80069']));
+test('transport: a part not asked for is ignored', async () => assert.equal((await readSpans('extra')).length, 1));
+test('transport: an oversized answer falls back to single ranges', async () =>
+    assert.deepEqual((await readSpans('oversized')).slice(1).sort(), ['bytes=100-149', 'bytes=40000-40059', 'bytes=80000-80069']));
+test('transport: a refused multi-range falls back to single ranges', async () => assert.equal((await readSpans('refuse')).length, 4));
+test('transport: one part that covers every span', async () =>
+    assert.equal((await readSpans('merged', [[100, 50], [200, 60], [300, 70]])).length, 1));
 
 test('multipart/byteranges parts and bad bodies', async () => {
     const { multipartByteranges } = await import('../dist/node.js');

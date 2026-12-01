@@ -530,7 +530,7 @@ const MAX_REDIRECTS = 5;
  * One GET that follows up to 5 redirects. A 6th redirect, a redirect from https to http and a
  * redirect with no usable Location are network errors.
  */
-type Transfer = { range?: { start: number; length: number; total: number }; multi?: { limit: number }; sink?: number; size?: number | null };
+type Transfer = { range?: { start: number; length: number; total: number }; multi?: { limit: number; oversized?: boolean }; sink?: number; size?: number | null };
 async function nodeGet(url: string, o: HttpOptions, transfer?: Transfer): Promise<HttpResponse> {
     let current = url;
     // decided by the URL asked for, not the redirect hop: a CDN may send the .gz from a URL with no suffix
@@ -669,6 +669,11 @@ function nodeGetOnce(url: string, o: HttpOptions, keepGz: boolean, transfer?: Tr
             res.on("data", (c: Buffer) => {
                 received += c.length;
                 const bound = range?.length ?? multi?.limit ?? transfer?.size;
+                if (multi && received > multi.limit) {
+                    // more than the spans asked for (a server that merged them with the bytes between): left
+                    // unread, and the caller reads each span alone
+                    multi.oversized = true; finish(null, { status: 206, header, body: new Uint8Array() }); res.destroy(); return;
+                }
                 if (bound != null && received > bound) { res.destroy(); finish(fail('response exceeds expected size')); return; }
                 if (transfer?.sink !== undefined) {
                     try {
@@ -802,19 +807,21 @@ export function multipartByteranges(body: Uint8Array, contentType: string, total
     }
 }
 
-/** The parts of one multi-range answer, or [] when the server did not answer 206. */
+/** The parts of one multi-range answer, or [] when the server did not answer 206 or sent more bytes than the spans
+ * and their part headers need. */
 async function multiRange(url: string, options: HttpOptions, spans: readonly [number, number][], total: number): Promise<[number, Uint8Array][]> {
     const header = `bytes=${spans.map(([s, n]) => `${s}-${s + n - 1}`).join(',')}`;
     const limit = spans.reduce((sum, [, n]) => sum + n, 0) + 256 * spans.length + 1024;
     let response: HttpResponse;
+    const multi: { limit: number; oversized?: boolean } = { limit };
     try {
-        response = await nodeTransfer(url, { ...options, headers: { ...options.headers, Range: header, 'Accept-Encoding': 'identity' } }, { multi: { limit } });
+        response = await nodeTransfer(url, { ...options, headers: { ...options.headers, Range: header, 'Accept-Encoding': 'identity' } }, { multi });
     } catch (error) {
         // a 4xx other than 429: the server refuses this request, not each span
         if (error instanceof NetworkError && error.status !== null && error.status >= 400 && error.status < 500 && error.status !== 429) return [];
         throw error;
     }
-    if (response.status !== 206) return [];
+    if (response.status !== 206 || multi.oversized) return [];
     const type = response.header('content-type') ?? '';
     if (!type.toLowerCase().startsWith('multipart/byteranges')) {
         const span = contentRange(response.header('content-range'), total);

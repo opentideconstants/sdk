@@ -263,19 +263,23 @@ export function loadBgzf(ctx: Ctx, node: NodeMod, verified: Verified, d: string,
     const archiveRow = verified.files[n.archive];
     const local = archiveRow?.sha256 === source.archive_sha256 && archiveRow.size === source.archive_size && node.statSize(archivePath) === source.archive_size ? node.openLineReader(archivePath) : null;
     let closed = false;
-    let hinted: number[] = [], hintAt = new Map<number, number>(), hintCursor = 0, hintWindow = BATCH_RECORDS;
+    // The running query's hint. Queries are synchronous, so one query runs at a time.
+    let current: { offsets: number[]; at: Map<number, number>; cursor: number; window: number } | undefined;
     const hint = (offsets: readonly number[], window: number) => {
-        hinted = offsets.filter(o => source.spans.has(o)); hintAt = new Map(); hintCursor = 0; hintWindow = window;
-        hinted.forEach((o, i) => { if (!hintAt.has(o)) hintAt.set(o, i); });
+        const kept = offsets.filter(o => source.spans.has(o)), at = new Map<number, number>();
+        kept.forEach((o, i) => { if (!at.has(o)) at.set(o, i); });
+        current = kept.length ? { offsets: kept, at, cursor: 0, window } : undefined;
+        return current;
     };
     const recordPathOf = (span: RecordSpan) => node.nodePath.join(dir, 'station-records', `${span.sha256}.json`);
     // The uncached hinted records after span (or after the last hinted read), at most window - 1 of them.
     const following = (span: RecordSpan): RecordSpan[] => {
-        const at = hintAt.get(span.offset);
-        if (at !== undefined) hintCursor = at;
+        if (!current) return [];
+        const at = current.at.get(span.offset);
+        if (at !== undefined) current.cursor = at;
         const out: RecordSpan[] = [], seen = new Set([span.offset]);
-        for (const offset of hinted.slice(at ?? hintCursor)) {
-            if (out.length + 1 >= hintWindow) break;
+        for (const offset of current.offsets.slice(at ?? current.cursor)) {
+            if (out.length + 1 >= current.window) break;
             if (seen.has(offset)) continue;
             seen.add(offset);
             const other = source.spans.get(offset)!;
