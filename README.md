@@ -5,7 +5,6 @@ Client libraries for [OpenTideConstants](https://opentideconstants.org), an open
 0.1.0 is the first release of the Ruby, Python and TypeScript/JavaScript packages. Install one with `gem install opentideconstants`, `pip install opentideconstants` or `npm install opentideconstants`. The earlier `0.0.0` packages only reserved the name. The C, Swift and Kotlin SDKs build from this repository.
 
 - `ruby/`, `python/`, `js/`, `c/`, `swift/`: SDK source code and language-specific documentation.
-- `.github/workflows/placeholder-pypi.yml`: publishes the Python placeholder with PyPI trusted publishing (run it by hand).
 
 Code licence: MIT. The MIT licence covers the SDK code only, not the data. Each constant set carries its own licence, taken from the terms of its source. Some sets are for non-commercial use only (for example CHS IWLS, GESLA `-nc`, UHSLC and Bureau of Meteorology prediction sets). Some are labelled licence-reading fallbacks that the SDKs' strict commercial mode excludes. See https://opentideconstants.org/about/#licence.
 
