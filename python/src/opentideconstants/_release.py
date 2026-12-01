@@ -1342,7 +1342,8 @@ class Release:
         return tuple(self.station(s) for s in sorted(self._subs.get(station.station_id, ())))
 
     def attribution(self, stations: Optional[Sequence[Station]] = None) -> str:
-        """The CC BY 4.0 attribution text for what an app shows."""
+        """The attribution text for what an app shows: "Tidal constants: OpenTideConstants {D}, {ident}.", then the
+        per-set licences (Sources) and the non-commercial notice. The header states no licence for the data."""
         self._check_open()
         _validate_attribution_container(stations)
         stations = None if stations is None else list(stations)

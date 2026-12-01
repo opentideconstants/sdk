@@ -2082,9 +2082,10 @@ get historicalOffsetsPolicy()
     }
 
     /**
-     * The CC BY 4.0 attribution text for the given stations, or for the whole release. An empty list is the
-     * whole release. A station that is not an active Station of this release (null, unknown, removed, from another
-     * release) is invalid_argument, never skipped.
+     * The attribution text for the given stations, or for the whole release: "Tidal constants: OpenTideConstants
+     * {D}, {ident}.", then the per-set licences (Sources) and the non-commercial notice. The header states no licence
+     * for the data. An empty list is the whole release. A station that is not an active Station of this release
+     * (null, unknown, removed, from another release) is invalid_argument, never skipped.
      */
     attribution(stations?: readonly (Station | null)[] | null): string {
         this.#open();
@@ -2120,7 +2121,7 @@ get historicalOffsetsPolicy()
         const seen = new Set<string>();
         for (const id of [...ids].sort(cmp)) {
             const l = this.licence(id);
-            // the load checks every licence reference; a licence missing here is never dropped from the CC BY text
+            // the load checks every licence reference; a licence missing here is never dropped from the attribution text
             if (!l) throw new InvalidReleaseError(`licence ${id} does not resolve`);
             if (l.provider === null) {
                 // no provider: the attribution alone, never merged with another entry

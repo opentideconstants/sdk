@@ -231,7 +231,10 @@ class OpenTideConstants
             "OpenTideConstants contributors (#{@datestamp[0, 4]}). OpenTideConstants, release #{@datestamp} [Data set]. #{link}#{version}"
         end
 
-        # The CC BY 4.0 attribution text for what an app shows. With
+        # The attribution text for what an app shows: "Tidal constants:
+        # OpenTideConstants {D}, {ident}.", then the per-set licences
+        # (Sources) and the non-commercial notice. The header states no
+        # licence for the data. With
         # no stations, or an empty list, every licence in the release. A
         # Station that is not one of this release's is invalid_argument, never
         # skipped. A licence with no provider prints its attribution
