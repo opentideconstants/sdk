@@ -344,10 +344,20 @@ jobs:
         run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: '24' }
+      # npm refuses even a dry run over an existing version; then rehearse on a copy versioned VERSION-dry-run.
       - name: npm publish --dry-run
         run: |
           npm install --global npm@11.21.2
-          npm publish "packages/npm/opentideconstants-$VERSION.tgz" --dry-run --access public
+          tgz="packages/npm/opentideconstants-$VERSION.tgz"
+          if npm view "opentideconstants@$VERSION" version >/dev/null 2>&1; then
+            echo "::notice::npm already has $VERSION; the dry run uses a copy versioned $VERSION-dry-run"
+            rehearsal="$RUNNER_TEMP/npm-rehearsal"
+            mkdir -p "$rehearsal"
+            tar -xzf "$tgz" -C "$rehearsal"
+            (cd "$rehearsal/package" && npm pkg set version="$VERSION-dry-run" && npm publish --dry-run --ignore-scripts --access public --tag dry-run)
+          else
+            npm publish "$tgz" --dry-run --access public
+          fi
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with: { python-version: '3.12' }
       - name: twine check
