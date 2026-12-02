@@ -31,7 +31,7 @@ from ._models import FileInfo, Nearby, ReleaseInfo, Station, Tombstone, UpdateRe
 from ._release import (SUPPORTED_FORMAT_MAJORS, SUPPORTED_FORMAT_VERSION, Release, _read_bytes, check_json_sha256,
                        file_sha256, load_document, meta_path_for, readable, version_key)
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 SDK = f"opentideconstants-python/{__version__}"
 DEFAULT_BASE_URL = "https://data.opentideconstants.org/"
 FORMAT_EXT = {"json": ".json", "json.gz": ".json.gz", "jsonl": ".jsonl"}

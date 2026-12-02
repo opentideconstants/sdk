@@ -158,8 +158,8 @@ def test_c_version_define_with_spaces_after_the_hash(tree):
 def test_c_version_define_with_a_different_version_and_spaces_after_the_hash(tree):
     h = tree / "c/include/opentideconstants.h"
     text = h.read_text(encoding="utf-8")
-    assert '#define OTC_VERSION "0.1.0"' in text
-    h.write_text(text.replace('#define OTC_VERSION "0.1.0"', '#  define OTC_VERSION "0.2.0"', 1), encoding="utf-8")
+    assert '#define OTC_VERSION "0.1.1"' in text
+    h.write_text(text.replace('#define OTC_VERSION "0.1.1"', '#  define OTC_VERSION "0.2.0"', 1), encoding="utf-8")
     assert_fails(tree, "c", "'0.2.0'")
 
 

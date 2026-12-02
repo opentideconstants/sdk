@@ -5,8 +5,7 @@ It targets JVM 11 or later and Android API 26 or later.
 
 ## Install from Maven Central
 
-Available once published: version 0.1.0 is not on Maven Central yet.
-After it is published, add the coordinates to a JVM or Android Gradle project:
+Add the coordinates to a JVM or Android Gradle project:
 
 ```kotlin
 repositories {
@@ -14,11 +13,11 @@ repositories {
 }
 
 dependencies {
-    implementation("org.opentideconstants:opentideconstants:0.1.0")
+    implementation("org.opentideconstants:opentideconstants:0.1.1")
 }
 ```
 
-Until then, install from this checkout.
+To build an unreleased version, install from this checkout.
 
 ## Install from this checkout
 
@@ -41,7 +40,7 @@ repositories {
 }
 
 dependencies {
-    implementation("org.opentideconstants:opentideconstants:0.1.0")
+    implementation("org.opentideconstants:opentideconstants:0.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 }
 ```

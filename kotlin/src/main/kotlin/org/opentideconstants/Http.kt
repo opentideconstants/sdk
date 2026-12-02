@@ -23,7 +23,7 @@ import kotlin.math.max
 /** Bounded HTTP primitives shared by local transport consumers. */
 internal object Http {
     internal data class Response(val bytes: ByteArray, val status: Int, val etag: String?)
-    private const val AGENT = "opentideconstants-kotlin/0.1.0 (+https://opentideconstants.org)"
+    private const val AGENT = "opentideconstants-kotlin/0.1.1 (+https://opentideconstants.org)"
     private val retryStatuses = setOf(408, 429, 500, 502, 503, 504)
 
     fun validateCaFile(path: String) {
