@@ -19,6 +19,11 @@ module ReleasePackages
     MANIFEST = 'release-manifest.json'.freeze
     SUMS = 'SHA256SUMS'.freeze
     VERSION_PATTERN = /\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z/
+    # Sonatype asks direct clients for a tool-specific User-Agent (central.sonatype.org/faq/429-tooling-provider/).
+    USER_AGENT = 'opentideconstants-release (+https://github.com/opentideconstants/sdk)'.freeze
+
+    # Maven Central answered 429 and no independent source settled the question: nothing may be concluded.
+    class RateLimited < StandardError; end
 
     module_function
 
@@ -91,19 +96,23 @@ module ReleasePackages
         fail!('SHA256SUMS disagrees with the manifest') unless sums == recorded.transform_values { |entry| entry.fetch('sha256') }
     end
 
-    # Registries rate-limit shared CI addresses (Maven Central answers 429): retry 429 and 5xx with backoff.
-    def get(url, attempts: 8)
+    # Registries rate-limit shared CI addresses (Maven Central answers 429): retry 429 and 5xx with backoff,
+    # waiting at least as long as Retry-After asks. With rate_limited_ok, a 429 that outlasts the retries
+    # is returned to the caller instead of failing the run.
+    def get(url, attempts: 8, rate_limited_ok: false)
         uri = URI(url)
         attempts.times do |attempt|
             response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https', open_timeout: 20, read_timeout: 60) do |http|
                 request = Net::HTTP::Get.new(uri)
-                request['User-Agent'] = 'opentideconstants-release'
+                request['User-Agent'] = USER_AGENT
                 request['Cache-Control'] = 'no-cache'
                 http.request(request)
             end
             return response unless response.code == '429' || response.code.start_with?('5')
+            return response if rate_limited_ok && response.code == '429' && attempt == attempts - 1
             break if attempt == attempts - 1
-            delay = [Integer(response['Retry-After'] || 0, exception: false) || 0, 5 * 2**attempt].max.clamp(1, 120)
+            retry_after = (Integer(response['Retry-After'] || 0, exception: false) || 0).clamp(0, 300)
+            delay = [retry_after, (5 * 2**attempt).clamp(1, 120)].max
             puts "GET #{url}: HTTP #{response.code}; retrying in #{delay}s"
             sleep delay
         end
@@ -115,6 +124,15 @@ module ReleasePackages
         return nil if response.code == '404'
         fail!("GET #{url}: HTTP #{response.code}") unless response.code == '200'
         JSON.parse(response.body)
+    end
+
+    # The Central search index (separate from the repo1 CDN that blocks CI IPs): true only when it lists no such version.
+    # The index can trail a fresh publication; the Portal still refuses to publish an existing version again.
+    def maven_search_lists_none?(version)
+        group, artifact = MAVEN_GROUP_PATH.tr('/', '.').match(/\A(.+)\.([^.]+)\z/).captures
+        query = URI.encode_www_form(q: "g:#{group} AND a:#{artifact} AND v:#{version}", core: 'gav', rows: 1, wt: 'json')
+        document = get_json("https://central.sonatype.com/solrsearch/select?#{query}")
+        document&.dig('response', 'numFound') == 0
     end
 
     # Returns nil when the version is absent; otherwise { local path => [expected, actual] } per file.
@@ -141,8 +159,23 @@ module ReleasePackages
             return nil unless document
             { paths.first => [Digest::SHA256.file(paths.first).hexdigest, document['sha']] }
         when 'maven'
-            states = paths.to_h do |path|
-                response = get("https://repo1.maven.org/maven2/#{MAVEN_GROUP_PATH}/#{version}/#{File.basename(path)}")
+            # Maven Central blocks some shared CI egress IPs outright: every path answers 429 ("Your ip has
+            # exceeded rate limits") for longer than any retry, whatever the User-Agent or method. So retry
+            # briefly, then let an independent source decide. A 429 alone never reads as "not published".
+            # The block covers the whole IP, so the first file that stays 429 settles it for the rest.
+            responses = {}
+            paths.each do |path|
+                responses[path] = get("https://repo1.maven.org/maven2/#{MAVEN_GROUP_PATH}/#{version}/#{File.basename(path)}", attempts: 4, rate_limited_ok: true)
+                break if responses[path].code == '429'
+            end
+            if responses.values.any? { |response| response.code == '429' }
+                if responses.values.none? { |response| response.code == '200' } && maven_search_lists_none?(version)
+                    puts "::notice::Maven Central answers HTTP 429 to this runner; the Central search index lists no #{NAME} #{version}"
+                    return nil
+                end
+                raise RateLimited, "Maven Central answers HTTP 429 to this runner and the search index does not confirm #{version} is absent"
+            end
+            states = responses.to_h do |path, response|
                 remote = case response.code
                          when '200' then Digest::SHA256.hexdigest(response.body)
                          when '404' then nil
@@ -174,7 +207,11 @@ module ReleasePackages
     # Sets the step output published=true|false. A published version with other bytes fails,
     # unless --report-only (dry run, where rebuilt bytes may legitimately differ).
     def probe(registry, dir, version, report_only)
-        states = registry_state(dir, version, registry)
+        states = begin
+            registry_state(dir, version, registry)
+        rescue RateLimited => e
+            fail!(e.message)
+        end
         if states.nil?
             puts "#{registry}: #{NAME} #{version} is not published"
             output('published', 'false')
@@ -196,7 +233,13 @@ module ReleasePackages
     def readback(registry, dir, version, minutes)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + minutes * 60
         loop do
-            states = registry_state(dir, version, registry)
+            # Readback needs the bytes themselves: a rate-limited runner keeps waiting, and fails at the deadline.
+            states = begin
+                registry_state(dir, version, registry)
+            rescue RateLimited => e
+                puts e.message
+                nil
+            end
             complete = states && states.values.none? { |_, remote| remote.nil? }
             if complete
                 fail!("#{registry}: published bytes differ from the release manifest") unless report(registry, states)
