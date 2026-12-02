@@ -1,5 +1,25 @@
 # OpenTideConstants for Swift
 
+## Install
+
+Add the package to your `Package.swift` with Swift Package Manager:
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/opentideconstants/sdk", from: "0.1.0"),
+],
+targets: [
+    .target(name: "MyApp", dependencies: [
+        .product(name: "OpenTideConstants", package: "sdk"),
+    ]),
+]
+```
+
+In Xcode, use File > Add Package Dependencies and enter the same URL. The
+package needs macOS 12 or iOS 15 and a Swift 6.3 or later toolchain.
+
+## Usage
+
 Find stations inside inclusive latitude and longitude bounds with `bbox` on
 `OpenTideConstants` or a held `Release`. Results use station-ID order and the
 existing discovery filters. Apply `limit` after filtering; omit it for all matches.
