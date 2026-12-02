@@ -55,10 +55,10 @@ extern "C" {
 #endif
 
 /* The library version. MAJOR/MINOR/PATCH are the parts of OTC_VERSION. */
-#define OTC_VERSION "0.1.0"
+#define OTC_VERSION "0.1.1"
 #define OTC_VERSION_MAJOR 0
 #define OTC_VERSION_MINOR 1
-#define OTC_VERSION_PATCH 0
+#define OTC_VERSION_PATCH 1
 /* Changes only with a breaking ABI change (and with the soname major). */
 #define OTC_ABI_VERSION 1
 /* The format major this library reads (SUPPORTED_FORMAT_MAJORS = [1]). */

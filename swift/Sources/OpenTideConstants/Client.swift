@@ -738,7 +738,7 @@ internal struct ClientIO:@unchecked Sendable {
         let loaded=try read(directory.appendingPathComponent(mode == .stream ? jsonl:json),files:metadata,from:.download)
         let doc=loaded.release.meta
         let doi=entry?["zenodo_version_doi"].string ?? previous?["zenodo_version_doi"].string
-        let marker:[String:JSONValue]=["files":.object(verified),"datestamp":.string(stamp),"by":.string("opentideconstants-swift/0.1.0"),"verified_at":.string(ISO8601DateFormatter().string(from:Date())),"format_version":doc["format_version"],"min_reader_version":doc["release"]["min_reader_version"],"zenodo_version_doi":doi.map(JSONValue.string) ?? .null]
+        let marker:[String:JSONValue]=["files":.object(verified),"datestamp":.string(stamp),"by":.string("opentideconstants-swift/0.1.1"),"verified_at":.string(ISO8601DateFormatter().string(from:Date())),"format_version":doc["format_version"],"min_reader_version":doc["release"]["min_reader_version"],"zenodo_version_doi":doi.map(JSONValue.string) ?? .null]
         do {
             try Cache.atomic(shaBytes,directory.appendingPathComponent("OTC_\(stamp).sha256"))
             try Cache.atomic(JSONValue.object(marker).data(),directory.appendingPathComponent(".verified"))
@@ -767,7 +767,7 @@ internal struct ClientIO:@unchecked Sendable {
         let local=try cache.fileOK(stamp,archive,.object(verified[archive]?.object ?? [:]))
         let release=try Reader.loadBGZF(directory,stamp:stamp,rows:rows,files:files,io:self,archiveURL:url(archive,entry:entry),localArchive:local ? archivePath:nil)
         let doi=entry?["zenodo_version_doi"].string ?? previous?["zenodo_version_doi"].string
-        let marker:JSONValue = .object(["files":.object(verified),"datestamp":.string(stamp),"by":.string("opentideconstants-swift/0.1.0"),"verified_at":.string(ISO8601DateFormatter().string(from:Date())),"format_version":release.meta["format_version"],"min_reader_version":release.meta["release"]["min_reader_version"],"zenodo_version_doi":doi.map(JSONValue.string) ?? .null])
+        let marker:JSONValue = .object(["files":.object(verified),"datestamp":.string(stamp),"by":.string("opentideconstants-swift/0.1.1"),"verified_at":.string(ISO8601DateFormatter().string(from:Date())),"format_version":release.meta["format_version"],"min_reader_version":release.meta["release"]["min_reader_version"],"zenodo_version_doi":doi.map(JSONValue.string) ?? .null])
         do { try Cache.atomic(shaBytes,directory.appendingPathComponent("OTC_\(stamp).sha256"));try Cache.atomic(marker.data(),directory.appendingPathComponent(".verified")) }
         catch { release.close();throw error }
         release.zenodoVersionDoi=doi

@@ -79,7 +79,7 @@ A runner is a small program in the SDK's own language. It may call **only the pu
 **Hello.** The first line the runner writes, before it reads anything:
 
 ```json
-{"hello": {"runner": "python", "version": "0.1.0", "features": ["fs", "fetch", "json", "eager", "stream"]}}
+{"hello": {"runner": "python", "version": "0.1.1", "features": ["fs", "fetch", "json", "eager", "stream"]}}
 ```
 
 | Feature | Meaning |

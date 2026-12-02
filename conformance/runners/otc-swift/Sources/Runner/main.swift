@@ -194,7 +194,7 @@ private enum HeldPrediction {
         .object(["reference_station_id": plain(value.referenceStationId), "time_offset_high_min": plain(value.timeOffsetHighMin), "time_offset_low_min": plain(value.timeOffsetLowMin), "height_offset_high": plain(value.heightOffsetHigh), "height_offset_low": plain(value.heightOffsetLow), "height_adjusted_type": plain(value.heightAdjustedType), "licence_id": plain(value.licenceId)])
     }
     static func main() async {
-        emit(.object(["hello": .object(["runner": .string("swift"), "version": .string("0.1.0"), "features": .array(["fs", "fetch", "json", "eager", "stream", "predict", "prediction_units", "station_bbox", "localtime_module", "localtime"].map(JSONValue.string))])]))
+        emit(.object(["hello": .object(["runner": .string("swift"), "version": .string("0.1.1"), "features": .array(["fs", "fetch", "json", "eager", "stream", "predict", "prediction_units", "station_bbox", "localtime_module", "localtime"].map(JSONValue.string))])]))
         var client: OpenTideConstants?
         var held: [String: Release] = [:]
         var prediction: HeldPrediction?

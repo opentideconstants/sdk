@@ -312,7 +312,7 @@ internal object RemoteClient {
         merged.putAll(files)
         return JsonValue.Object(mapOf(
             "datestamp" to JsonValue.Text(stamp), "files" to JsonValue.Object(merged.toSortedMap()),
-            "verified_at" to JsonValue.Text(Instant.now().toString()), "by" to JsonValue.Text("opentideconstants-kotlin/0.1.0"),
+            "verified_at" to JsonValue.Text(Instant.now().toString()), "by" to JsonValue.Text("opentideconstants-kotlin/0.1.1"),
             "format_version" to JsonValue.Text(release.formatVersion),
             "min_reader_version" to release.document["release"]["min_reader_version"],
             "zenodo_version_doi" to (pointerDoi?.let { JsonValue.Text(it) } ?: previous?.get("zenodo_version_doi") ?: JsonValue.Null)

@@ -1,6 +1,6 @@
 {
   "name": "opentideconstants",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read OpenTideConstants releases: tidal harmonic constants with provenance, validation and licences",
   "license": "MIT",
   "author": "Jordan Ritter",
