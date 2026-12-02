@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+Swift Package Manager install from the repository URL; Kotlin published to Maven Central; no library changes.
+
 ## 0.1.0
 
 First full Ruby SDK release after the registry's `0.0.0` placeholder.

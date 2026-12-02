@@ -8,7 +8,7 @@ data licence; see [Data licences](#data-licences).
 pip install opentideconstants
 ```
 
-0.1.0 is the first release. The earlier `0.0.0` package only reserved the name.
+The current release is 0.1.1. The earlier `0.0.0` package only reserved the name.
 
 ## Quickstart
 
