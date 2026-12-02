@@ -3,6 +3,23 @@
 The Kotlin SDK reads OpenTideConstants releases and predicts tides and currents.
 It targets JVM 11 or later and Android API 26 or later.
 
+## Install from Maven Central
+
+Available once published: version 0.1.0 is not on Maven Central yet.
+After it is published, add the coordinates to a JVM or Android Gradle project:
+
+```kotlin
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("org.opentideconstants:opentideconstants:0.1.0")
+}
+```
+
+Until then, install from this checkout.
+
 ## Install from this checkout
 
 Use JDK 17 to build the SDK. From the repository root, run:
