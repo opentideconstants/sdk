@@ -1,10 +1,13 @@
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.KotlinJvm
+import com.vanniktech.maven.publish.SourcesJar
 
 plugins {
     kotlin("jvm") version "2.4.21"
-    `maven-publish`
+    id("com.vanniktech.maven.publish") version "0.37.0"
     id("com.android.application") version "9.5.1" apply false
 }
 
@@ -38,15 +41,59 @@ kotlin {
 java {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
-    withSourcesJar()
+}
+
+mavenPublishing {
+    configure(KotlinJvm(javadocJar = JavadocJar.Empty(), sourcesJar = SourcesJar.Sources()))
+    publishToMavenCentral(automaticRelease = false)
+    coordinates("org.opentideconstants", "opentideconstants", project.version.toString())
+    pom {
+        name.set("OpenTideConstants Kotlin SDK")
+        description.set("Kotlin/JVM client for OpenTideConstants, an open dataset of tidal harmonic constants.")
+        inceptionYear.set("2026")
+        url.set("https://opentideconstants.org")
+        licenses {
+            license {
+                name.set("MIT License")
+                url.set("https://opensource.org/license/mit")
+                distribution.set("repo")
+            }
+        }
+        developers {
+            developer {
+                id.set("jpr5")
+                name.set("Jordan Ritter")
+                url.set("https://github.com/jpr5")
+            }
+        }
+        scm {
+            url.set("https://github.com/opentideconstants/sdk")
+            connection.set("scm:git:https://github.com/opentideconstants/sdk.git")
+            developerConnection.set("scm:git:ssh://git@github.com/opentideconstants/sdk.git")
+        }
+    }
+}
+
+// The signing key is supplied only at publish time (ORG_GRADLE_PROJECT_signingInMemoryKey and
+// related properties). Without it, local and test-repository publications are unsigned, and any
+// Maven Central publish fails before upload.
+val signingKeyPresent = providers.gradleProperty("signingInMemoryKey").isPresent
+if (signingKeyPresent) {
+    mavenPublishing.signAllPublications()
+} else {
+    logger.info("Signing skipped: no signingInMemoryKey property; Maven Central publishing is blocked")
+}
+gradle.taskGraph.whenReady {
+    val centralTasks = allTasks.filter { it.project == project && it.name.contains("MavenCentral") }
+    if (centralTasks.isNotEmpty() && !signingKeyPresent) {
+        throw GradleException(
+            "Maven Central publishing requires a signing key. Set signingInMemoryKey " +
+                "(ORG_GRADLE_PROJECT_signingInMemoryKey) before running ${centralTasks.joinToString { it.path }}."
+        )
+    }
 }
 
 publishing {
-    publications {
-        create<MavenPublication>("sdk") {
-            from(components["java"])
-        }
-    }
     repositories {
         maven {
             name = "Test"
