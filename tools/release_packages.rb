@@ -91,14 +91,23 @@ module ReleasePackages
         fail!('SHA256SUMS disagrees with the manifest') unless sums == recorded.transform_values { |entry| entry.fetch('sha256') }
     end
 
-    def get(url)
+    # Registries rate-limit shared CI addresses (Maven Central answers 429): retry 429 and 5xx with backoff.
+    def get(url, attempts: 8)
         uri = URI(url)
-        Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https', open_timeout: 20, read_timeout: 60) do |http|
-            request = Net::HTTP::Get.new(uri)
-            request['User-Agent'] = 'opentideconstants-release'
-            request['Cache-Control'] = 'no-cache'
-            http.request(request)
+        attempts.times do |attempt|
+            response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https', open_timeout: 20, read_timeout: 60) do |http|
+                request = Net::HTTP::Get.new(uri)
+                request['User-Agent'] = 'opentideconstants-release'
+                request['Cache-Control'] = 'no-cache'
+                http.request(request)
+            end
+            return response unless response.code == '429' || response.code.start_with?('5')
+            break if attempt == attempts - 1
+            delay = [Integer(response['Retry-After'] || 0, exception: false) || 0, 5 * 2**attempt].max.clamp(1, 120)
+            puts "GET #{url}: HTTP #{response.code}; retrying in #{delay}s"
+            sleep delay
         end
+        fail!("GET #{url}: still rate-limited or failing after #{attempts} attempts")
     end
 
     def get_json(url)
@@ -180,7 +189,7 @@ module ReleasePackages
         complete = present.size == states.size
         output('published', complete.to_s)
         # A partial upload (a PyPI retry) publishes only the missing files; readback checks every file.
-        puts(complete ? "#{registry}: #{version} is already published; publish is skipped" : "#{registry}: #{version} is partly published")
+        puts(complete ? "#{registry}: #{version} is already published; a real run skips the upload" : "#{registry}: #{version} is partly published")
     end
 
     # readback REGISTRY DIR VERSION [MINUTES]: wait until the registry serves this version, then require equal bytes.
