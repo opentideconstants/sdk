@@ -1,20 +1,30 @@
 name: Five-library release gate
 
 'on':
-  # PR admission remains held; manual post-merge collection only.
+  # PR admission remains held; manual post-merge collection, then approved publication.
   workflow_dispatch:
     inputs:
-      intended_tag:
-        description: Intended vVERSION (validation only; no tag is created)
+      version:
+        description: Release version; must equal VERSION (the gate validates tag vVERSION)
         type: string
         required: true
+      dry_run:
+        description: Build and check every package, but publish nothing and create no tag or release
+        type: boolean
+        default: true
 
-permissions:
-  contents: read
-  actions: read
+# One release at a time; a running release is never cancelled part-way through publication.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
 
 jobs:
   release-gate:
+    permissions:
+      contents: read
+      actions: read
     # This resulting-default-branch check does not qualify a pre-merge candidate.
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -219,7 +229,7 @@ jobs:
         env:
           GATE_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
           SUBJECT: ${{ github.event.pull_request.head.sha || github.sha }}
-          INTENDED_TAG: ${{ inputs.intended_tag }}
+          INTENDED_TAG: v${{ inputs.version }}
         run: |
           ruby <<'RUBY'
           require 'open3'
@@ -237,14 +247,341 @@ jobs:
           RUBY
       - name: Preserve exact gate inputs for inspection and retry
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-gate-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: gate-evidence
           if-no-files-found: warn
           retention-days: 30
 
-# Publication capability is held. There is no release environment, write token,
-# registry action, tag trigger or publisher in PR or manual dry-run.
-# Publication setup must add a protected, approved full-gate consumer and retain
-# exact built package bytes for retry; it must never resurrect per-library paths.
+
+  # Publication: build once from the gated commit, check, then publish the same bytes.
+  # A dry run builds and checks every package even when the gate refuses (for example on a
+  # branch other than the default), so packaging can be rehearsed; it never publishes.
+  # A real run publishes only after the gate passes and an environment reviewer approves.
+  build:
+    name: Build every package once
+    needs: release-gate
+    if: ${{ !cancelled() && (needs.release-gate.result == 'success' || inputs.dry_run) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+      OUT: ${{ github.workspace }}/packages
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: The requested version is the source version
+        run: |
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::version '$VERSION' is not MAJOR.MINOR.PATCH"; exit 1; }
+          [ "$(cat VERSION)" = "$VERSION" ] || { echo "::error::version $VERSION differs from VERSION $(cat VERSION)"; exit 1; }
+          ruby tools/check_versions.rb --intended-tag "v$VERSION"
+          mkdir -p "$OUT"/npm "$OUT"/pypi "$OUT"/rubygems "$OUT"/maven
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: '24' }
+      - name: npm pack
+        working-directory: js
+        run: |
+          npm ci
+          npm pack --pack-destination "$OUT/npm"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with: { python-version: '3.12' }
+      - name: Python sdist and wheel
+        run: |
+          python -m pip install --quiet build==1.3.0 twine==6.2.0
+          python -m build python --outdir "$OUT/pypi"
+          python -m twine check --strict "$OUT"/pypi/*
+      - name: gem build
+        working-directory: ruby
+        run: gem build opentideconstants.gemspec --output "$OUT/rubygems/opentideconstants-$VERSION.gem"
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - name: Kotlin publication (Gradle publishToMavenLocal, unsigned; signing happens at publish)
+        run: |
+          ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 \
+            -PotcJvmOnly=true :publishToMavenLocal
+          local_repo="$HOME/.m2/repository/org/opentideconstants/opentideconstants/$VERSION"
+          for suffix in .jar -sources.jar -javadoc.jar .pom .module; do
+            cp "$local_repo/opentideconstants-$VERSION$suffix" "$OUT/maven/"
+          done
+      - name: Record the SHA-256 manifest
+        run: ruby tools/release_packages.rb manifest "$OUT" "$VERSION" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-packages
+          path: packages
+          if-no-files-found: error
+          retention-days: 90
+
+  verify-packages:
+    name: Check every package (dry-run publication)
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: release-packages, path: packages }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: Verify SHA-256 against the manifest
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: '24' }
+      - name: npm publish --dry-run
+        run: |
+          npm install --global npm@11.21.2
+          npm publish "packages/npm/opentideconstants-$VERSION.tgz" --dry-run --access public
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with: { python-version: '3.12' }
+      - name: twine check
+        run: |
+          python -m pip install --quiet twine==6.2.0
+          python -m twine check --strict packages/pypi/*
+      - name: gem verification
+        run: |
+          gem="packages/rubygems/opentideconstants-$VERSION.gem"
+          [ "$(gem specification "$gem" version | ruby -ryaml -e 'puts YAML.unsafe_load(STDIN.read).version')" = "$VERSION" ]
+          gem install --local --ignore-dependencies --no-document --install-dir "$RUNNER_TEMP/gems" "$gem"
+          GEM_HOME="$RUNNER_TEMP/gems" GEM_PATH="$RUNNER_TEMP/gems" ruby -e 'require "opentideconstants"; abort "version" unless OpenTideConstants::VERSION == ENV.fetch("VERSION"); puts "loaded #{OpenTideConstants::VERSION}"'
+      - name: Maven Central bundle (unsigned; the publish job signs)
+        run: ruby tools/release_packages.rb maven-bundle packages "$VERSION" "$RUNNER_TEMP/central-bundle.zip"
+      - name: Registry state for this version
+        run: |
+          for registry in npm pypi rubygems maven; do
+            ruby tools/release_packages.rb probe "$registry" packages "$VERSION" --report-only
+          done
+
+  publish-pypi:
+    name: Publish to PyPI (trusted publishing)
+    needs: [release-gate, build, verify-packages]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The PyPI trusted publisher is bound to release.yml and this environment.
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: release-packages, path: packages }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: Verify SHA-256 against the manifest
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
+      - name: Already published?
+        id: probe
+        run: ruby tools/release_packages.rb probe pypi packages "$VERSION"
+      - name: Publish
+        if: steps.probe.outputs.published != 'true'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: packages/pypi/
+          skip-existing: true
+      - name: Read back the published SHA-256
+        run: ruby tools/release_packages.rb readback pypi packages "$VERSION" 15
+
+  publish-npm:
+    name: Publish to npm (trusted publishing)
+    needs: [release-gate, build, verify-packages]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: release-packages, path: packages }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: Verify SHA-256 against the manifest
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
+      - name: Already published?
+        id: probe
+        run: ruby tools/release_packages.rb probe npm packages "$VERSION"
+      # Trusted publishing needs npm 11.5.1 or later and Node 22.14.0 or later.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Publish
+        if: steps.probe.outputs.published != 'true'
+        run: |
+          npm install --global npm@11.21.2
+          npm --version
+          npm publish "packages/npm/opentideconstants-$VERSION.tgz" --provenance --access public
+      - name: Read back the published integrity
+        run: ruby tools/release_packages.rb readback npm packages "$VERSION" 15
+
+  publish-rubygems:
+    name: Publish to RubyGems (trusted publishing)
+    needs: [release-gate, build, verify-packages]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: release-packages, path: packages }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: Verify SHA-256 against the manifest
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
+      - name: Already published?
+        id: probe
+        run: ruby tools/release_packages.rb probe rubygems packages "$VERSION"
+      - name: Exchange the OIDC token for a short-lived RubyGems key
+        if: steps.probe.outputs.published != 'true'
+        uses: rubygems/configure-rubygems-credentials@dc5a8d8553e6ee01fc26761a49e99e733d17954a # v2.1.0
+      - name: Publish
+        if: steps.probe.outputs.published != 'true'
+        run: gem push "packages/rubygems/opentideconstants-$VERSION.gem"
+      - name: Read back the published SHA-256
+        run: ruby tools/release_packages.rb readback rubygems packages "$VERSION" 15
+
+  publish-maven:
+    name: Publish to Maven Central (Central Portal)
+    needs: [release-gate, build, verify-packages]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    environment: release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: release-packages, path: packages }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: Verify SHA-256 against the manifest
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
+      - name: Already published?
+        id: probe
+        run: ruby tools/release_packages.rb probe maven packages "$VERSION"
+      # The same secret holds the key in the form the Gradle plugin reads (ORG_GRADLE_PROJECT_signingInMemoryKey):
+      # an ASCII-armored key, or the armor body alone without headers, checksum line or newlines.
+      - name: Import the signing key
+        if: steps.probe.outputs.published != 'true'
+        env:
+          SIGNING_IN_MEMORY_KEY: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
+        run: |
+          [ -n "$SIGNING_IN_MEMORY_KEY" ] || { echo "::error::SIGNING_IN_MEMORY_KEY is not set in the release environment"; exit 1; }
+          if printf '%s' "$SIGNING_IN_MEMORY_KEY" | grep -q 'BEGIN PGP'; then
+            printf '%s\n' "$SIGNING_IN_MEMORY_KEY" | gpg --batch --import
+          else
+            printf '%s' "$SIGNING_IN_MEMORY_KEY" | tr -d ' \r\n' | base64 -d | gpg --batch --import
+          fi
+          gpg --batch --list-secret-keys --keyid-format long
+      - name: Sign and bundle the verified files
+        if: steps.probe.outputs.published != 'true'
+        env:
+          SIGNING_KEY_ID: ${{ secrets.SIGNING_IN_MEMORY_KEY_ID }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
+        run: ruby tools/release_packages.rb maven-bundle packages "$VERSION" "$RUNNER_TEMP/central-bundle.zip" --sign
+      # AUTOMATIC: the Portal publishes only after its own validation passes. The run is already
+      # gated and approved, so a second manual click adds no review of different bytes.
+      - name: Upload to the Central Portal and wait for PUBLISHED
+        if: steps.probe.outputs.published != 'true'
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: ruby tools/release_packages.rb maven-upload "$RUNNER_TEMP/central-bundle.zip" "$VERSION" AUTOMATIC
+      - name: Read back the SHA-256 from Maven Central
+        run: ruby tools/release_packages.rb readback maven packages "$VERSION" 60
+
+  # Swift has no registry: SwiftPM resolves the tag. The tag is created only after every registry
+  # publish has succeeded and read back, on the gated commit.
+  tag-and-release:
+    name: Tag v<version> and create the GitHub release
+    needs: [release-gate, build, verify-packages, publish-pypi, publish-npm, publish-rubygems, publish-maven]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: release-packages, path: packages }
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: Verify SHA-256 against the manifest
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          if existing=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha 2>/dev/null); then
+            [ "$existing" = "$GITHUB_SHA" ] || { echo "::error::$tag already exists at $existing, not $GITHUB_SHA"; exit 1; }
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::release $tag already exists"
+            exit 1
+          fi
+          {
+            echo "OpenTideConstants SDK $VERSION, built once from $GITHUB_SHA."
+            echo
+            echo "Published to PyPI, npm, RubyGems and Maven Central; Swift resolves this tag."
+            echo
+            echo '```'
+            cat packages/SHA256SUMS
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            packages/npm/* packages/pypi/* packages/rubygems/* packages/maven/* \
+            packages/release-manifest.json packages/SHA256SUMS
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA" ] || { echo "::error::$tag does not point at $GITHUB_SHA"; exit 1; }
