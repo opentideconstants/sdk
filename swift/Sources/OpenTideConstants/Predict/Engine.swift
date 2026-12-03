@@ -129,7 +129,7 @@ internal enum Predict {
     }
     static func reference(_ release: Release, offsets: JSONValue, quantity: Quantity, binNumber: Int64? = nil) throws -> (Station, ConstantSet) {
         let id = offsets["reference_station_id"].string ?? ""
-        guard let station = try release.station(stationId: id) else {
+        guard let station = try release.readStation(id) else {
             throw OpenTideConstantsError.referenceUnavailable("reference \(id) has no usable set", ["reference_station_id": .string(id)])
         }
         let candidates = station.constantSets(includeNoConstants: true).filter { cs in

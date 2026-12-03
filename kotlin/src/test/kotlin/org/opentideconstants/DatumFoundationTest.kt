@@ -66,8 +66,9 @@ fun main(args: Array<String>) = runBlocking {
                 check(DatumFoundation.profileSelection(null, station, constants.setId, null).setId == constants.setId)
                 check(runCatching { DatumFoundation.profileSelection("wrong", station, null, null) }.exceptionOrNull() is InvalidArgumentException)
                 check(runCatching { DatumFoundation.profileSelection(null, station, constants.setId, "offset") }.exceptionOrNull() is InvalidArgumentException)
-                check(runCatching { client.release.datums("OTC-P-0097") }.exceptionOrNull() is StationRemovedException)
-                check(runCatching { client.release.datumSources("OTC-P-0097") }.exceptionOrNull() is StationRemovedException)
+                // OTC-P-0097 is a tombstone merged into OTC-P-0016: lookups by its id follow the redirect
+                check(client.release.datumSources("OTC-P-0097").stationId == "OTC-P-0016")
+                check(runCatching { client.release.datums("OTC-P-0097") }.isSuccess)
                 check(runCatching { client.release.datumSources(station, "not-a-set") }.exceptionOrNull() is InvalidArgumentException)
                 check(runCatching { client.release.datums("not-a-station") }.exceptionOrNull() is StationNotFoundException)
                 check(runCatching { client.release.datums(station, "not-a-set") }.exceptionOrNull() is InvalidArgumentException)

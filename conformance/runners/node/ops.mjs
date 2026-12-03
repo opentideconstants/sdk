@@ -330,6 +330,10 @@ const ops = {
         },
         station: (a, msg) => ({ station: encStation(target(msg).station(a.station_id)) }),
         require_station: (a, msg) => ({ station: encStation(target(msg).requireStation(a.station_id)) }),
+        redirected_from: (a, msg) => {
+            const st = target(msg).station(a.station_id);
+            return { station_id: st ? st.station_id : null, redirected_from: st ? st.redirected_from : null };
+        },
         station_attribution_links(a, msg) {
             const st = target(msg).requireStation(a.station_id);
             return {

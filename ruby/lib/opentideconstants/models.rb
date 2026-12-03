@@ -494,7 +494,8 @@ class OpenTideConstants
     # An active station.
     class Station
         attr_reader :station_id, :name, :country, :lat, :lon, :type, :kind, :timezone, :aliases, :status,
-                    :recommended_set, :subordinate_offsets, :subordinate_offset_alternatives, :validation, :recommended_is_fallback, :source_records, :raw
+                    :recommended_set, :subordinate_offsets, :subordinate_offset_alternatives, :validation, :recommended_is_fallback, :source_records, :raw,
+                    :redirected_from
 
         # origin: the producing Release's private token; it retains no Release
         # or reader descriptor (attribution still checks identity).
@@ -525,6 +526,9 @@ class OpenTideConstants
                 SubordinateOffsets.new(wrapper["offsets"], offset_id: wrapper["offset_id"])
             end.freeze
             @validation = validation.freeze
+            # the id asked for when a lookup followed tombstone merged_into
+            # links here; nil for a direct lookup
+            @redirected_from = nil
             freeze
         end
 
@@ -562,6 +566,14 @@ class OpenTideConstants
         private
 
         attr_reader :prediction_recommendation
+
+        # A copy of this station for a lookup of the removed id from_id that
+        # followed tombstone merged_into links here.
+        def redirected(from_id)
+            copy = dup
+            copy.instance_variable_set(:@redirected_from, from_id)
+            copy.freeze
+        end
 
         def prediction_constant_sets
             order_constant_sets(@sets) { |set| effective_recommendation?(set) }

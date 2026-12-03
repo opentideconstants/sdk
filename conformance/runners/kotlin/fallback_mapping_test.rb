@@ -30,7 +30,7 @@ Dir.mktmpdir("otc-fallback-cases-") do |temp|
         checks << [id, step.fetch("expect")]
     end
     item = items.find { |row| row["id"] == "stations/removed-error-tombstone" } || abort("missing removed case")
-    fixture = File.join(fixtures, "good/OTC_20991231.2.jsonl")
+    fixture = File.join(fixtures, "bad/tombstone-no-merged-into/OTC_20991231.jsonl")
     requests << { "op" => "open", "args" => { "file" => fixture, "mode" => "stream" } }
     checks << nil
     step = item.fetch("steps").find { |value| value["op"] == "require_station" }

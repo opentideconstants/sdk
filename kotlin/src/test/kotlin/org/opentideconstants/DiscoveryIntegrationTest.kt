@@ -10,7 +10,8 @@ fun main(args: Array<String>) = runBlocking {
             val client = OpenTideConstants.open(file = fixture.path, mode = mode)
             check(client.station("missing") == null)
             check(client.tombstone("OTC-T-0005")?.mergedInto == "OTC-T-0001")
-            check(runCatching { client.requireStation("OTC-T-0005") }.exceptionOrNull() is StationRemovedException)
+            // a removed id follows its tombstone's merged_into to the surviving station
+            check(client.requireStation("OTC-T-0005").let { it.stationId == "OTC-T-0001" && it.redirectedFrom == "OTC-T-0005" })
             check(runCatching { client.requireStation("missing") }.exceptionOrNull() is StationNotFoundException)
             check(client.iterStations().asSequence().any { it.stationId == "OTC-T-0001" })
             check(client.nearest(37.8063, -122.4659)?.station?.stationId == "OTC-T-0001")

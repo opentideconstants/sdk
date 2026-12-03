@@ -351,3 +351,21 @@ test("current compatibility preserves bin and canonical slack direction with act
     assert.equal(denied.otc.code, "licence_restricted");
     assert.equal(denied.otc.sets, undefined);
 });
+
+test("native and compatibility station routes follow merged_into by the same rules", async t => {
+    const { get } = await surface(t, start, fixture("redirect/OTC_20991231.2.jsonl"));
+    // OTC-T-0901 -> 0902 -> 0005 -> OTC-T-0001; OTC-T-0930 has 9 links; OTC-T-0911 and 0912 loop
+    const native = await get("/stations/OTC-T-0901");
+    assert.equal(native.status, 200);
+    assert.equal((await native.json()).result.station.station_id, "OTC-T-0001");
+    const compat = await get("/tides/stations/OTC-T-0901");
+    assert.equal(compat.status, 200);
+    assert.equal((await compat.json()).id, "OTC-T-0001");
+    for (const id of ["OTC-T-0930", "OTC-T-0911"]) {
+        for (const path of [`/stations/${id}`, `/tides/stations/${id}`]) {
+            const response = await get(path);
+            assert.equal(response.status, 400, path);
+            assert.equal((await response.json()).otc.code, "invalid_release", path);
+        }
+    }
+});

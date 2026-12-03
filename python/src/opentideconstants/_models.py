@@ -686,6 +686,9 @@ class Station:
     source_records: Tuple[SourceRecord, ...] = ()
     subordinate_offset_alternatives: Tuple[SubordinateOffsets, ...] = ()
     _origin: Optional[object] = field(default=None, init=False, repr=False, compare=False)
+    # The id that was asked for when a lookup followed tombstone merged_into links to this station; None for a
+    # direct lookup. Lookup metadata, not station data: == ignores it.
+    redirected_from: Optional[str] = field(default=None, init=False, compare=False)
 
     def __hash__(self):  # hashable by id; == still compares the fields
         return hash(self.station_id)

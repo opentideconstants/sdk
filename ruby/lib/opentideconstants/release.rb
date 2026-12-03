@@ -18,6 +18,8 @@ class OpenTideConstants
         USABLE_QC = %i[ok flagged].freeze
         # The reference links a walk follows.
         MAX_LINKS = 16
+        # The most tombstone merged_into links a station lookup follows; a longer chain is invalid_release.
+        MAX_REDIRECT_HOPS = 8
 
         # A small per-station summary, used by the filters and the indexes.
         # eff_*: the recommended set the Stations give (the effective one under
@@ -413,19 +415,16 @@ class OpenTideConstants
 
         # ---- station queries
 
+        # The active station with this id, or nil. A removed id whose tombstone
+        # names a merged_into station gives that station, with redirected_from
+        # set to the id asked for.
         def station(station_id)
-            check_open!
-            check_id!(station_id)
-            e = @by_id[station_id]
-            e && materialize(e)
+            lookup(station_id).first
         end
 
         def require_station(station_id)
-            check_open!
-            check_id!(station_id)
-            e = @by_id[station_id]
-            return materialize(e) if e
-            t = @tomb_by_id[station_id]
+            st, t = lookup(station_id)
+            return st if st
             raise StationRemovedError.new("station #{station_id} was removed in #{t.removed_in}", tombstone: t) if t
             raise StationNotFoundError, "no station #{station_id}"
         end
@@ -440,7 +439,7 @@ class OpenTideConstants
             check_open!
             validate_alias_arguments(system, alias_id)
             sid = @aliases.dig(system.to_s, alias_id)
-            sid && station(sid)
+            sid && active_station(sid)
         end
 
         def stations(**filters)
@@ -521,7 +520,7 @@ class OpenTideConstants
             check_open!
             own_station!(station, "reference_station")
             off = station.subordinate_offsets
-            off && off.reference_station_id && station(off.reference_station_id)
+            off && off.reference_station_id && active_station(off.reference_station_id)
         end
 
         def subordinates_of(station)
@@ -729,6 +728,40 @@ class OpenTideConstants
                             (!f.key?(:source_type) || same.call(Util.enum(cs["source_type"], ENUMS[:source_type]), f[:source_type]))
                     end
             end
+        end
+
+        # [station, nil] for an active id or a removed id whose merged_into
+        # links reach an active station; [nil, tombstone] for a removed id whose
+        # links end without one (the tombstone of the id asked for); [nil, nil]
+        # for an unknown id. A loop, or more than MAX_REDIRECT_HOPS links, is
+        # invalid_release.
+        def lookup(station_id)
+            check_open!
+            check_id!(station_id)
+            e = @by_id[station_id]
+            return [materialize(e), nil] if e
+            first = @tomb_by_id[station_id]
+            return [nil, nil] unless first
+            chain = [station_id]
+            t = first
+            while t
+                into = t.merged_into
+                break unless into.is_a?(String) && !into.empty?
+                raise InvalidReleaseError, "station #{station_id}: merged_into links loop: #{(chain + [into]).join(' -> ')}" if chain.include?(into)
+                raise InvalidReleaseError, "station #{station_id}: more than #{MAX_REDIRECT_HOPS} merged_into links" if chain.length > MAX_REDIRECT_HOPS
+                chain << into
+                target = @by_id[into]
+                return [materialize(target).__send__(:redirected, station_id), nil] if target
+                t = @tomb_by_id[into]
+            end
+            [nil, first]
+        end
+
+        # The active station with this id, or nil; never follows merged_into
+        # (internal links and checks).
+        def active_station(station_id)
+            e = @by_id[station_id]
+            e && materialize(e)
         end
 
         def materialize(e, canonical: nil, reader_version: nil)

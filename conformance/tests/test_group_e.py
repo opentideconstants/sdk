@@ -45,13 +45,14 @@ def test_explicit_profile_applies_to_any_runner(tmp_path):
 
 # --- update/auto discriminates
 
-@pytest.mark.parametrize("cid,expect_null", [("update/auto", True), ("update/auto-off", False)])
-def test_update_auto_first_query_discriminates(cid, expect_null):
+@pytest.mark.parametrize("cid,switched", [("update/auto", True), ("update/auto-off", False)])
+def test_update_auto_first_query_discriminates(cid, switched):
+    # OTC-T-0021 is active in 20991231 and a tombstone in 20991231.2
     c = cases_by_id()[cid]
     i = next(i for i, s in enumerate(c["steps"]) if s.get("driver") == "sleep")
     first = next(s for s in c["steps"][i + 1:] if "op" in s)
-    assert first["op"] == "station" and first["args"] == {"station_id": "OTC-T-0021"}, first
-    assert (first["expect"]["station"] is None) == expect_null
+    assert first["op"] == "tombstone" and first["args"] == {"station_id": "OTC-T-0021"}, first
+    assert (first["expect"]["tombstone"] is not None) == switched
 
 
 # --- datestamp counter order

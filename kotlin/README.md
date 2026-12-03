@@ -91,6 +91,8 @@ Call `OpenTideConstants.open()` without `file` to use a remote release and a loc
 Set `cacheDir` to choose the cache directory. Set `offline = true` to use an existing cache without a network request.
 The `open` function is suspendable. Queries can perform disk or network work, so run them on `Dispatchers.IO`.
 
+Redirected station IDs: a release can merge duplicate stations. The removed ID stays in the release as a tombstone, and its `mergedInto` names the station that now holds its records. `station`, `requireStation` and each call that takes a station ID (such as `heightsAt` and `extremes`) follow `mergedInto`, for up to 8 links, to that station, so an ID that you saved keeps working. The result has the new station's own `stationId`, and `station.redirectedFrom` is the ID that you asked for (null for a direct lookup): use it to update the saved ID. `tombstone(id)` still returns the tombstone. A tombstone without `mergedInto` (an empty string) is a removal: `station` returns null and `requireStation` throws `StationRemovedException`. Links that loop, or more than 8 links, throw `InvalidReleaseException`.
+
 Use a station ID and times covered by your release and its astronomy tables.
 Some stations have no usable constants, and some subordinate stations provide events but not a continuous height series.
 Prediction results include the selected method and datum metadata.
@@ -292,6 +294,7 @@ Selected Android device cases passed. Full Android coverage remains unverified.
 | Station.recommended_is_fallback | recommendedIsFallback |
 | Station.subordinate_offset_alternatives | subordinateOffsetAlternatives |
 | Station.source_records | sourceRecords |
+| Station.redirected_from | redirectedFrom |
 | Tombstone | Tombstone |
 | Tombstone.station_id | stationId |
 | Tombstone.name | name |

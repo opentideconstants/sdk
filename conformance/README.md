@@ -165,6 +165,7 @@ The driver skips a case whose `requires` names a feature that the runner lacks. 
 | `attribution` | `station_ids` (absent = no stations argument) | `attribution(stations)` with the Station objects | `{attribution}` |
 | `station` / `require_station` | `station_id` | R | `{station: Station or null}` |
 | `tombstone` | `station_id` | R | `{tombstone: Tombstone or null}` |
+| `redirected_from` | `station_id` | R `station(station_id)` | `{station_id, redirected_from}` of the Station (C `otc_station_station_id`, `otc_station_redirected_from`); both null when there is none |
 | `station_by_alias` | `system`, `alias_id` | R | `{station_id}` (null if none) |
 | `stations` / `iter_stations` | filters | R | `{station_ids: [...]}` in the order returned |
 | `search` | `name`, `limit`, `match`, filters | R | `{station_ids: [...]}` |
@@ -331,7 +332,7 @@ These are written into the cases. Change them here and in `tools/build_cases.py`
 - A `qc_status` that format 1.0 does not have (`excluded` in `bad/format-minor`) is `other`: `constant_sets` lists it, `stats.qc_status` counts it under `other`, and `stats.source` does not count it (only `ok` and `flagged`).
 - `bad/no-build` has a set with no `provenance.build` (malformed 1.0): it loads, and `build` is null.
 - `reader_too_old`: the message must contain `1.99` (the fixtures' `min_reader_version`) and one other `1.x` version (the SDK's own `SUPPORTED_FORMAT_VERSION`).
-- `stations/removed-error-tombstone` checks that `station_removed` carries the tombstone in `fields.tombstone`. Only Ruby, Python and TypeScript attach it (C has no error object), so the case requires `eager`, which C does not have.
+- Removed ids: every SDK follows a tombstone's `merged_into` (up to 8 links) from `station`, `require_station` and the calls that take a station id, and sets `Station.redirected_from` (op `redirected_from`): `stations/merged-into`, `v1/tombstone-merged`. A loop or a longer chain is `invalid_release`; the SDK tests cover those with `tests/fixtures/redirect`. `bad/tombstone-no-merged-into` has a tombstone with `merged_into` null (malformed 1.0): a removal, so `station` is null and `require_station` is `station_removed` (`stations/require-errors`, `stations/removed-error-tombstone`, `datum-sources/removed-station`). `stations/removed-error-tombstone` checks that `station_removed` carries the tombstone in `fields.tombstone`; C has no error object, so the case requires `eager`, which C does not have.
 - `user_agent` is added after one space: `opentideconstants-{lang}/{version} (+https://opentideconstants.org) {suffix}`.
 - A body shorter than its `Content-Length` is a `network` error. A consistent but short response is `checksum_mismatch`.
 - A reference that does not resolve is `invalid_release` at open time in stream mode too.

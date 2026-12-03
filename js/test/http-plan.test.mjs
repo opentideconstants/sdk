@@ -210,7 +210,8 @@ test("indexed identity lookup reads only explicitly linked tombstones", async ()
     assert.deepEqual(reads, []);
     assert.deepEqual(resolvePublicStationId(release, "retained"), { kind: "found", stationId: "OTC-T-0001", superseded: "retained" });
     assert.deepEqual(resolvePublicStationId(release, "collision", "noaa"), { kind: "ambiguous" });
-    assert.deepEqual(resolvePublicStationId(release, "loop", "noaa"), { kind: "missing" });
+    // merged_into links that loop are invalid_release, as in the SDK lookups (Release.station)
+    assert.throws(() => resolvePublicStationId(release, "loop", "noaa"), (e) => e.code === "invalid_release");
     assert.deepEqual(reads, ["OTC-T-0005", "OTC-T-0021", "OTC-T-0098", "OTC-T-0099"]);
 });
 

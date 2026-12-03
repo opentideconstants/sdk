@@ -50,6 +50,18 @@ class Station internal constructor(
 ) {
     internal var releaseOrigin: Any? = null
     private val sets = immutableList(sets)
+    private var redirectSource: String? = null
+
+    /** The id asked for when a lookup followed tombstone merged_into links to this station; null for a direct lookup. */
+    val redirectedFrom: String? get() = redirectSource
+
+    /** A copy of this station for a lookup of the removed id [fromId] that followed merged_into links here. */
+    internal fun redirected(fromId: String): Station = Station(stationId, name, country, lat, lon, type, kind, timezone, aliases,
+        status, isReference, isSubordinate, isTide, isCurrent, recommendedSet, subordinateOffsets, validation, raw,
+        recommendedIsFallback, subordinateOffsetAlternatives, sourceRecords, sets).also {
+        it.releaseOrigin = releaseOrigin
+        it.redirectSource = fromId
+    }
 
     fun constantSets(includeNoConstants: Boolean = false): List<ConstantSet> =
         immutableList(sets.filter { includeNoConstants || it.qcStatus != QcStatus.NO_CONSTANTS })

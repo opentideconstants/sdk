@@ -188,6 +188,9 @@ class Runner
             st = q(target).station(args["station_id"])
             { "station" => st && station(st) }
         when "require_station" then { "station" => station(q(target).require_station(args["station_id"])) }
+        when "redirected_from"
+            st = q(target).station(args["station_id"])
+            { "station_id" => st&.station_id, "redirected_from" => st&.redirected_from }
         when "tombstone"
             t = q(target).tombstone(args["station_id"])
             { "tombstone" => t && tombstone(t) }

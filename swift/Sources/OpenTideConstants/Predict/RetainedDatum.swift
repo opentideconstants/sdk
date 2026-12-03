@@ -444,7 +444,7 @@ internal enum RetainedDatum {
         let own = binding["published_offsets"], reference = binding["published_reference"]
         guard ["source", "source_record_id", "source_version"].allSatisfy({ own[$0] == source[$0] }),
               reference["native_station_id"] == offsets["reference_station_id"],
-              let referenceId = reference["native_station_id"].string, let referenceStation = try release.station(stationId: referenceId),
+              let referenceId = reference["native_station_id"].string, let referenceStation = try release.readStation(referenceId),
               referenceStation.raw["source_records"].array.contains(where: { record in
                   record["source"] == reference["source"] && record["source_record_id"] == reference["source_record_id"] && record["retained_datums"].array.contains { datum in
                       datum["kind"].string == "published" && datum["input_binding"]["sha256"] == reference["sha256"] && datum["input_binding"]["source_url"] == reference["source_url"]

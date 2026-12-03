@@ -7,6 +7,9 @@ import java.io.File
 import java.time.Instant
 import java.time.ZonedDateTime
 
+/** The most tombstone merged_into links a station lookup follows; a longer chain is invalid_release. */
+private const val MAX_REDIRECT_HOPS = 8
+
 class Release internal constructor(
     val datestamp: String,
     created: Instant?,
@@ -143,7 +146,21 @@ class Release internal constructor(
         discoveryEligibility.eligible(entry, country, type, kind, source, sourceType, includeFlagged, includeFallback)
     }
 
-    fun station(stationId: String): Station? {
+    /**
+     * The active station with this id, or null. A removed id whose tombstone names a merged_into station gives that
+     * station, with [Station.redirectedFrom] set to the id asked for.
+     */
+    fun station(stationId: String): Station? = lookup(stationId).first
+
+    fun requireStation(stationId: String): Station {
+        val (station, removed) = lookup(stationId)
+        if (station != null) return station
+        if (removed != null) throw StationRemovedException("station removed", mapOf("tombstone" to removed.raw))
+        throw StationNotFoundException("no station $stationId")
+    }
+
+    /** The active station with this id, or null; never follows merged_into (internal links and checks). */
+    internal fun activeStation(stationId: String): Station? {
         checkOpen()
         val entry = entriesById[stationId] ?: return null
         if (entry.status != "active") return null
@@ -152,10 +169,26 @@ class Release internal constructor(
         return StationMaterializer.materialize(row, storedConventions, storedLicences, kind, discoveryEligibility.recommended(entry)).also { it.releaseOrigin = origin }
     }
 
-    fun requireStation(stationId: String): Station = station(stationId) ?: run {
-        val removed = tombstone(stationId)
-        if (removed != null) throw StationRemovedException("station removed", mapOf("tombstone" to removed.raw))
-        throw StationNotFoundException("no station $stationId")
+    /**
+     * (station, null) for an active id or a removed id whose merged_into links reach an active station; (null,
+     * tombstone) for a removed id whose links end without one (the tombstone of the id asked for); (null, null) for an
+     * unknown id. A loop, or more than MAX_REDIRECT_HOPS links, is invalid_release.
+     */
+    private fun lookup(stationId: String): Pair<Station?, Tombstone?> {
+        activeStation(stationId)?.let { return it to null }
+        val first = tombstone(stationId) ?: return null to null
+        val chain = mutableListOf(stationId)
+        var current: Tombstone? = first
+        while (current != null) {
+            val into = current.mergedInto
+            if (into.isEmpty()) break
+            if (into in chain) throw InvalidReleaseException("station $stationId: merged_into links loop: ${(chain + into).joinToString(" -> ")}")
+            if (chain.size > MAX_REDIRECT_HOPS) throw InvalidReleaseException("station $stationId: more than $MAX_REDIRECT_HOPS merged_into links")
+            chain += into
+            activeStation(into)?.let { return it.redirected(stationId) to null }
+            current = tombstone(into)
+        }
+        return null to first
     }
 
     fun tombstone(stationId: String): Tombstone? {
@@ -164,12 +197,12 @@ class Release internal constructor(
         val row = stationDocument(stationId)?.objectValue() ?: throw InvalidReleaseException("station data missing")
         return Tombstone(stationId, row["name"].optionalText(), StationStatus.REMOVED,
             row["removed_in"].requiredText(), RemovedReason.entries.firstOrNull { it.value == row["removed_reason"].optionalText() } ?: RemovedReason.OTHER,
-            row["merged_into"].requiredText(), row["detail"].optionalText(), row)
+            row["merged_into"].optionalText() ?: "", row["detail"].optionalText(), row)
     }
 
     fun stationByAlias(system: String, aliasId: String): Station? {
         checkOpen()
-        return Discovery.alias(orderedEntries, system, aliasId)?.let { station(it.id) }
+        return Discovery.alias(orderedEntries, system, aliasId)?.let { activeStation(it.id) }
     }
 
     fun stations(country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Station> {
@@ -213,7 +246,7 @@ class Release internal constructor(
     fun referenceStation(station: Station): Station? {
         own(station)
         if (!station.isSubordinate) return null
-        return station.subordinateOffsets?.referenceStationId?.let { this.station(it) }
+        return station.subordinateOffsets?.referenceStationId?.let { activeStation(it) }
     }
 
     fun subordinatesOf(station: Station): List<Station> {
@@ -331,7 +364,7 @@ class Release internal constructor(
 
     private fun referenceForOffset(offsets: JsonValue, quantity: Quantity): Pair<Station, ConstantSet> {
         val id = offsets["reference_station_id"].optionalText() ?: ""
-        val reference = station(id) ?: throw ReferenceUnavailableException("reference $id has no usable set", mapOf("reference_station_id" to id))
+        val reference = activeStation(id) ?: throw ReferenceUnavailableException("reference $id has no usable set", mapOf("reference_station_id" to id))
         val referenceBin = (offsets["reference_bin"] as? JsonValue.Integer)?.value
         val candidates = reference.constantSets(includeNoConstants = true).filter { set ->
             set.quantity == quantity && set.qcStatus in listOf(QcStatus.OK, QcStatus.FLAGGED) &&

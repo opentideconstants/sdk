@@ -289,6 +289,9 @@ public struct ConstantSet: Sendable, Equatable {
 }
 public struct Station: Sendable, Equatable {
     internal private(set) var originToken: UUID?
+    internal private(set) var redirectSource: String?
+    /// The id asked for when a lookup followed tombstone `merged_into` links to this station; nil for a direct lookup.
+    public var redirectedFrom: String? { redirectSource }
     public let raw: JSONValue
     public let kind: Kind?
     public let recommendedSet: ConstantSet?
@@ -303,6 +306,12 @@ public struct Station: Sendable, Equatable {
         return station
     }
     internal func hasOrigin(_ token: UUID) -> Bool { originToken==token }
+    /// A copy of this station for a lookup of the removed id `from` that followed `merged_into` links here.
+    internal func redirected(from id: String) -> Station {
+        var station=self
+        station.redirectSource=id
+        return station
+    }
     public static func == (lhs: Station, rhs: Station) -> Bool {
         lhs.raw==rhs.raw && lhs.kind==rhs.kind && lhs.recommendedSet==rhs.recommendedSet && lhs.sourceRecords==rhs.sourceRecords && lhs.sets==rhs.sets
     }

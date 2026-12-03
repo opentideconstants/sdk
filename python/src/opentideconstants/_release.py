@@ -2,6 +2,7 @@
 keeps an index of the .jsonl lines and reads stations on demand."""
 from __future__ import annotations
 
+import copy
 import gzip
 import hashlib
 import json
@@ -31,6 +32,8 @@ SUPPORTED_FORMAT_VERSION = "1.0"
 EARTH_R_KM = 6371.0088
 INDEX_VERSION = 1
 LRU_SIZE = 256
+# The most tombstone merged_into links a station lookup follows; a longer chain is invalid_release.
+MAX_REDIRECT_HOPS = 8
 _MAX_LINKS = 16  # the reference links a walk follows
 _USABLE = ("ok", "flagged")  # qc_status of a set with constants; QcStatus members compare equal
 DATA_URL = "https://data.opentideconstants.org/"
@@ -959,19 +962,53 @@ class Release:
         return e
 
     def station(self, station_id: str) -> Optional[Station]:
-        self._check_open()
-        _check_type("station_id", station_id, (str,), allow_none=False)
+        """The active station with this id, or None. A removed id whose tombstone names a merged_into station
+        gives that station, with redirected_from set to the id asked for."""
+        return self._lookup(station_id)[0]
+
+    def _active_station(self, station_id):
+        """The active station with this id, or None; never follows merged_into (internal links and checks)."""
         e = self._by_id.get(station_id)
         return None if e is None else self._station_from_entry(e)
 
     def require_station(self, station_id: str) -> Station:
-        st = self.station(station_id)
+        st, t = self._lookup(station_id)
         if st is not None:
             return st
-        t = self.tombstone(station_id)
         if t is not None:
             raise StationRemovedError(f"station {station_id} was removed in {t.removed_in}", tombstone=t)
         raise StationNotFoundError(f"no station {station_id}")
+
+    def _lookup(self, station_id):
+        """(station, None) for an active id or a removed id whose merged_into links reach an active station;
+        (None, tombstone) for a removed id whose links end without one (the tombstone of the id asked for);
+        (None, None) for an unknown id. A loop, or more than MAX_REDIRECT_HOPS links, is invalid_release."""
+        self._check_open()
+        _check_type("station_id", station_id, (str,), allow_none=False)
+        e = self._by_id.get(station_id)
+        if e is not None:
+            return self._station_from_entry(e), None
+        first = self.tombstone(station_id)
+        if first is None:
+            return None, None
+        chain, t = [station_id], first
+        while True:
+            into = t.merged_into
+            if not isinstance(into, str) or not into:
+                return None, first
+            if into in chain:
+                raise InvalidReleaseError(f"station {station_id}: merged_into links loop: {' -> '.join(chain + [into])}")
+            if len(chain) > MAX_REDIRECT_HOPS:
+                raise InvalidReleaseError(f"station {station_id}: more than {MAX_REDIRECT_HOPS} merged_into links")
+            chain.append(into)
+            e = self._by_id.get(into)
+            if e is not None:
+                st = copy.copy(self._station_from_entry(e))
+                object.__setattr__(st, "redirected_from", station_id)
+                return st, None
+            t = self.tombstone(into)
+            if t is None:
+                return None, first
 
     def tombstone(self, station_id: str) -> Optional[Tombstone]:
         self._check_open()
@@ -990,7 +1027,7 @@ class Release:
         _check_type("system", system, (str,), allow_none=False)
         _check_type("alias_id", alias_id, (str,), allow_none=False)
         sid = self._alias.get(str(system), {}).get(alias_id)
-        return None if sid is None else self.station(sid)
+        return None if sid is None else self._active_station(sid)
 
     def _set_eligible(self, cs, include_flagged, include_fallback, offsets_licence=None):
         status = cs.get("qc_status")
@@ -1271,7 +1308,7 @@ class Release:
         """station, checked as attribution checks it: a Station that is an active station of this
         release; None, an unknown station or another release's Station is invalid_argument."""
         _validate_station_argument(station, what)
-        own = self.station(station.station_id)
+        own = self._active_station(station.station_id)
         if station._origin is not self._station_origin or own is None or (own is not station and own.raw != station.raw):
             raise InvalidArgumentError(f"{what}: station {station.station_id} is not an active station of release "
                                        f"{self.datestamp}")
@@ -1405,12 +1442,12 @@ class Release:
         off = station.subordinate_offsets
         if not station.is_subordinate or off is None or off.reference_station_id is None:
             return None
-        return self.station(off.reference_station_id)
+        return self._active_station(off.reference_station_id)
 
     def subordinates_of(self, station: Station) -> Tuple[Station, ...]:
         self._check_open()
         self._own_station(station, "subordinates_of")
-        return tuple(self.station(s) for s in sorted(self._subs.get(station.station_id, ())))
+        return tuple(self._active_station(s) for s in sorted(self._subs.get(station.station_id, ())))
 
     def attribution(self, stations: Optional[Sequence[Station]] = None) -> str:
         """The attribution text for what an app shows: "Tidal constants: OpenTideConstants {D}, {ident}.", then the
@@ -1426,7 +1463,7 @@ class Release:
             lic_ids = set()
             for st in stations:
                 _validate_attribution_item(st)
-                own = self.station(st.station_id)
+                own = self._active_station(st.station_id)
                 if st._origin is not self._station_origin or own is None or (own is not st and own.raw != st.raw):
                     # unknown, removed or from another release: never skipped silently
                     raise InvalidArgumentError(f"station {st.station_id} is not an active station of release "
@@ -1483,7 +1520,7 @@ class Release:
         eff = self._effective[e["station_id"]] if offsets is None else None
         if eff is not None and self._commercial_only and self._commercial_basis == 'strict':
             from ._predict._engine import _chosen, _licence_reading_disallowed
-            station = self.station(e['station_id'])
+            station = self._active_station(e['station_id'])
             selected = station.constant_set(eff)
             if selected is not None and _licence_reading_disallowed(self, selected):
                 alternative = _chosen(self, station, None)

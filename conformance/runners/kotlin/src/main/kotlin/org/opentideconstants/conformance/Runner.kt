@@ -718,6 +718,11 @@ private suspend fun handle(request: JsonObject): JsonObject {
             }
             JsonObject().apply { add("station", station(value)) }
         }
+        "redirected_from" -> {
+            val id = optionalString(args, "station_id") ?: ""
+            val value = if (optionalString(request, "on") == null) requireNotNull(client) { "not open" }.station(id) else releaseTarget(request).station(id)
+            JsonObject().apply { addProperty("station_id", value?.stationId); addProperty("redirected_from", value?.redirectedFrom) }
+        }
         "search" -> {
             val opened = requireNotNull(client) { "not open" }
             val limitValue = args.get("limit")

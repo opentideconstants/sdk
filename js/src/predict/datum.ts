@@ -322,7 +322,7 @@ export function retainedDatum(release: Release, station: Station, constants: Con
                     || offsets['source_record_id'] != null && ['source', 'source_record_id', 'source_version'].some(key => !same(offsets[key], source[key]))) continue;
                 const own = object(binding, 'published_offsets'), reference = object(binding, 'published_reference');
                 if (['source', 'source_record_id', 'source_version'].some(key => !same(own[key], source[key])) || reference['native_station_id'] !== offsets['reference_station_id']) continue;
-                const referenceStation = release.station(str(reference, 'native_station_id') ?? '');
+                const referenceStation = release._activeStation(str(reference, 'native_station_id') ?? '');
                 if (!referenceStation || !rows(referenceStation.raw, 'source_records').some(record => same(record['source'], reference['source']) && same(record['source_record_id'], reference['source_record_id'])
                     && rows(record, 'retained_datums').some(datum => datum['kind'] === 'published' && same(object(datum, 'input_binding')['sha256'], reference['sha256']) && same(object(datum, 'input_binding')['source_url'], reference['source_url'])))) continue;
                 if ([own, reference].some(proof => typeof proof['response_json'] !== 'string' || bindingTextHash(proof['response_json']) !== proof['sha256'])) continue;

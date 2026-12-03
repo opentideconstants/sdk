@@ -342,6 +342,9 @@ class Runner:
             return {"attribution": t.attribution()}
         if op in ("station", "require_station"):
             return {"station": enc_station(getattr(self.target(req), op)(a["station_id"]))}
+        if op == "redirected_from":
+            st = self.target(req).station(a["station_id"])
+            return {"station_id": None if st is None else st.station_id, "redirected_from": None if st is None else st.redirected_from}
         if op == "station_attribution_links":
             st = self.target(req).require_station(a["station_id"])
             return {

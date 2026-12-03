@@ -909,6 +909,11 @@ BAD = [
      lambda: [versioned(small_doc(BASE), TOO_NEW)], None),
     ("no-build", "load", "OTC-T-0004's set has no provenance.build (malformed: format 1.0 requires it); it must load, with build null",
      lambda: [no_build_doc()], None),
+    ("tombstone-no-merged-into", "load", "OTC-T-0023 is a tombstone whose merged_into is null (malformed: format 1.0 requires "
+     "the id of an active station): a removal with no surviving station. It must load; station() is null and "
+     "require_station() is station_removed",
+     changed_doc(lambda d: d["stations"].append(tombstone("OTC-T-0023", "Removed Pier", BASE, "duplicate", None,
+                                                          "Removed with no surviving station (test tombstone)."))), None),
     # Cross-SDK rules of behaviour: each SDK must refuse these with invalid_release.
     ("min-reader-malformed", "invalid_release", "release.min_reader_version is \"2\" (not MAJOR.MINOR)",
      changed_doc(lambda d: d["release"].update(min_reader_version="2")), index_honest),
@@ -3759,6 +3764,12 @@ def tolerate_values(doc):
         if isinstance(st, dict) and st.get("status") is None:
             notes.append(f"{st.get('station_id')}: no status (read as active)")
             st["status"] = "active"
+        if isinstance(st, dict) and st.get("status") == "removed" and st.get("merged_into") is None:
+            # a removal with no surviving station: the SDKs keep station null and require_station station_removed
+            notes.append(f"{st.get('station_id')}: no merged_into (a removal)")
+            # any active station of the release (a .jsonl line alone has none: its own id passes the line schema)
+            st["merged_into"] = next((s["station_id"] for s in doc["stations"] if isinstance(s, dict) and s.get("status") == "active"),
+                                     st.get("station_id"))
         if not isinstance(st, dict) or not isinstance(st.get("constant_sets"), list):
             continue
         for cs in st["constant_sets"]:

@@ -84,7 +84,7 @@ def _station(release, station):
     if not isinstance(station, Station):
         raise X.InvalidArgumentError('station must be a Station or station id')
     # Resolve through this release, including effective recommendations.
-    actual = release.station(station.station_id)
+    actual = release._active_station(station.station_id)
     if actual is None or actual.raw != station.raw:
         raise X.InvalidArgumentError('station is not from this release')
     return actual
@@ -674,7 +674,7 @@ def _retained_datum(release, station, constants=None, offsets=None):
                 if (any(own.get(key) != source.get(key) for key in ('source', 'source_record_id', 'source_version'))
                         or reference.get('native_station_id') != offsets.get('reference_station_id')):
                     continue
-                reference_station = release.station(reference['native_station_id'])
+                reference_station = release._active_station(reference['native_station_id'])
                 if reference_station is None or not any(
                         record.get('source') == reference.get('source')
                         and record.get('source_record_id') == reference.get('source_record_id')
@@ -824,7 +824,7 @@ def _subdatum(offsets, datum, context):
 
 def _reference(release, offsets, quantity, bin_number=None):
     ident = offsets.get('reference_station_id')
-    station = release.station(ident)
+    station = release._active_station(ident)
     constants = None
     if station is not None:
         candidates = (s for s in station.constant_sets(include_no_constants=True) if s.quantity == quantity and s.qc_status in ('ok', 'flagged') and

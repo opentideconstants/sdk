@@ -114,7 +114,7 @@ function subordinateDatum(offsets:JsonObject,datum:string|null|undefined,context
     const b=key===null?null:obj(obj(d,'basis'),key);datumMetadata(context,key,b);return term;
 }
 function reference(release:Release,offsets:JsonObject,quantity:string,binNumber:number|null=null):readonly[Station,ConstantSet] {
-    const id=str(offsets,'reference_station_id'),station=id===null?null:release.station(id);
+    const id=str(offsets,'reference_station_id'),station=id===null?null:release._activeStation(id);
     const strict=release._commercialOnly&&release._commercialBasis==='strict';
     const candidates=station?.constantSets({includeNoConstants:true}).filter(s=>s.quantity===quantity&&(s.qc_status==='ok'||s.qc_status==='flagged')&&(!strict||s.fallback?.reason!=='licence_reading')&&(quantity==='water_level'?s.source==='noaa':objects(s.raw,'current_bins').some(b=>b['bin']===binNumber)))??[];
     // A catalogue recommendation displaced by strict policy was filtered above; the rest retain set_id order.
