@@ -1883,17 +1883,27 @@ get historicalOffsetsPolicy()
         if (e) return { station: this.#station(e), tombstone: null };
         const first = this.tombstone(stationId);
         if (!first) return { station: null, tombstone: null };
+        const target = this.#follow(stationId);
+        return target ? { station: new Station(this.#doc(target), target, this, stationId), tombstone: null } : { station: null, tombstone: first };
+    }
+
+    /**
+     * The active station that a removed id's `merged_into` links reach, or null when they end without one (a tombstone
+     * with no `merged_into`, or an id that is neither active nor removed). A loop, or more than MAX_REDIRECT_HOPS links,
+     * is invalid_release. The SDK lookups and the HTTP routes share these rules.
+     */
+    #follow(stationId: string): IndexEntry | null {
         const chain = [stationId];
-        for (let t: Tombstone | null = first; t !== null; t = this.tombstone(chain[chain.length - 1]!)) {
+        for (let t = this.tombstone(stationId); t !== null; t = this.tombstone(chain[chain.length - 1]!)) {
             const into = t.merged_into;
-            if (typeof into !== "string" || into === "") break;
+            if (typeof into !== "string" || into === "") return null;
             if (chain.includes(into)) throw new InvalidReleaseError(`station ${stationId}: merged_into links loop: ${[...chain, into].join(" -> ")}`);
             if (chain.length > MAX_REDIRECT_HOPS) throw new InvalidReleaseError(`station ${stationId}: more than ${MAX_REDIRECT_HOPS} merged_into links`);
             chain.push(into);
             const target = this.#byId.get(into);
-            if (target) return { station: new Station(this.#doc(target), target, this, stationId), tombstone: null };
+            if (target) return target;
         }
-        return { station: null, tombstone: first };
+        return null;
     }
 
     /** The tombstone of a removed station, or null. */
@@ -1917,14 +1927,7 @@ get historicalOffsetsPolicy()
     }
 
     #successor(id: string): string | null {
-        const seen = new Set<string>();
-        let next: string | null = id;
-        while (next !== null && !seen.has(next)) {
-            if (this.#byId.has(next)) return next;
-            seen.add(next);
-            next = this.tombstone(next)?.merged_into ?? null;
-        }
-        return null;
+        return this.#byId.has(id) ? id : this.#follow(id)?.station_id ?? null;
     }
 
     /** @internal */
