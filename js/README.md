@@ -240,6 +240,11 @@ carry a restriction, as the TICON-4 "as published" sets do, and strict mode excl
 use from the licence ID. The SDK does not grant new permissions. Show the text of `attribution()` wherever you show
 the data. For each source's licence and the full policy, see https://opentideconstants.org/about/#licence.
 
+With `commercialOnly`, `open` reads no station records. The SDK finds the commercial recommendation of a station when
+a query first needs it, and that can need the station's record. If the read of that record fails (for example a
+network error on its range request), the error comes from that query, not from `open`. The SDK does not keep the
+failure: the next call that needs the station reads its record again.
+
 ## Development checks
 
 `npm run test:unit` runs the portable public API and reader tests after `npm run build`. Test fixtures are kept under `tests/fixtures/`; they are excluded from the npm artifact.
