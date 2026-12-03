@@ -46,7 +46,7 @@ export interface NodeMod {
     createSha256State(): { update(bytes: Uint8Array): void; digest(): string };
     gunzipSync(bytes: Uint8Array): Uint8Array;
     defaultCacheRoot(): string;
-    writeAtomicSync(file: string, bytes: Uint8Array): void;
+    writeAtomicSync(file: string, bytes: Uint8Array, options?: { fsync?: boolean }): void;
     readIfExists(file: string): Uint8Array | null;
     statSize(file: string): number | null;
     readFileOrIo(file: string): Uint8Array;
