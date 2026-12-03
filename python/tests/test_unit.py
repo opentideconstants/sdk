@@ -482,9 +482,8 @@ class ObjectsTest(unittest.TestCase):
 
     def test_errors_share_the_base(self):
         with self.assertRaises(otc.OpenTideConstantsError) as cm:
-            self.c.require_station("OTC-T-0005")
-        self.assertEqual(cm.exception.code, "station_removed")
-        self.assertEqual(cm.exception.tombstone.station_id, "OTC-T-0005")
+            self.c.require_station("OTC-T-9999")
+        self.assertEqual(cm.exception.code, "station_not_found")
 
     def test_spec_haversine_example(self):
         self.assertAlmostEqual(haversine(0.0, 179.95, 0.0, 179.9), 5.559754011674749, places=9)
@@ -3115,10 +3114,10 @@ class Format10Test(unittest.TestCase):
         self.assertEqual(p.carried_from_release, "20991231.2")
         self.assertIs(self.c.station("OTC-T-0105").recommended_set.qc_flags[0].flag, otc.QcFlagName.CARRIED_OVER)
 
-    def test_merged_tombstone_on_the_error(self):
-        with self.assertRaises(otc.StationRemovedError) as cm:
-            self.c.require_station("OTC-T-0108")
-        t = cm.exception.tombstone
+    def test_merged_tombstone_redirects(self):
+        st = self.c.require_station("OTC-T-0108")
+        self.assertEqual((st.station_id, st.redirected_from), ("OTC-T-0101", "OTC-T-0108"))
+        t = self.c.tombstone("OTC-T-0108")
         self.assertIs(t.removed_reason, otc.RemovedReason.MERGED)
         self.assertEqual(t.merged_into, "OTC-T-0101")
 
