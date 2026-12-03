@@ -73,6 +73,7 @@ jobs:
           require 'json'
           require 'open3'
           require_relative './conformance/tools/check_coverage'
+          require_relative './.github/scripts/read_run'
           subject = ENV.fetch('GITHUB_SHA')
           branch = ENV.fetch('GITHUB_REF_NAME')
           repo = ENV.fetch('GITHUB_REPOSITORY')
@@ -98,7 +99,8 @@ jobs:
               id = result&.fetch('workflow_run_id', nil)
               abort "dispatch of #{workflow} returned no run ID" unless id.is_a?(Integer)
               File.open(ENV.fetch('DISPATCHED'), 'a') { |file| file.puts(id) }
-              run = api.call("repos/#{repo}/actions/runs/#{id}")
+              run, error = ReadRun.call(repo, id)
+              abort "cannot read run #{id}: #{error}" unless run
               unless run.fetch('head_sha') == subject && run.fetch('event') == 'workflow_dispatch' && run.fetch('path') == ".github/workflows/#{workflow}"
                   api.call('--method', 'POST', "repos/#{repo}/actions/runs/#{id}/cancel")
                   abort "run #{id} is #{run.fetch('path')} #{run.fetch('event')} on #{run.fetch('head_sha')}, not #{workflow} on #{subject}; cancelled it"
@@ -191,17 +193,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      contents: read
       actions: write
     env:
       VERSION: ${{ inputs.version }}
       DRY_RUN: ${{ inputs.dry_run }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Dispatch the release and confirm its commit
         run: |
           ruby <<'RUBY'
           require 'json'
           require 'open3'
+          require_relative './.github/scripts/read_run'
           version = ENV.fetch('VERSION')
           abort "version '#{version}' is not MAJOR.MINOR.PATCH" unless version.match?(/\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z/)
           dry_run = ENV.fetch('DRY_RUN')
@@ -221,7 +229,8 @@ jobs:
           result = api.call('--method', 'POST', "repos/#{repo}/actions/workflows/release.yml/dispatches", '--input', '-', body: body)
           id = result&.fetch('workflow_run_id', nil)
           abort 'dispatch of release.yml returned no run ID' unless id.is_a?(Integer)
-          run = api.call("repos/#{repo}/actions/runs/#{id}")
+          run, error = ReadRun.call(repo, id)
+          abort "cannot read release run #{id}: #{error}" unless run
           unless run.fetch('head_sha') == subject
               api.call('--method', 'POST', "repos/#{repo}/actions/runs/#{id}/cancel")
               abort "release run #{id} is on #{run.fetch('head_sha')}, not #{subject}; cancelled it"
