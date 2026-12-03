@@ -20,6 +20,7 @@
 #include "otc_internal.h"
 #include "otc_sha256_rename.h"
 #include "sha-256.h"
+#include "otc_sha256_hw.h"
 
 #include <curl/curl.h>
 #include <errno.h>
@@ -800,7 +801,7 @@ static size_t on_body(char *data, size_t sz, size_t nm, void *user)
 {
     http_resp *r = (http_resp *)user;
     size_t n = sz * nm;
-    sha_256_write(&r->sha, data, n);
+    otc__sha256_write(&r->sha, data, n);
     r->size += n;
     if (r->sink) {
         if (fwrite(data, 1, n, r->sink) != n) { r->write_error = 1; return 0; }
@@ -1213,7 +1214,7 @@ static otc_status copy_to_tmp(fctx *c, const char *src, const char *dir, char **
     }
     sha_256_init(&sha, hash);
     while ((n = fread(buf, 1, 65536, in)) > 0) {
-        sha_256_write(&sha, buf, n);
+        otc__sha256_write(&sha, buf, n);
         if (fwrite(buf, 1, n, out) != n) { bad = 1; break; }
     }
     if (ferror(in)) bad = 1;
@@ -3360,7 +3361,7 @@ static otc_status sums_accept(fctx *c, const char *ds, const otc_release_info *i
     if (*n == 0) st = fail(c, OTC_E_INVALID_RELEASE, NULL, "OTC_%s.sha256 lists no files", ds);
     if (st == OTC_OK) {
         sha_256_init(&s, h);
-        sha_256_write(&s, body, len);
+        otc__sha256_write(&s, body, len);
         sha_256_close(&s);
         hex_of(h, hex);
         snprintf(sums_name, sizeof sums_name, "OTC_%s.sha256", ds);

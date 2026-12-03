@@ -160,6 +160,10 @@ otc_status otc__sha256_file(const char *path, char hex[65]);
 /* The same for an open file (the bytes that will be read), and for bytes in memory. */
 otc_status otc__sha256_handle(otc__file *f, char hex[65]);
 void otc__sha256_mem(const void *data, size_t len, char hex[65]);
+/* 1 when SHA-256 uses the CPU's SHA instructions (otc_sha256_hw.c). */
+int otc__sha256_hw_available(void);
+/* Tests: 1 makes SHA-256 use the portable code alone; 0 tests the CPU again. */
+void otc__sha256_hw_disable(int disabled);
 /* The digest of name in a sha256sum file (malloc'd hex), or NULL. *found_file is 0 if the file does not exist. */
 otc_status otc__sha256_rows(const char *sha_path, char ***names, char ***digests, size_t *n);
 /* The same for the text of a sha256sum file. Not UTF-8, or a name listed twice: OTC_E_INVALID_RELEASE.
