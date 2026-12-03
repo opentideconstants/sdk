@@ -198,6 +198,35 @@ test('a batch holds only what the query can use', async () => {
     });
 });
 
+test('iterStations reads its records in batches, and a step after another query still uses its batch', async () => {
+    await withServer('multipart', async ({ baseUrl, cacheDir, requests }) => {
+        const client = await OpenTideConstants.open({ baseUrl, cacheDir });
+        try {
+            const iterator = client.iterStations();
+            const first = iterator.next().value;
+            // another query between two steps: its hint must not end the iterator's
+            assert.equal(client.nearest({ lat: 21.3, lon: -157.9 }).station.station_id, 'OTC-T-0020');
+            const rest = [...iterator].map(s => JSON.stringify(s.raw));
+            assert.deepEqual([JSON.stringify(first.raw), ...rest], expected);
+            // one request for the iterator's records; the nearest station's record came with it
+            assert.equal(requests().length, 1, JSON.stringify(requests()));
+        } finally { client.close(); }
+        assert.equal(records(cacheDir).length, active);
+    });
+});
+
+test('subordinatesOf reads its stations in one request', async () => {
+    await withServer('multipart', async ({ baseUrl, cacheDir, requests }) => {
+        const client = await OpenTideConstants.open({ baseUrl, cacheDir });
+        try {
+            const reference = client.station('OTC-T-0001');
+            const before = requests().length;
+            assert.deepEqual(client.release.subordinatesOf(reference).map(s => s.station_id), ['OTC-T-0003', 'OTC-T-0004']);
+            assert.deepEqual(requests().slice(before).map(r => ids(r.range).sort()), [['OTC-T-0003', 'OTC-T-0004']]);
+        } finally { client.close(); }
+    });
+});
+
 // Transport: a file served for Range requests. mode: "shuffled" (the parts in reverse order), "omit" (the last part
 // left out), "extra" (a part that was not asked for first), "oversized" (one part from the first start to the last
 // end), "refuse" (416), "merged" (one 206 part, not multipart, that covers every span). A single Range is always
@@ -239,6 +268,32 @@ test('transport: an oversized answer falls back to single ranges', async () =>
 test('transport: a refused multi-range falls back to single ranges', async () => assert.equal((await readSpans('refuse')).length, 4));
 test('transport: one part that covers every span', async () =>
     assert.equal((await readSpans('merged', [[100, 50], [200, 60], [300, 70]])).length, 1));
+
+test('transport: the multi-range requests of one read run at once', async () => {
+    const { ranges } = await import('../dist/node.js');
+    const { createServer } = await import('node:http');
+    const total = DATA.length, spans = Array.from({ length: 130 }, (_, i) => [i * 700, 100]);
+    let active = 0, peak = 0, multi = 0;
+    const server = createServer((req, res) => {
+        const asked = req.headers.range.slice(6).split(',').map(s => s.split('-').map(Number));
+        if (asked.length > 1) multi++;
+        active++; peak = Math.max(peak, active);
+        setTimeout(() => {
+            active--;
+            const body = Buffer.concat([...asked.map(([x, y]) => Buffer.concat([Buffer.from(`\r\n--b\r\nContent-Range: bytes ${x}-${y}/${total}\r\n\r\n`), DATA.subarray(x, y + 1)])), Buffer.from('\r\n--b--\r\n')]);
+            res.writeHead(206, { 'Content-Type': 'multipart/byteranges; boundary=b', 'Content-Length': body.length }).end(body);
+        }, 100);
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+        const got = await ranges(`http://127.0.0.1:${server.address().port}/f`, { headers: { 'User-Agent': 'test' } }, spans, total);
+        assert.equal(got.length, spans.length);
+        for (const [s, bytes] of got) assert.equal(Buffer.from(bytes).toString('hex'), DATA.subarray(s, s + 100).toString('hex'));
+        assert.equal(multi, 3);
+        assert.equal(peak, 3, `the three multi-range requests overlap: ${peak}`);
+    } finally { server.close(); }
+});
 
 test('multipart/byteranges parts and bad bodies', async () => {
     const { multipartByteranges } = await import('../dist/node.js');

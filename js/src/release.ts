@@ -6,7 +6,7 @@ import * as X from './errors.js';
 import {AstroTable} from './predict/astro.js';
 import {DatumInfo,DatumLevel,Ranges} from './predict/results.js';
 import type {HeightSeries,ExtremeList,CurrentSeries,CurrentEventList} from './predict/results.js';
-import { compareDatestamps, foldName } from "./constants.js";
+import { BATCH_RECORDS, compareDatestamps, foldName } from "./constants.js";
 import {
     FileError, InvalidArgumentError, InvalidReleaseError, StationNotFoundError, StationRemovedError,
 } from "./errors.js";
@@ -1210,7 +1210,9 @@ export interface PreparedReleaseFields {
 }
 type PreparedReleaseHeader = ReleaseHeader & { readonly [PREPARED_RELEASE]: PreparedReleaseFields };
 function preparedHeader(header: ReleaseHeader): header is PreparedReleaseHeader { return PREPARED_RELEASE in header; }
-type ReleaseSourceContext = Pick<PreparedReleaseFields, 'header' | 'source' | 'pos' | 'datestamp' | 'licences'>;
+/** memo: the station documents the running query has read (Release.#hinting), so that its filters and the stations it
+ * builds parse each record once. */
+type ReleaseSourceContext = Pick<PreparedReleaseFields, 'header' | 'source' | 'pos' | 'datestamp' | 'licences'> & { memo?: Map<IndexEntry, JsonObject> | null };
 type ReleasePolicyContext = ReleaseSourceContext & Pick<PreparedReleaseFields, 'policy'>;
 
 /** @internal Install private brands after graph preparation. */
@@ -1290,7 +1292,11 @@ export function prepareReleaseFields(header: ReleaseHeader, entries: IndexEntry[
 function releaseDoc(context: ReleaseSourceContext, e: IndexEntry): JsonObject {
     const i = context.pos.get(e);
     if (i === undefined) throw new InvalidReleaseError(`station ${e.station_id} is not an entry of release ${context.datestamp}`);
-    return context.source.doc(e, i);
+    const hit = context.memo?.get(e);
+    if (hit) return hit;
+    const doc = context.source.doc(e, i);
+    context.memo?.set(e, doc);
+    return doc;
 }
 
 function releasePolicyEntry(context: ReleasePolicyContext, e: IndexEntry): StoredEntry {
@@ -1421,6 +1427,8 @@ export class Release {
     readonly #policy: Map<IndexEntry, StoredEntry>;
     readonly #cache: Map<string, Station | Tombstone>;
     readonly #lru: number;
+    /** The station documents the running query has read; null outside a query. */
+    #queryDocs: Map<IndexEntry, JsonObject> | null = null;
     #closed = false;
 
     /** @internal */
@@ -1650,7 +1658,7 @@ get historicalOffsetsPolicy()
     _recommendedId(e: IndexEntry, catalogue = false): string | null {
         if (this.#effective === null) return e.recommended_set_id;
         if (catalogue && this.#commercialBasis === 'strict') {
-            return releaseEffectiveSet(this.#fields, e, 'as_published_upstream')?.set_id ?? null;
+            return releaseEffectiveSet({ ...this.#fields, memo: this.#queryDocs }, e, 'as_published_upstream')?.set_id ?? null;
         }
         return this.#effectiveSet(e)?.set_id ?? null;
     }
@@ -1658,7 +1666,7 @@ get historicalOffsetsPolicy()
     #effectiveSet(e: IndexEntry): StoredSet | null {
         if (this.#effective === null) return null;
         if (!this.#effective.has(e.station_id)) {
-            this.#effective.set(e.station_id, releaseEffectiveSet(this.#fields, e, this.#commercialBasis));
+            this.#effective.set(e.station_id, releaseEffectiveSet({ ...this.#fields, memo: this.#queryDocs }, e, this.#commercialBasis));
         }
         return this.#effective.get(e.station_id) ?? null;
     }
@@ -1740,13 +1748,13 @@ get historicalOffsetsPolicy()
     }
 
     #doc(e: IndexEntry): JsonObject {
-        return releaseDoc({ header: this.#header, source: this.#source, pos: this.#pos, datestamp: this.datestamp, licences: this.#licences }, e);
+        return releaseDoc({ header: this.#header, source: this.#source, pos: this.#pos, datestamp: this.datestamp, licences: this.#licences, memo: this.#queryDocs }, e);
     }
 
     /** Fill only uncached policy summaries through the existing checked lazy read; no full station is retained. */
     #stored(e: IndexEntry): StoredEntry {
         return releasePolicyEntry({ header: this.#header, source: this.#source, pos: this.#pos, datestamp: this.datestamp,
-            licences: this.#licences, policy: this.#policy }, e);
+            licences: this.#licences, policy: this.#policy, memo: this.#queryDocs }, e);
     }
 
     #station(e: IndexEntry): Station {
@@ -1915,38 +1923,63 @@ get historicalOffsetsPolicy()
         const open = () => this.#open();
         const station = (e: IndexEntry) => this.#station(e);
         const thisMatches = (e: IndexEntry, f: CheckedFilters) => this.#matches(e, f);
+        const indexMatches = (e: IndexEntry) => this.#indexMatches(e, f);
+        const hint = this.#source.hint?.bind(this.#source);
+        const step = <R>(query: () => R) => this.#hinting(query);
+        const recordOffsets = (entries: Iterable<IndexEntry>) => this.#recordOffsets(entries);
         return (function* () {
+            // The hint lasts for one step at a time: other queries may run between steps. Its window grows with the
+            // stations taken, so a caller that stops early has not read many records it does not use.
+            let offsets: number[] | undefined, taken = 0;
             for (const e of active) {
                 open();
-                if (thisMatches(e, f)) yield station(e);
+                const found = step(() => {
+                    if (hint && indexMatches(e)) {
+                        offsets ??= recordOffsets(active.filter(indexMatches));
+                        hint(offsets, Math.min(BATCH_RECORDS, Math.max(64, taken)));
+                    }
+                    return thisMatches(e, f) ? station(e) : null;
+                });
+                if (found) { taken++; yield found; }
             }
             open();
         })();
     }
 
-    /** Run a query; the hint that #eligiblePage gives the source lasts until its stations are built. */
+    /** The record offsets that building these stations reads, in order: each station's record, then its reference
+     * station's. */
+    #recordOffsets(entries: Iterable<IndexEntry>): number[] {
+        const offsets: number[] = [];
+        for (const e of entries) {
+            offsets.push(e.offset);
+            const reference = e.reference_station_id === null ? undefined : this.#byId.get(e.reference_station_id);
+            if (reference) offsets.push(reference.offset);
+        }
+        return offsets;
+    }
+
+    /** Run a query; the hint that #eligiblePage gives the source, and the documents the query reads, last until its
+     * stations are built. */
     #hinting<R>(query: () => R): R {
+        const outer = this.#queryDocs !== null;
+        if (!outer) this.#queryDocs = new Map();
         try { return query(); }
-        finally { this.#source.hint?.([], 0); }
+        finally {
+            if (!outer) { this.#queryDocs = null; this.#source.hint?.([], 0); }
+        }
     }
 
     #eligiblePage<T>(ordered: Iterable<T>, entry: (item: T) => IndexEntry, f: CheckedFilters,
         offset: number, limit: number | null, family?: PublicStationQuery["family"]): T[] {
         const page: T[] = [];
         // A batch is at most what the page can still use: the stations it skips and the stations it takes.
-        const window = () => limit === null ? 64 : Math.max(1, Math.min(64, offset + limit - page.length));
+        const window = () => limit === null ? BATCH_RECORDS : Math.max(1, Math.min(BATCH_RECORDS, offset + limit - page.length));
         let hint: { window: number } | undefined;
         if (this.#source.hint) {
             // the records of the candidates that pass the index-only filters, each subordinate's reference station
             // after it, so they come in few requests
-            const items = [...ordered], offsets: number[] = [];
-            for (const item of items) {
-                const e = entry(item);
-                if (!this.#indexMatches(e, f, family)) continue;
-                const reference = e.reference_station_id === null ? undefined : this.#byId.get(e.reference_station_id);
-                offsets.push(e.offset);
-                if (reference) offsets.push(reference.offset);
-            }
+            const items = [...ordered];
+            const offsets = this.#recordOffsets(items.map(entry).filter(e => this.#indexMatches(e, f, family)));
             hint = this.#source.hint(offsets, window());
             ordered = items;
         }
@@ -2089,8 +2122,11 @@ get historicalOffsetsPolicy()
     /** The subordinate stations of a reference station, ordered by station_id. */
     subordinatesOf(station: Station): readonly Station[] {
         this.#open();
-        const l = this.#subs.get(this.#ownEntry(station, "subordinatesOf").station_id) ?? [];
-        return Object.freeze([...l].sort((a, b) => cmp(a.station_id, b.station_id)).map((e) => this.#station(e)));
+        const l = [...this.#subs.get(this.#ownEntry(station, "subordinatesOf").station_id) ?? []].sort((a, b) => cmp(a.station_id, b.station_id));
+        return this.#hinting(() => {
+            this.#source.hint?.(this.#recordOffsets(l), BATCH_RECORDS);
+            return Object.freeze(l.map((e) => this.#station(e)));
+        });
     }
 
     /**

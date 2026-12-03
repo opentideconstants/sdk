@@ -21,10 +21,8 @@ export function requireBgzf(d: string, rows: ReadonlyMap<string, string>): void 
 export function bgzfUsable(d: string, present: Set<string>, verified?: Verified | null): boolean {
     return !!verified && bgzfBootstrap(d).every(name => present.has(name) && verified.files[name]?.sha256 != null);
 }
-/** A record read over the network brings at most this many uncached records that the running query reads next
- * (StationSource.hint), in multi-range requests; compressed spans closer than `mergeGap` bytes are read as one range
- * (a test lowers it to read each span alone). */
-export const BATCH_RECORDS = 64, recordRanges = { mergeGap: 16 << 10 };
+/** Compressed spans closer than `mergeGap` bytes are read as one range (a test lowers it to read each span alone). */
+export const recordRanges = { mergeGap: 16 << 10 };
 export const bgzfHttp = (ctx: Ctx): HttpOptions => ({ headers: { 'User-Agent': ctx.userAgent, 'Accept-Encoding': 'identity' }, timeout: ctx.timeout, proxy: ctx.proxy, caFile: ctx.caFile });
 
 export async function bgzfWrites(ctx: Ctx, d: string, rows: Map<string, string>, entry: PointerEntry | null): Promise<[string, Uint8Array][]> {
@@ -237,13 +235,21 @@ export function loadBgzf(ctx: Ctx, node: NodeMod, verified: Verified, d: string,
         const indexSize = node.prepareIndexFile(discovery, indexPath, source.index_sha256);
         const indexReader = node.openLineReader(indexPath);
         closeIndex = () => indexReader.close();
+        // One window of the file in memory: the scan and the row reads go through the file in order, so most of them
+        // need no read of their own (a read per row made a warm open spend about half a second in reads).
+        const CHUNK = 1 << 20;
         let chunk: Uint8Array = new Uint8Array(), chunkStart = -1;
+        const load = (offset: number) => { chunkStart = offset; chunk = indexReader.read(offset, Math.min(CHUNK, indexSize - offset)); };
         indexBytes = {
             length: indexSize,
-            subarray: (start: number, end = indexSize) => indexReader.read(start, end - start),
+            subarray(start: number, end = indexSize) {
+                if (end - start > CHUNK) return indexReader.read(start, end - start);
+                if (start < chunkStart || end > chunkStart + chunk.length) load(start);
+                return chunk.subarray(start - chunkStart, end - chunkStart);
+            },
             byteAt(offset) {
                 if (offset < 0 || offset >= indexSize) return undefined;
-                if (offset < chunkStart || offset >= chunkStart + chunk.length) { chunkStart = Math.floor(offset / 65536) * 65536; chunk = indexReader.read(chunkStart, Math.min(65536, indexSize - chunkStart)); }
+                if (offset < chunkStart || offset >= chunkStart + chunk.length) load(offset);
                 return chunk[offset - chunkStart];
             },
         };
@@ -264,13 +270,25 @@ export function loadBgzf(ctx: Ctx, node: NodeMod, verified: Verified, d: string,
     const local = archiveRow?.sha256 === source.archive_sha256 && archiveRow.size === source.archive_size && node.statSize(archivePath) === source.archive_size ? node.openLineReader(archivePath) : null;
     let closed = false;
     // The running query's hint. Queries are synchronous, so one query runs at a time.
-    let current: { offsets: number[]; at: Map<number, number>; cursor: number; window: number } | undefined;
+    // A query that hints one step at a time (iterStations) gives the same offsets array each step: the hint built
+    // from it is reused, with its cursor.
+    type Hint = { offsets: number[]; at: Map<number, number>; cursor: number; window: number };
+    let current: Hint | undefined, last: { from: readonly number[]; hint: Hint | undefined } | undefined;
     const hint = (offsets: readonly number[], window: number) => {
+        if (last?.from === offsets && offsets.length) {
+            current = last.hint;
+            if (current) current.window = window;
+            return current;
+        }
         const kept = offsets.filter(o => source.spans.has(o)), at = new Map<number, number>();
         kept.forEach((o, i) => { if (!at.has(o)) at.set(o, i); });
         current = kept.length ? { offsets: kept, at, cursor: 0, window } : undefined;
+        if (offsets.length) last = { from: offsets, hint: current };
         return current;
     };
+    // Every read of a cached record checks its SHA-256 (cached() below), so a record file needs no fsync. One fsync per
+    // record made a cold discovery query of a few hundred stations spend over a second in fsync.
+    const recordWrite = { fsync: false };
     const recordPathOf = (span: RecordSpan) => node.nodePath.join(dir, 'station-records', `${span.sha256}.json`);
     // The uncached hinted records after span (or after the last hinted read), at most window - 1 of them.
     const following = (span: RecordSpan): RecordSpan[] => {
@@ -322,7 +340,7 @@ export function loadBgzf(ctx: Ctx, node: NodeMod, verified: Verified, d: string,
                 } else compressed = fetchBatch(url, batch, timeoutMs);
             }
             const bytes = recordBytes(node, compressed, span);
-            node.mkdirp(node.nodePath.dirname(recordPath)); node.writeAtomicSync(recordPath, bytes);
+            node.mkdirp(node.nodePath.dirname(recordPath)); node.writeAtomicSync(recordPath, bytes, recordWrite);
             return bytes;
         } finally { unlock(); }
     };
@@ -354,7 +372,7 @@ export function loadBgzf(ctx: Ctx, node: NodeMod, verified: Verified, d: string,
             try { bytes = recordBytes(node, slice(other), other); }
             catch (error) { if (error instanceof ChecksumError || error instanceof InvalidReleaseError) continue; throw error; }
             const otherPath = recordPathOf(other);
-            if (node.statSize(otherPath) === null) { node.mkdirp(node.nodePath.dirname(otherPath)); node.writeAtomicSync(otherPath, bytes); }
+            if (node.statSize(otherPath) === null) { node.mkdirp(node.nodePath.dirname(otherPath)); node.writeAtomicSync(otherPath, bytes, recordWrite); }
         }
         return slice(batch[0]);
     };
