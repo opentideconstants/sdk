@@ -1,6 +1,14 @@
 pluginManagement {
     repositories {
         google()
+        // Some CI runner IPs get HTTP 429 on every Maven Central request, and Gradle does not fall
+        // through to a later repository after an error. So Google's Maven Central mirror comes before
+        // mavenCentral(), which then serves only what the mirror lacks. Strict dependency verification
+        // checks each artifact whichever repository serves it.
+        maven {
+            name = "GoogleMavenCentralMirror"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -14,6 +22,14 @@ dependencyResolutionManagement {
             filter { includeGroup("org.opentideconstants") }
         }
         google()
+        // Some CI runner IPs get HTTP 429 on every Maven Central request, and Gradle does not fall
+        // through to a later repository after an error. So Google's Maven Central mirror comes before
+        // mavenCentral(), which then serves only what the mirror lacks. Strict dependency verification
+        // checks each artifact whichever repository serves it.
+        maven {
+            name = "GoogleMavenCentralMirror"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
         mavenCentral()
     }
 }
