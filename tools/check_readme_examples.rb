@@ -36,6 +36,7 @@ OptionParser.new do |parser|
     parser.on('--sdk LIST', Array, 'Build and run examples for these SDKs only (js,python,ruby)') { |list| sdks = list }
 end.parse!
 abort 'unexpected arguments' unless ARGV.empty?
+abort "no --sdk names given (valid names: #{KNOWN_SDKS.join(', ')})" if sdks.empty?
 unknown = sdks - KNOWN_SDKS
 abort "unknown --sdk name: #{unknown.join(', ')} (valid names: #{KNOWN_SDKS.join(', ')})" unless unknown.empty?
 
