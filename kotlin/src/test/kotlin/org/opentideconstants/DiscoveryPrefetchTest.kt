@@ -128,7 +128,8 @@ private class RangeServer(private val body: ByteArray) : AutoCloseable {
     init {
         server.executor = Executors.newCachedThreadPool { task -> Thread(task).apply { isDaemon = true } }
         server.createContext("/archive") { exchange ->
-            exchange.use {
+            // HttpExchange is AutoCloseable only from JDK 13; this also runs on JDK 11.
+            try {
                 val match = Regex("bytes=([0-9]+)-([0-9]+)").matchEntire(exchange.requestHeaders.getFirst("Range") ?: "")
                 if (match == null) {
                     exchange.sendResponseHeaders(400, -1)
@@ -146,6 +147,8 @@ private class RangeServer(private val body: ByteArray) : AutoCloseable {
                         exchange.responseBody.write(slice)
                     }
                 }
+            } finally {
+                exchange.close()
             }
         }
         server.start()
