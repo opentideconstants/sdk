@@ -66,24 +66,26 @@ jobs:
         python -m venv python-no-tz
         python-no-tz/bin/pip install --no-deps ./python
         mkdir -p gems-no-tz
-    # Restores the Gradle wrapper and the verified dependency cache, so the Kotlin plugin is
-    # normally not downloaded again. Strict verification still checks every cached artifact.
-    # The publish path in release.yml never restores this cache.
+    # Restores the verified Gradle dependency cache on an exact key match only, so the Kotlin
+    # plugin is normally not downloaded again. Strict verification still checks every cached
+    # artifact. The wrapper distribution is not cached: the wrapper downloads it each run and
+    # checks it against distributionSha256Sum. The publish path in release.yml never restores
+    # this cache.
     - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
       with:
-        path: |-
-          ~/.gradle/caches
-          ~/.gradle/wrapper
+        path: ~/.gradle/caches
         key: "${{ runner.os }}-parity-gradle-${{ hashFiles('kotlin/gradle/wrapper/gradle-wrapper.properties',
           'kotlin/gradle/verification-metadata.xml', 'kotlin/**/*.gradle.kts', 'conformance/runners/kotlin/**/*.gradle.kts')
           }}"
-        restore-keys: "${{ runner.os }}-parity-gradle-"
     # The plugin portal intermittently fails to serve org.jetbrains.kotlin.jvm. Resolve the build
     # plugins alone first, with a bounded retry. A retry refreshes dependencies, so a cached miss
     # or a bad download is fetched again. Verification stays strict on every attempt.
     - name: Resolve Kotlin build plugins (bounded retry)
       run: |
         export JAVA_HOME="${JAVA_HOME_17_X64:?JDK 17 is required}"
+        # No restored distribution: the wrapper must download it and check distributionSha256Sum.
+        [ ! -e "$HOME/.gradle/wrapper/dists" ] || { echo "::error::a Gradle distribution is already present; its checksum would not be checked"; exit 1; }
+        grep -E "^distribution(Url|Sha256Sum)=" kotlin/gradle/wrapper/gradle-wrapper.properties
         for attempt in 1 2 3; do
           refresh=()
           [ "$attempt" -eq 1 ] || refresh=(--refresh-dependencies)
