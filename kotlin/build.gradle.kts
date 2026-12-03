@@ -164,7 +164,7 @@ val standaloneIndex = tasks.register<JavaExec>("standaloneFixtureIndexScratch") 
     workingDir = projectDir
     maxHeapSize = "256m"
 }
-val standaloneCacheScratch = listOf("StationRecordCacheTest", "CacheLockTest").map { name ->
+val standaloneCacheScratch = listOf("StationRecordCacheTest", "CacheLockTest", "DiscoveryPrefetchTest").map { name ->
     tasks.register<JavaExec>("standaloneFixture${name}Scratch") {
         dependsOn(tasks.testClasses, tasks.jar)
         classpath = sourceSets.test.get().runtimeClasspath
@@ -194,7 +194,7 @@ tasks.test {
     failOnNoDiscoveredTests = false
     doLast {
         val registered = standaloneCases.map { it.first }.toSet() + setOf(
-            "IndexTest", "StationRecordCacheTest", "CacheLockTest", "HttpTest",
+            "IndexTest", "StationRecordCacheTest", "CacheLockTest", "DiscoveryPrefetchTest", "HttpTest",
             "HttpPublicTest", "HttpBootstrapTest", "RemoteCatalogTest", "CatalogPublicTest", "OfflinePublicIntegrationTest"
         )
         val remaining = fileTree("src/test/kotlin") { include("**/*Test.kt") }.files

@@ -10,6 +10,7 @@ import java.time.DateTimeException
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Collections
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
 
@@ -162,14 +163,23 @@ internal object Reader {
                         val reads = missing.map { (id, _) -> pool.submit<ByteArray?> { bgzf.fetchRemote(id) } }
                         for ((index, read) in reads.withIndex()) {
                             val (id, info) = missing[index]
+                            val bytes = try {
+                                read.get()
+                            } catch (error: InterruptedException) {
+                                // The query was cancelled: stop the other reads and keep the interrupt.
+                                reads.forEach { it.cancel(true) }
+                                Thread.currentThread().interrupt()
+                                throw NetworkException("station record prefetch interrupted", cause = error)
+                            } catch (_: ExecutionException) {
+                                null // best effort: read() reads this record again and raises its error
+                            } ?: continue
                             try {
-                                val bytes = read.get() ?: continue
                                 cache.stationRecord(stamp!!, info.first, info.second, offline) {
                                     validated(id, Index.parse(bytes, streamFull = true))
                                     bytes
                                 }
-                            } catch (_: Exception) {
-                                // best effort: read() reads this record again and raises its error
+                            } catch (_: OpenTideConstantsException) {
+                                // best effort: read() checks and caches this record again and raises its error
                             }
                         }
                     } finally {
