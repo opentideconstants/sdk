@@ -452,12 +452,16 @@ typedef struct otc_nearby {   /* otc_near / otc_nearest; id is borrowed from the
     double      distance_km;
 } otc_nearby;
 
-/* An active station by OTC id; the caller frees it with otc_station_free. */
+/* An active station by OTC id; the caller frees it with otc_station_free.
+ * A removed id whose tombstone names a merged_into station (followed for up
+ * to 8 links) gives that station, and otc_station_redirected_from gives the
+ * id asked for. Links that loop, or more than 8 of them, are
+ * OTC_E_INVALID_RELEASE. */
 OTC_API otc_status otc_station(const otc_release *rel, const char *id, otc_station_t **out);
 /* As otc_station, but OTC_E_STATION_NOT_FOUND or OTC_E_STATION_REMOVED. For a
- * removed id the handle's error (otc_last_error) names the tombstone's
- * removed_in, removed_reason and merged_into; otc_tombstone(rel, id, &t)
- * gives the tombstone itself. */
+ * removed id with no merged_into station the handle's error (otc_last_error)
+ * names the tombstone's removed_in, removed_reason and merged_into;
+ * otc_tombstone(rel, id, &t) gives the tombstone itself. */
 OTC_API otc_status otc_require_station(const otc_release *rel, const char *id, otc_station_t **out);
 OTC_API void otc_station_free(otc_station_t *st);
 OTC_API otc_status otc_tombstone(const otc_release *rel, const char *id, otc_tombstone_t **out);
@@ -498,6 +502,9 @@ OTC_API double otc_station_lon(const otc_station_t *st);
 OTC_API otc_station_type_t otc_station_type(const otc_station_t *st);
 OTC_API otc_kind otc_station_kind(const otc_station_t *st);
 OTC_API otc_status otc_station_timezone(const otc_station_t *st, char *buf, size_t len, size_t *needed);
+/* The id asked for when otc_station or otc_require_station followed tombstone
+ * merged_into links to this station; OTC_E_NOT_FOUND for a direct lookup. */
+OTC_API otc_status otc_station_redirected_from(const otc_station_t *st, char *buf, size_t len, size_t *needed);
 OTC_API otc_station_status_t otc_station_status(const otc_station_t *st);
 OTC_API bool otc_station_is_reference(const otc_station_t *st);
 OTC_API bool otc_station_is_subordinate(const otc_station_t *st);

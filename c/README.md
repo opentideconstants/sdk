@@ -34,6 +34,8 @@ Initialize optional metadata with `otc_prediction_info_init`. Set `opts.info` to
 
 Metadata owns its strings. They remain valid after the source station and release close. Another prediction clears the previous metadata, including on failure.
 
+Redirected station ids: a release can merge duplicate stations. The removed id stays as a tombstone, and its `merged_into` names the station that now holds its records. `otc_station` and `otc_require_station` follow `merged_into`, for up to 8 links, to that station, so a saved id keeps working. The handle has the new station's own id. `otc_station_redirected_from` gives the id that you asked for, and `OTC_E_NOT_FOUND` for a direct lookup. `otc_tombstone` still gives the tombstone. A tombstone without `merged_into` is a removal: `otc_station` returns `OTC_E_NOT_FOUND` and `otc_require_station` returns `OTC_E_STATION_REMOVED`. Links that loop, or more than 8 links, return `OTC_E_INVALID_RELEASE`.
+
 Station handles, datum strings, and astronomical table handles retain their existing borrowed lifetimes. Free stations before the release closes. Release handles are invalid after `otc_close`.
 
 Historical results preserve source identifiers, reference identifiers, vintage labels, and the source note. Explicit `offset_id` and `set_id` are mutually exclusive.

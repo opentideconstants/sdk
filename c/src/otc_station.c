@@ -106,6 +106,7 @@ void otc_station_free(otc_station_t *st)
     free(st->order_all);
     free(st->order_usable);
     free(st->val);
+    free(st->redirected_from);
     cJSON_Delete(st->root);
     free(st);
 }
@@ -296,6 +297,11 @@ ST_STR(otc_station_station_id, "station_id")
 ST_STR(otc_station_name, "name")
 ST_STR(otc_station_country, "country")
 ST_STR(otc_station_timezone, "timezone")
+
+otc_status otc_station_redirected_from(const otc_station_t *st, char *buf, size_t len, size_t *needed)
+{
+    return st ? otc__copy_str(st->redirected_from, buf, len, needed) : OTC_E_INVALID_ARGUMENT;
+}
 
 double otc_station_lat(const otc_station_t *st) { return st ? otc__jnum(st->root, "lat") : NAN; }
 double otc_station_lon(const otc_station_t *st) { return st ? otc__jnum(st->root, "lon") : NAN; }

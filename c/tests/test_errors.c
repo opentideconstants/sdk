@@ -1,6 +1,8 @@
 /* Error classification in the core library.
  * otc_require_station for a removed id whose tombstone line cannot be
- *      read reports that failure, not station_removed with "?" fields.
+ *      read reports that failure, not station_removed with "?" fields (the
+ *      tombstone's merged_into names no station, so the lookup does not
+ *      follow it).
  * otc_station_offsets on a station with no offsets (NOT_FOUND) leaves
  *      no stale values from an earlier call in *out: every field the earlier
  *      call set is cleared.
@@ -12,7 +14,7 @@
 
 #include <math.h>
 
-#define TOMB(id) "{\"station_id\":\"" id "\",\"status\":\"removed\",\"name\":\"Gone\",\"removed_in\":\"20980101\",\"removed_reason\":\"merged\",\"merged_into\":\"OTC-X-1\"}"
+#define TOMB(id) "{\"station_id\":\"" id "\",\"status\":\"removed\",\"name\":\"Gone\",\"removed_in\":\"20980101\",\"removed_reason\":\"merged\",\"merged_into\":\"OTC-X-9\"}"
 
 int main(void)
 {
@@ -29,8 +31,8 @@ int main(void)
     CHECK_STATUS(otc_require_station(rel, "OTC-X-2", &st), OTC_E_STATION_REMOVED);
     msg[0] = '\0';
     CHECK_STATUS(otc_last_error(rel, msg, sizeof msg, &need), OTC_OK);
-    CHECK(strstr(msg, "merged into OTC-X-1") != NULL);
-    if (!strstr(msg, "merged into OTC-X-1")) fprintf(stderr, "message: %s\n", msg);
+    CHECK(strstr(msg, "merged into OTC-X-9") != NULL);
+    if (!strstr(msg, "merged into OTC-X-9")) fprintf(stderr, "message: %s\n", msg);
     /* the file changes under the open handle: the tombstone line is no longer JSON */
     f = fopen(path, "r+b");
     if (!f || fseek(f, -20, SEEK_END) != 0 || fputs("#################\n", f) < 0 || fclose(f) != 0) {

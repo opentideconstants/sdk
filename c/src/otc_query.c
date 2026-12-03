@@ -176,7 +176,7 @@ static int historical_path(const otc_release *rel, const otc__entry *e)
     if (rel->commercial_only && (!commercial(rel, otc__jstr(off, "licence_id")) || !commercial(rel, otc__jstr(s, "licence_id")))) { cJSON_Delete(record); return 0; }
     sid = otc__jstr(s, "set_id");
     if (!sid) { cJSON_Delete(record); return 0; }
-    status = otc_station(rel, ref->id, &st);
+    status = otc__active_station(rel, ref->id, &st);
     if (status != OTC_OK) { cJSON_Delete(record); return -(int)status; }
     status = otc_station_set(st, sid, &set);
     cJSON_Delete(record);
@@ -231,7 +231,7 @@ static otc_status load_entry(const otc_release *rel, const otc__entry *e, otc_st
     return st == OTC_OK ? st : otc__fail(rel, st, "cannot build station %s", e->id);
 }
 
-otc_status otc_station(const otc_release *rel, const char *id, otc_station_t **out)
+otc_status otc__active_station(const otc_release *rel, const char *id, otc_station_t **out)
 {
     const otc__entry *e;
     if (out) *out = NULL;
@@ -239,6 +239,71 @@ otc_status otc_station(const otc_release *rel, const char *id, otc_station_t **o
     e = otc__find_entry(rel, id);
     if (!e) return OTC_E_NOT_FOUND;
     return load_entry(rel, e, out);
+}
+
+/* The most tombstone merged_into links a station lookup follows; a longer chain is invalid_release. */
+#define OTC__MAX_REDIRECT_HOPS 8
+
+/* Follows the merged_into links from the removed id: *found is the active station they reach, or NULL when they end
+ * without one (a tombstone with no merged_into, or an id that is neither active nor removed). A loop, or more than
+ * OTC__MAX_REDIRECT_HOPS links, is OTC_E_INVALID_RELEASE. */
+static otc_status follow_merged_into(const otc_release *rel, const char *id, const otc__entry **found)
+{
+    const char *chain[OTC__MAX_REDIRECT_HOPS + 1];   /* the release's own tombstone ids */
+    size_t n = 0, i;
+    const otc__tomb *t = otc__find_tomb(rel, id);
+    *found = NULL;
+    while (t) {
+        otc_tombstone_t *tomb = NULL;
+        const char *into;
+        otc_status st = otc_tombstone(rel, t->id, &tomb);
+        if (st != OTC_OK) return st;
+        chain[n++] = t->id;
+        into = otc__jstr(tomb->root, "merged_into");
+        if (!into || !*into) { otc_tombstone_free(tomb); return OTC_OK; }
+        for (i = 0; i < n; i++)
+            if (!strcmp(chain[i], into)) {
+                char path[512];
+                size_t used = 0, k;
+                path[0] = '\0';
+                for (k = 0; k < n && used < sizeof path; k++) {
+                    int w = snprintf(path + used, sizeof path - used, "%s -> ", chain[k]);
+                    if (w < 0) break;
+                    used += (size_t)w;
+                }
+                st = otc__fail(rel, OTC_E_INVALID_RELEASE, "station %s: merged_into links loop: %s%s", id, path, into);
+                otc_tombstone_free(tomb);
+                return st;
+            }
+        if (n > OTC__MAX_REDIRECT_HOPS) {
+            otc_tombstone_free(tomb);
+            return otc__fail(rel, OTC_E_INVALID_RELEASE, "station %s: more than %d merged_into links", id,
+                             OTC__MAX_REDIRECT_HOPS);
+        }
+        *found = otc__find_entry(rel, into);
+        t = *found ? NULL : otc__find_tomb(rel, into);
+        otc_tombstone_free(tomb);
+    }
+    return OTC_OK;
+}
+
+otc_status otc_station(const otc_release *rel, const char *id, otc_station_t **out)
+{
+    const otc__entry *e = NULL;
+    otc_status st = otc__active_station(rel, id, out);
+    if (st != OTC_E_NOT_FOUND) return st;
+    st = follow_merged_into(rel, id, &e);
+    if (st != OTC_OK) return st;
+    if (!e) return OTC_E_NOT_FOUND;
+    st = load_entry(rel, e, out);
+    if (st != OTC_OK) return st;
+    (*out)->redirected_from = otc__strdup(id);
+    if (!(*out)->redirected_from) {
+        otc_station_free(*out);
+        *out = NULL;
+        return otc__fail(rel, OTC_E_NOMEM, "out of memory");
+    }
+    return OTC_OK;
 }
 
 otc_status otc_require_station(const otc_release *rel, const char *id, otc_station_t **out)
@@ -304,7 +369,7 @@ otc_status otc_station_by_alias(const otc_release *rel, const char *system, cons
         const otc__alias *a = &rel->alias[mid];
         int c = strcmp(a->system, system);
         if (!c) c = otc__bytes_cmp(a->alias, a->alias_len, alias_id, strlen(alias_id));   /* in full */
-        if (!c) return otc_station(rel, a->station, out);
+        if (!c) return otc__active_station(rel, a->station, out);
         if (c < 0) lo = mid + 1;
         else hi = mid;
     }
@@ -616,7 +681,7 @@ otc_status otc_reference_station(const otc_release *rel, const otc_station_t *st
     off = otc__jget(st->root, "subordinate_offsets");
     ref = otc__jstr(off, "reference_station_id");
     if (!ref) return OTC_E_NOT_FOUND;
-    return otc_station(rel, ref, out);
+    return otc__active_station(rel, ref, out);
 }
 
 otc_status otc_subordinates_of(const otc_release *rel, const otc_station_t *st, const char **ids, size_t cap,

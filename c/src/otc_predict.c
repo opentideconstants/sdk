@@ -153,7 +153,7 @@ static otc_status select_reference(context *c, const cJSON *offsets, const char 
     size_t i;
     const otc_set *rejected = NULL;
     const char *id = otc__jstr(offsets, "reference_station_id");
-    st = otc_station(c->rel, id, &c->reference);
+    st = otc__active_station(c->rel, id, &c->reference);
     if (st != OTC_OK && st != OTC_E_NOT_FOUND) return st;
     c->set = NULL;
     if (c->reference) for (i = 0; i < c->reference->n_all; i++) {

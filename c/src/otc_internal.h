@@ -515,6 +515,7 @@ struct otc_station {
     otc_set          *rec;
     otc_validation_t *val;
     size_t            n_val;
+    char             *redirected_from;   /* the id asked for when otc_station followed merged_into; else NULL */
 };
 
 struct otc_tombstone {
@@ -551,6 +552,8 @@ typedef struct otc__prepared_station_fields {
  * effective recommended set of commercial_only). */
 #define OTC__REC_FROM_LINE (-2L)
 otc_status otc__station_build(const otc_release *rel, cJSON *root, otc_kind kind, long eff_pos, otc_station_t **out);
+/* otc_station without following tombstone merged_into links: internal links and checks use this. */
+otc_status otc__active_station(const otc_release *rel, const char *id, otc_station_t **out);
 otc_status otc__station_prepare_fields(const otc_release *rel, cJSON *root, otc_kind kind, long eff_pos, otc__prepared_station_fields *prepared);
 otc_status otc__station_bind_prepared_fields(otc__prepared_station_fields *prepared, otc_station_t **out);
 void otc__station_prepared_clear(otc__prepared_station_fields *prepared);
