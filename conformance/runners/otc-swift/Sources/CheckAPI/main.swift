@@ -673,7 +673,8 @@ extension Station: APINativeValue {
             "validation": try CheckAPI.native(self.validation),
             "raw": try CheckAPI.native(self.raw),
             "recommended_is_fallback": try CheckAPI.native(self.recommendedIsFallback),
-            "source_records": try CheckAPI.native(self.sourceRecords)
+            "source_records": try CheckAPI.native(self.sourceRecords),
+            "redirected_from": try CheckAPI.native(self.redirectedFrom)
         ])
     }
 }
