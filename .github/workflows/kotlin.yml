@@ -72,7 +72,36 @@ jobs:
         with:
           distribution: temurin
           java-version: '17.0.21+9'
-          cache: gradle
+      # Restores the verified Gradle dependency cache on an exact key match only, so the Kotlin
+      # plugin is normally not downloaded again. Strict verification still checks every cached
+      # artifact. The wrapper distribution is not cached: the wrapper downloads it each run and
+      # checks it against distributionSha256Sum. The publish path in release.yml never restores
+      # this cache.
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.gradle/caches
+          key: "${{ runner.os }}-kotlin-jvm-jdk${{ matrix.java }}-gradle-${{ hashFiles('kotlin/gradle/wrapper/gradle-wrapper.properties',
+            'kotlin/gradle/verification-metadata.xml', 'kotlin/**/*.gradle.kts', 'conformance/runners/kotlin/**/*.gradle.kts')
+            }}"
+      # The plugin portal intermittently fails to serve org.jetbrains.kotlin.jvm. Resolve the build
+      # plugins alone first, with a bounded retry. A retry refreshes dependencies, so a cached miss
+      # or a bad download is fetched again. Verification stays strict on every attempt.
+      - name: Resolve Kotlin build plugins (bounded retry)
+        run: |
+          : "${JAVA_HOME:?actions/setup-java did not export JAVA_HOME}"
+          # No restored distribution: the wrapper must download it and check distributionSha256Sum.
+          [ ! -e "$HOME/.gradle/wrapper/dists" ] || { echo "::error::a Gradle distribution is already present; its checksum would not be checked"; exit 1; }
+          grep -E "^distribution(Url|Sha256Sum)=" kotlin/gradle/wrapper/gradle-wrapper.properties
+          for attempt in 1 2 3; do
+            refresh=()
+            [ "$attempt" -eq 1 ] || refresh=(--refresh-dependencies)
+            if ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 -PotcJvmOnly=true "${refresh[@]}" help; then
+              exit 0
+            fi
+            [ "$attempt" -eq 3 ] || { echo "::warning::Kotlin plugin resolution failed (attempt $attempt of 3); retrying in $((attempt * 20))s"; sleep $((attempt * 20)); }
+          done
+          echo "::error::Kotlin plugin resolution failed after 3 attempts"
+          exit 1
       - name: Build and test with the selected runtime
         run: |
           echo "OTC_GRADLE_JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
@@ -138,7 +167,36 @@ jobs:
         with:
           distribution: temurin
           java-version: '17.0.21+9'
-          cache: gradle
+      # Restores the verified Gradle dependency cache on an exact key match only, so the Kotlin
+      # plugin is normally not downloaded again. Strict verification still checks every cached
+      # artifact. The wrapper distribution is not cached: the wrapper downloads it each run and
+      # checks it against distributionSha256Sum. The publish path in release.yml never restores
+      # this cache.
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.gradle/caches
+          key: "${{ runner.os }}-kotlin-smoke-jdk${{ matrix.java }}-gradle-${{ hashFiles('kotlin/gradle/wrapper/gradle-wrapper.properties',
+            'kotlin/gradle/verification-metadata.xml', 'kotlin/**/*.gradle.kts', 'conformance/runners/kotlin/**/*.gradle.kts')
+            }}"
+      # The plugin portal intermittently fails to serve org.jetbrains.kotlin.jvm. Resolve the build
+      # plugins alone first, with a bounded retry. A retry refreshes dependencies, so a cached miss
+      # or a bad download is fetched again. Verification stays strict on every attempt.
+      - name: Resolve Kotlin build plugins (bounded retry)
+        run: |
+          : "${JAVA_HOME:?actions/setup-java did not export JAVA_HOME}"
+          # No restored distribution: the wrapper must download it and check distributionSha256Sum.
+          [ ! -e "$HOME/.gradle/wrapper/dists" ] || { echo "::error::a Gradle distribution is already present; its checksum would not be checked"; exit 1; }
+          grep -E "^distribution(Url|Sha256Sum)=" kotlin/gradle/wrapper/gradle-wrapper.properties
+          for attempt in 1 2 3; do
+            refresh=()
+            [ "$attempt" -eq 1 ] || refresh=(--refresh-dependencies)
+            if ./kotlin/gradlew -p kotlin --dependency-verification strict --no-daemon --max-workers=2 -PotcJvmOnly=true "${refresh[@]}" help; then
+              exit 0
+            fi
+            [ "$attempt" -eq 3 ] || { echo "::warning::Kotlin plugin resolution failed (attempt $attempt of 3); retrying in $((attempt * 20))s"; sleep $((attempt * 20)); }
+          done
+          echo "::error::Kotlin plugin resolution failed after 3 attempts"
+          exit 1
       - name: Build installed SDK
         run: |
           echo "OTC_GRADLE_JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
