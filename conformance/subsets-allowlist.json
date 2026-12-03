@@ -6,8 +6,7 @@
     "platform-windows": "Windows filesystem or environment constraint; applies only on Windows.",
     "c-scope": "Frozen existing C API or feature omission; no C implementation or numerical equality claim.",
     "build-variant": "Optional capability absent from the named reduced build/profile; full/reduced run completeness remains a separate gate.",
-    "harness": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
-    "pending-port": "A behavior some SDKs have and the named others are not ported to yet; the port adds them and removes the entry."
+    "harness": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason."
   },
   "empty_pending_port": {
     "ruby": {
@@ -3593,19 +3592,6 @@
       "value": "metadataOnly",
       "surfaces": [
         "api/naming/swift_enums/source_disposition/values/metadata_only"
-      ]
-    },
-    {
-      "category": "pending-port",
-      "reason": "Station.redirected_from (station lookups follow tombstone merged_into) is in Python, Ruby, TypeScript and C; Swift and Kotlin follow in their own change, which adds swift to languages and removes this entry.",
-      "value": [
-        "c",
-        "python",
-        "ruby",
-        "typescript"
-      ],
-      "surfaces": [
-        "api/objects/Station/members/redirected_from/languages"
       ]
     }
   ]
