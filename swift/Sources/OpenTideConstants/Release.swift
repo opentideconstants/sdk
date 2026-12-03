@@ -268,22 +268,75 @@ public final class Release {
             }
         } else { try require(d["current_offsets"].array.isEmpty) }
     }
-    internal func hydratePolicy(stationId:String?=nil)throws {
-        for index in entries.indices {
-            let e=entries[index]
-            guard e.status=="active",stationId==nil || stationId==e.id else { continue }
-            let missing=e.presence != nil && (!e.summary.object.keys.contains("subordinate_offsets") || !e.summary.object.keys.contains("current_offsets") || !e.summary.object.keys.contains("subordinate_offset_alternatives") || !e.summary.object.keys.contains("prediction_profiles") || e.sets.contains { !$0.object.keys.contains("fallback") || !$0.object.keys.contains("current_bins") })
-            guard missing else { continue }
-            let row=try rawStation(e)
-            _ = try Reader.station(row,conventions:convById,licences:licById,kind:e.kind,recommended:e.summary["recommended_set_id"].string)
-            var full=IndexEntry.make(row,offset:e.offset,length:e.length)
-            for wrapper in row["subordinate_offset_alternatives"].array {
-                guard byId[wrapper["offsets"]["reference_station_id"].string ?? ""]?.status == "active" else { throw OpenTideConstantsError.invalidRelease("unresolved alternative reference station") }
-            }
-            var summary=full.summary.object;summary["kind"]=e.summary["kind"];full.summary = .object(summary)
-            entries[index]=full;byId[e.id]=full
-        }
+    private lazy var entryIndex:[String:Int]=Dictionary(entries.indices.map { (entries[$0].id,$0) },uniquingKeysWith: { first,_ in first })
+    /// Whether an active entry's index summary omits policy fields that only its station record gives.
+    private func needsPolicy(_ e:IndexEntry)->Bool {
+        guard e.status=="active",e.presence != nil else { return false }
+        let keys=e.summary.object.keys
+        return !keys.contains("subordinate_offsets") || !keys.contains("current_offsets") || !keys.contains("subordinate_offset_alternatives") || !keys.contains("prediction_profiles") || e.sets.contains { !$0.object.keys.contains("fallback") || !$0.object.keys.contains("current_bins") }
     }
+    private func hydrateEntry(at index:Int)throws {
+        let e=entries[index]
+        let row=try rawStation(e)
+        _ = try Reader.station(row,conventions:convById,licences:licById,kind:e.kind,recommended:e.summary["recommended_set_id"].string)
+        var full=IndexEntry.make(row,offset:e.offset,length:e.length)
+        for wrapper in row["subordinate_offset_alternatives"].array {
+            guard byId[wrapper["offsets"]["reference_station_id"].string ?? ""]?.status == "active" else { throw OpenTideConstantsError.invalidRelease("unresolved alternative reference station") }
+        }
+        var summary=full.summary.object;summary["kind"]=e.summary["kind"];full.summary = .object(summary)
+        entries[index]=full;byId[e.id]=full
+    }
+    internal func hydratePolicy(stationId:String?=nil)throws {
+        if let stationId {
+            guard let index=entryIndex[stationId],needsPolicy(entries[index]) else { return }
+            try hydrateEntry(at:index)
+            return
+        }
+        let indices=entries.indices.filter { needsPolicy(entries[$0]) }
+        spanSource?.prefetch(indices.map { entries[$0] })
+        for index in indices { try hydrateEntry(at:index) }
+    }
+    /// The stations whose index summaries an entry's discovery policy reads: its reference station, its alternative
+    /// references and the references of its current offsets.
+    private func policyReferences(_ e:IndexEntry)->[String] {
+        var ids:[String]=[]
+        if let id=e.summary["reference_station_id"].string { ids.append(id) }
+        for wrapper in e.summary["subordinate_offset_alternatives"].array { if let id=wrapper["offsets"]["reference_station_id"].string { ids.append(id) } }
+        for row in e.summary["current_offsets"].array { if let id=row["reference_station_id"].string { ids.append(id) } }
+        return ids
+    }
+    /// Fills the policy fields of these stations and of the stations their policy reads. The station records that
+    /// this needs are read in one batch per round, not one request at a time.
+    internal func hydratePolicy(stationIds ids:[String])throws {
+        func hydrate(_ wanted:[String])throws {
+            let indices=Set(wanted.compactMap { entryIndex[$0] }).filter { needsPolicy(entries[$0]) }.sorted()
+            guard !indices.isEmpty else { return }
+            spanSource?.prefetch(indices.map { entries[$0] })
+            for index in indices where needsPolicy(entries[index]) { try hydrateEntry(at:index) }
+        }
+        func references()->[String] { ids.flatMap { byId[$0].map(policyReferences) ?? [] } }
+        // The stations and the references their index summaries name, then the references only their records name.
+        try hydrate(ids+references())
+        try hydrate(references())
+    }
+    /// The entries in this order that pass keep, at most limit of them. The station records that keep reads are read
+    /// a batch at a time, before keep is called for the batch.
+    internal func selected(_ ordered:[IndexEntry],limit:Int64?,keep:(IndexEntry)throws->Bool)throws->[IndexEntry] {
+        var out:[IndexEntry]=[],start=0
+        while start<ordered.count {
+            if let limit,out.count>=Int(limit) { break }
+            let window=limit.map { max(1,min(Self.batchRecords,Int($0)-out.count)) } ?? Self.batchRecords
+            let batch=ordered[start..<min(start+window,ordered.count)]
+            try hydratePolicy(stationIds:batch.map(\.id))
+            for e in batch {
+                guard let current=byId[e.id] else { continue }
+                if try keep(current) { out.append(current); if let limit,out.count>=Int(limit) { break } }
+            }
+            start+=batch.count
+        }
+        return out
+    }
+    internal static let batchRecords=64
     public func station(stationId:String)throws->Station? {
         try readStation(stationId)
     }
@@ -349,11 +402,15 @@ internal func historicalEligible(_ e:IndexEntry)->Bool {
         let datum=full["datum"]
         return full["set_id"].string?.hasPrefix(ref.id+"/")==true && full["source_record_id"]==own["provenance"]["reference_binding"]["noaa_id"] && datum["chart_datum"].string=="mllw" && datum["msl_offset_m"].number != nil && datum["named"]["mllw"].number==0 && datum["basis"]["mllw"]["kind"].string=="published"
     }
-internal func filteredEntries(country:String?=nil,type:String?=nil,kind:String?=nil,source:String?=nil,sourceType:String?=nil,includeFlagged:Bool=false,includeFallback:Bool=false)throws->[IndexEntry] {
+internal func filteredEntries(country:String?=nil,type:String?=nil,kind:String?=nil,source:String?=nil,sourceType:String?=nil,includeFlagged:Bool=false,includeFallback:Bool=false,candidates:[IndexEntry]?=nil,limit:Int64?=nil)throws->[IndexEntry] {
     try checkOpen()
-    try hydratePolicy()
-    return entries.filter { e in
-        e.status=="active" && (country==nil || e.summary["country"].string==country) && (type==nil || StationType(value:e.summary["type"]).rawValue==type) && (kind==nil || e.kind?.rawValue==kind) && paths(e,flagged:includeFlagged,fallback:includeFallback).contains { (source==nil || $0["source"].string==source) && (sourceType==nil || SourceType(value:$0["source_type"]).rawValue==sourceType) }
+    // The index decides country, type and kind; the policy that may need station records runs only on the entries
+    // that pass them (and the caller's bounds, distance or name), a batch at a time.
+    let indexed=(candidates ?? entries).filter { e in
+        e.status=="active" && (country==nil || e.summary["country"].string==country) && (type==nil || StationType(value:e.summary["type"]).rawValue==type) && (kind==nil || e.kind?.rawValue==kind)
+    }
+    return try selected(indexed,limit:limit) { e in
+        paths(e,flagged:includeFlagged,fallback:includeFallback).contains { (source==nil || $0["source"].string==source) && (sourceType==nil || SourceType(value:$0["source_type"]).rawValue==sourceType) }
     }
 }
 public func stations(country:String?=nil,type:String?=nil,kind:String?=nil,source:String?=nil,sourceType:String?=nil,includeFlagged:Bool=false,includeFallback:Bool=false)throws->[Station] {
@@ -373,9 +430,9 @@ public func iterStations(country:String?=nil,type:String?=nil,kind:String?=nil,s
 public func search(name:String,limit:Int64?=nil,match:String?=nil,country:String?=nil,type:String?=nil,kind:String?=nil,source:String?=nil,sourceType:String?=nil,includeFlagged:Bool=false,includeFallback:Bool=false)throws->[Station] {
     let q=try Self.validatedSearchQuery(name:name,limit:limit,match:match)
     func rank(_ e:IndexEntry)->Int { let n=e.summary["name_folded"].string ?? "";if n==q{return 0};if match != nil{return 4};if n.hasPrefix(q){return 1};if n.contains(" "+q){return 2};return n.contains(q) ? 3:4 }
-    let selected=try filteredEntries(country:country,type:type,kind:kind,source:source,sourceType:sourceType,includeFlagged:includeFlagged,includeFallback:includeFallback).filter { rank($0)<4 }.sorted { (rank($0),$0.summary["name_folded"].string ?? "",$0.id)<(rank($1),$1.summary["name_folded"].string ?? "",$1.id) }
-    let limited=limit.map { Array(selected.prefix(Int($0))) } ?? selected
-    return try limited.map { try requireStation(stationId:$0.id) }
+    let ranked=entries.filter { rank($0)<4 }.sorted { (rank($0),$0.summary["name_folded"].string ?? "",$0.id)<(rank($1),$1.summary["name_folded"].string ?? "",$1.id) }
+    let selected=try filteredEntries(country:country,type:type,kind:kind,source:source,sourceType:sourceType,includeFlagged:includeFlagged,includeFallback:includeFallback,candidates:ranked,limit:limit)
+    return try selected.map { try requireStation(stationId:$0.id) }
 }
 internal static func validatedSearchQuery(name:String,limit:Int64?,match:String?)throws->String {
     let q=NameFold.fold(name)
@@ -384,31 +441,33 @@ internal static func validatedSearchQuery(name:String,limit:Int64?,match:String?
 }
 public func bbox(south:Double,west:Double,north:Double,east:Double,limit:Int64?=nil,country:String?=nil,type:String?=nil,kind:String?=nil,source:String?=nil,sourceType:String?=nil,includeFlagged:Bool=false,includeFallback:Bool=false)throws->[Station] {
     try Self.validateBboxArguments(south:south,west:west,north:north,east:east,limit:limit)
-    let selected=try filteredEntries(country:country,type:type,kind:kind,source:source,sourceType:sourceType,includeFlagged:includeFlagged,includeFallback:includeFallback).filter { entry in
+    let inside=entries.filter { entry in
         guard let lat=entry.summary["lat"].number,let lon=entry.summary["lon"].number else { return false }
         return south<=lat && lat<=north && (west<=east ? west<=lon && lon<=east : lon>=west || lon<=east)
     }
-    let limited=limit.map { Array(selected.prefix(Int($0))) } ?? selected
-    return try limited.map { try requireStation(stationId:$0.id) }
+    let selected=try filteredEntries(country:country,type:type,kind:kind,source:source,sourceType:sourceType,includeFlagged:includeFlagged,includeFallback:includeFallback,candidates:inside,limit:limit)
+    return try selected.map { try requireStation(stationId:$0.id) }
 }
 internal static func validateBboxArguments(south:Double,west:Double,north:Double,east:Double,limit:Int64?)throws {
     guard south.isFinite,west.isFinite,north.isFinite,east.isFinite,abs(south)<=90,abs(north)<=90,abs(west)<=180,abs(east)<=180,south<=north,(limit==nil || limit!>0) else { throw OpenTideConstantsError.invalidArgument("invalid bounds/limit") }
 }
-internal func distances(lat:Double,lon:Double,radiusKm:Double,country:String?,type:String?,kind:String?,source:String?,sourceType:String?,includeFlagged:Bool,includeFallback:Bool)throws->[(Double,IndexEntry)] {
-    let selected=try filteredEntries(country:country,type:type,kind:kind,source:source,sourceType:sourceType,includeFlagged:includeFlagged,includeFallback:includeFallback)
-    return selected.compactMap { e -> (Double,IndexEntry)? in
+internal func distances(lat:Double,lon:Double,radiusKm:Double,country:String?,type:String?,kind:String?,source:String?,sourceType:String?,includeFlagged:Bool,includeFallback:Bool,limit:Int64?=nil)throws->[(Double,IndexEntry)] {
+    try checkOpen()
+    let within=entries.compactMap { e -> (Double,IndexEntry)? in
         guard let elat=e.summary["lat"].number,let elon=e.summary["lon"].number else { return nil }
         let p=lat*Double.pi/180,p2=elat*Double.pi/180,dl=(elon-lon)*Double.pi/180
         let a=pow(sin((p2-p)/2),2)+cos(p)*cos(p2)*pow(sin(dl/2),2)
         let distance=2*6371.0088*asin(min(1,sqrt(a)))
         return distance<=radiusKm ? (distance,e):nil
     }.sorted { ($0.0,$0.1.id)<($1.0,$1.1.id) }
+    let distance=Dictionary(within.map { ($0.1.id,$0.0) },uniquingKeysWith: { first,_ in first })
+    let selected=try filteredEntries(country:country,type:type,kind:kind,source:source,sourceType:sourceType,includeFlagged:includeFlagged,includeFallback:includeFallback,candidates:within.map(\.1),limit:limit)
+    return selected.map { (distance[$0.id]!,$0) }
 }
 public func near(lat:Double,lon:Double,radiusKm:Double,limit:Int64?=nil,country:String?=nil,type:String?=nil,kind:String?=nil,source:String?=nil,sourceType:String?=nil,includeFlagged:Bool=false,includeFallback:Bool=false)throws->[Nearby] {
     try Self.validateNearArguments(lat:lat,lon:lon,radiusKm:radiusKm,limit:limit)
-    let selected=try distances(lat:lat,lon:lon,radiusKm:radiusKm,country:country,type:type,kind:kind,source:source,sourceType:sourceType,includeFlagged:includeFlagged,includeFallback:includeFallback)
-    let limited=limit.map { Array(selected.prefix(Int($0))) } ?? selected
-    return try limited.map { Nearby(station:try requireStation(stationId:$0.1.id),distanceKm:$0.0) }
+    let selected=try distances(lat:lat,lon:lon,radiusKm:radiusKm,country:country,type:type,kind:kind,source:source,sourceType:sourceType,includeFlagged:includeFlagged,includeFallback:includeFallback,limit:limit)
+    return try selected.map { Nearby(station:try requireStation(stationId:$0.1.id),distanceKm:$0.0) }
 }
 internal static func validateNearArguments(lat:Double,lon:Double,radiusKm:Double,limit:Int64?)throws {
     guard lat.isFinite,lon.isFinite,abs(lat)<=90,abs(lon)<=180,radiusKm>=0,!radiusKm.isNaN,(limit==nil || limit!>0) else { throw OpenTideConstantsError.invalidArgument("invalid geometry/limit") }
