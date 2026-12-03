@@ -46,12 +46,24 @@ jobs:
   build-test:
     needs: changes
     if: needs.changes.outputs.relevant == 'true'
-    runs-on: ubuntu-24.04
+    name: build-test ${{ matrix.os }} ${{ matrix.cc }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { os: ubuntu-24.04, cc: cc }
+        # arm64 Linux runs the ARMv8 SHA-256 path; GCC 12 is the oldest GCC of
+        # current arm64 distributions (Debian 12, Ubuntu 22.04 ship 11 and 12).
+        - { os: ubuntu-24.04-arm, cc: gcc }
+        - { os: ubuntu-24.04-arm, cc: gcc-12 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with: { persist-credentials: false }
-      - run: cmake -S c -B c/build -DOTC_BUILD_TESTS=ON
+      - if: matrix.cc == 'gcc-12'
+        run: command -v gcc-12 || (sudo apt-get update && sudo apt-get install -y gcc-12)
+      - run: cmake -S c -B c/build -DOTC_BUILD_TESTS=ON -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - run: cmake --build c/build --parallel 1
       - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
         with: { ruby-version: "3.3" }

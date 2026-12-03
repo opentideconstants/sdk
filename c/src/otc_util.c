@@ -3,6 +3,7 @@
 #include "otc_internal.h"
 #include "otc_sha256_rename.h"
 #include "sha-256.h"
+#include "otc_sha256_hw.h"
 #include <fenv.h>
 #include <locale.h> /* IWYU pragma: keep (portable locale_t/newlocale declarations) */
 
@@ -751,7 +752,7 @@ otc_status otc__sha256_handle(otc__file *f, char hex[65])
     while (off < (uint64_t)size) {
         size_t n = (uint64_t)size - off > 65536 ? 65536 : (size_t)((uint64_t)size - off);
         if (otc__file_pread(f, buf, n, off) != 0) { free(buf); return OTC_E_IO; }
-        sha_256_write(&ctx, buf, n);
+        otc__sha256_write(&ctx, buf, n);
         off += n;
     }
     sha_256_close(&ctx);
@@ -765,7 +766,7 @@ void otc__sha256_mem(const void *data, size_t len, char hex[65])
     struct Sha_256 ctx;
     uint8_t hash[SIZE_OF_SHA_256_HASH];
     sha_256_init(&ctx, hash);
-    sha_256_write(&ctx, data, len);
+    otc__sha256_write(&ctx, data, len);
     sha_256_close(&ctx);
     to_hex(hash, hex);
 }
