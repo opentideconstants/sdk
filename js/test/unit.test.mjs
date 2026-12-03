@@ -341,7 +341,7 @@ test("a licence attribution that is not a string, or a provider that is neither 
     }
 });
 
-test("attribution never drops a licence it cannot find: invalid_release, not a shorter CC BY text", async () => {
+test("attribution of a station whose licence is missing from the header is invalid_release, not a text without it", async () => {
     const { parseHeader, indexStations, Release } = await import("../dist/release.js");
     const doc = {
         format_version: "1.0", release: { datestamp: "20991231" }, conventions: [{ convention_id: "c" }],
