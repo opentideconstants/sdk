@@ -1006,7 +1006,7 @@ class OpenTideConstants
             eff = @commercial_only ? effective_set(rec, sets) : rec
             # Keep the reader's discovery fields, not the full fits. The names
             # were collected above; materialize reads the complete line on demand.
-            summaries = Reader.index_entry(raw, pos, len).fetch("sets")
+            summaries = Reader.set_summaries(raw)
             summaries.each { |cs| cs.delete("constituents") }
             Entry.new(station_id: sid, name: raw["name"], folded: Fold.fold(raw["name"].to_s), lat: raw["lat"],
                       lon: raw["lon"], type: Util.enum(raw["type"], ENUMS[:station_type]), country: raw["country"],
@@ -1441,15 +1441,22 @@ class OpenTideConstants
                 end
             end
             names = Set.new
-            Array(cs["constituents"]).each do |c|
+            # The context of a message is built once per list, not once per item.
+            constituents = Array(cs["constituents"])
+            constituents_what = "#{what}: constituents" unless constituents.empty?
+            constituents.each do |c|
                 raise InvalidReleaseError, "#{what}: a constituent has no name" unless c["name"].is_a?(String)
-                check_types!(c, CONSTITUENT_TYPES, "#{what}: constituents")
+                check_types!(c, CONSTITUENT_TYPES, constituents_what)
                 # a name once per set
                 raise InvalidReleaseError, "#{what}: constituent #{c['name']} appears twice" unless names.add?(c["name"])
             end
-            Array(cs["dropped_constituents"]).each { |x| check_types!(x, DROPPED_TYPES, "#{what}: dropped_constituents") }
-            Array(cs["qc_flags"]).each do |f|
-                check_qc_flag!(f, "#{what}: qc_flags")
+            dropped = Array(cs["dropped_constituents"])
+            dropped_what = "#{what}: dropped_constituents" unless dropped.empty?
+            dropped.each { |x| check_types!(x, DROPPED_TYPES, dropped_what) }
+            flags = Array(cs["qc_flags"])
+            flags_what = "#{what}: qc_flags" unless flags.empty?
+            flags.each do |f|
+                check_qc_flag!(f, flags_what)
             end
             span = cs["record_span"]
             if span

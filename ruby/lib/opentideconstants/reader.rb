@@ -281,6 +281,8 @@ class OpenTideConstants
 
         SET_KEYS = %w[set_id source source_type quantity qc_status convention_id licence_id].freeze
         ENTRY_STR = %w[name name_folded country type kind reference_station_id offsets_licence_id recommended_set_id].freeze
+        LAT_LON = %w[lat lon].freeze
+        BIN_KEYS = %w[bin reference_bin].freeze
 
         # The stream index entry of one line. "kind" is the
         # station's own kind; the client sets the resolved kind.
@@ -295,11 +297,7 @@ class OpenTideConstants
                 if !rec_id.nil? && cs["set_id"] == rec_id
                     kind = { "water_level" => "tide", "current" => "current" }.fetch(cs["quantity"], "other")
                 end
-                SET_KEYS.to_h { |k| [k, str.call(cs, k)] }.merge(
-                    "fallback" => cs["fallback"], "current_bins" => Array(cs["current_bins"]).map { |b| b.is_a?(Hash) ? b["bin"] : b },
-                    "source_record_id" => cs["source_record_id"], "source_version" => cs["source_version"], "datum" => cs["datum"],
-                    "constituents" => Array(cs["constituents"]).filter_map { |c| c["name"] if c.is_a?(Hash) && c["name"].is_a?(String) }
-                )
+                set_summary(cs)
             end
             name = str.call(raw, "name")
             aliases = (raw["aliases"].is_a?(Hash) ? raw["aliases"] : {}).transform_values do |v|
@@ -317,6 +315,27 @@ class OpenTideConstants
                   raw.slice("subordinate_offset_alternatives", "prediction_profiles"))
         end
 
+        # The "sets" of index_entry(raw, ...), without the rest of the entry.
+        def set_summaries(raw)
+            (raw["constant_sets"].is_a?(Array) ? raw["constant_sets"] : []).map { |cs| set_summary(cs.is_a?(Hash) ? cs : {}) }
+        end
+
+        # The index entry of one constant set.
+        def set_summary(cs)
+            summary = {}
+            SET_KEYS.each { |k| summary[k] = cs[k].is_a?(String) ? cs[k] : nil }
+            summary["fallback"] = cs["fallback"]
+            summary["current_bins"] = Array(cs["current_bins"]).map { |b| b.is_a?(Hash) ? b["bin"] : b }
+            summary["source_record_id"] = cs["source_record_id"]
+            summary["source_version"] = cs["source_version"]
+            summary["datum"] = cs["datum"]
+            summary["constituents"] = Array(cs["constituents"]).filter_map { |c| c["name"] if c.is_a?(Hash) && c["name"].is_a?(String) }
+            summary
+        end
+
+        SET_PRESENCE_KEYS = %w[fallback current_bins source_record_id source_version datum].freeze
+        PRIVATE_SET_KEYS = %w[source_record_id source_version datum].freeze
+
         # Every represented source field must match at the lazy read. Legacy
         # optional fields retain their document-wide presence rules.
         def line_view(e, profile: nil, presence: nil)
@@ -326,7 +345,7 @@ class OpenTideConstants
                 "current_offsets" => e.key?("current_offsets"),
                 "subordinate_offset_alternatives" => e.key?("subordinate_offset_alternatives"),
                 "prediction_profiles" => e.key?("prediction_profiles"),
-                "sets" => sets.map { |cs| %w[fallback current_bins source_record_id source_version datum].select { |k| cs.key?(k) } },
+                "sets" => sets.map { |cs| SET_PRESENCE_KEYS.select { |k| cs.key?(k) } },
                 "base_offsets" => profile && profile["base_offsets"],
                 "base_current" => profile && profile["base_current"],
                 "base_fallback" => profile && profile["base_fallback"],
@@ -361,9 +380,14 @@ class OpenTideConstants
         def index_profile(entries)
             return nil unless entries.is_a?(Array) && entries.all? { |e| e.is_a?(Hash) && e["sets"].is_a?(Array) && e["sets"].all?(Hash) }
             sets = entries.flat_map { |e| e["sets"] }
-            private_masks = sets.map { |cs| %w[source_record_id source_version datum].map { |k| cs.key?(k) } }.uniq
-            return nil unless private_masks.empty? || private_masks == [[false, false, false]] || private_masks == [[true, true, true]]
-            bins = sets.map { |cs| cs.key?("current_bins") }.uniq
+            # The distinct presence masks of the private keys (and of current_bins), as bits, not one array per set.
+            private_masks = {}
+            bins = {}
+            sets.each do |cs|
+                private_masks[(cs.key?("source_record_id") ? 1 : 0) | (cs.key?("source_version") ? 2 : 0) | (cs.key?("datum") ? 4 : 0)] = true
+                bins[cs.key?("current_bins")] = true
+            end
+            return nil unless private_masks.empty? || private_masks.keys == [0] || private_masks.keys == [7]
             return nil if bins.size > 1
             own = entries.any? { |e| e.key?("subordinate_offsets") }
             return nil if own && entries.any? { |e| !e.key?("subordinate_offsets") && (e["reference_station_id"] || e["offsets_licence_id"]) }
@@ -396,13 +420,13 @@ class OpenTideConstants
             return false unless e["station_id"].is_a?(String) && e["status"].is_a?(String)
             return false unless ENTRY_STR.all? { |k| e.key?(k) && (e[k].nil? || e[k].is_a?(String)) }
             return false unless e["name_folded"] == (e["name"] && Fold.fold(e["name"]))
-            return false unless %w[lat lon].all? { |k| e.key?(k) && (e[k].nil? || e[k].is_a?(Numeric)) }
-            return false unless e["aliases"].is_a?(Hash) && e["aliases"].values.all? { |v| v.is_a?(Array) && v.all?(String) }
+            return false unless LAT_LON.all? { |k| e.key?(k) && (e[k].nil? || e[k].is_a?(Numeric)) }
+            return false unless e["aliases"].is_a?(Hash) && e["aliases"].all? { |_, v| v.is_a?(Array) && v.all?(String) }
             return false if e.key?("subordinate_offsets") && !(e["subordinate_offsets"].nil? || e["subordinate_offsets"].is_a?(Hash))
             if e.key?("current_offsets")
                 return false unless e["current_offsets"].is_a?(Array) && e["current_offsets"].all? do |row|
                     row.is_a?(Hash) && CURRENT_BASE.all? { |k| row.key?(k) } &&
-                        %w[bin reference_bin].all? { |k| row[k].is_a?(Numeric) && row[k].finite? && row[k] == row[k].to_i && row[k].between?(1, 2**53 - 1) } &&
+                        BIN_KEYS.all? { |k| row[k].is_a?(Numeric) && row[k].finite? && row[k] == row[k].to_i && row[k].between?(1, 2**53 - 1) } &&
                         row["reference_station_id"].is_a?(String) && (row["licence_id"].nil? || row["licence_id"].is_a?(String)) &&
                         CURRENT_ADJUSTMENTS.all? { |k| !row.key?(k) || row[k].nil? || Release.real?(row[k]) }
                 end
@@ -427,7 +451,7 @@ class OpenTideConstants
 
         # The station document a load needs, from an index entry. Nonactive
         # rows are read to validate their status and tombstone metadata.
-        def raw_from_index(e, io, profile: nil)
+        def raw_from_index(e, io, profile: nil, constituent_rows: nil)
             if e["status"] != "active"
                 io.seek(e["offset"])
                 raw = parse_json(io.read(e["length"]).to_s.force_encoding(Encoding::UTF_8))
@@ -441,8 +465,11 @@ class OpenTideConstants
                 return raw
             end
             raw = e.slice("station_id", "status", "name", "country", "type", "lat", "lon", "recommended_set_id", "aliases")
+            # One frozen { "name" => n } per distinct name of a load (constituent_rows), not one per set.
             raw["constant_sets"] = e["sets"].map do |cs|
-                cs.reject { |k, _| k == "constituents" }.merge("constituents" => cs["constituents"].map { |n| { "name" => n } })
+                set = cs.reject { |k, _| k == "constituents" }
+                set["constituents"] = cs["constituents"].map { |n| constituent_rows ? (constituent_rows[n] ||= { "name" => n }.freeze) : { "name" => n } }
+                set
             end
             raw["subordinate_offsets"] = if e.key?("subordinate_offsets")
                 e["subordinate_offsets"]
