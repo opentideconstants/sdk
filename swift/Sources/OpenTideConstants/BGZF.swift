@@ -75,13 +75,11 @@ internal enum BGZF {
     private static func hash(_ value:JSONValue)->String? {
         guard let text=value.string,matchesAnchored(text,count:64,body:{ (48...57).contains($0) || (97...102).contains($0) }) else { return nil };return text
     }
-    /// The test of an anchored regular expression ^body{count}$ (count nil: ^(0|[1-9][0-9]*)$) without compiling one
-    /// per call. As in NSRegularExpression, $ also matches before one line terminator at the end.
+    /// The whole of text matches body{count} (count nil: 0|[1-9][0-9]*), without compiling a regular expression per
+    /// call. The match is exact: a trailing line break does not match, as String.range(of:options:.regularExpression)
+    /// with ^...$ rejects it, and as the other SDKs' full matches do.
     static func matchesAnchored(_ text:String,count:Int?,body:(UInt8)->Bool={ (48...57).contains($0) })->Bool {
-        var bytes=Array(text.utf8)
-        for terminator in [[UInt8(13),10],[10],[13],[0xC2,0x85],[0xE2,0x80,0xA8],[0xE2,0x80,0xA9]] where bytes.count>=terminator.count && Array(bytes.suffix(terminator.count))==terminator {
-            bytes.removeLast(terminator.count);break
-        }
+        let bytes=Array(text.utf8)
         guard !bytes.isEmpty,bytes.allSatisfy(body) else { return false }
         if let count { return bytes.count==count }
         return bytes.count==1 || bytes[0] != 48

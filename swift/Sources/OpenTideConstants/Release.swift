@@ -14,7 +14,7 @@ public final class Release {
     internal let jsonl:URL?
     internal let indexPath:URL?
     private var reader:FileHandle?
-    private var spanSource:(any NativeSpanSource)?
+    internal private(set) var spanSource:(any NativeSpanSource)?
     internal var astroCache:[String:AstroTable]=[:]
     internal var closed=false
     internal var lru:[String:Station]=[:]
