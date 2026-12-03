@@ -230,15 +230,20 @@ The `alternative_paths` field lists actual sets and stored offset routes with th
 The MIT licence covers the SDK code only. It does not cover the data. Each constant set carries its own licence,
 taken from the terms of its source. Read it from the set's `licence`. Some sets are for non-commercial use only,
 for example CHS IWLS sets, many GESLA sets, UHSLC sets and sets fitted to Bureau of Meteorology prediction tables.
-Some sets are labelled licence-reading fallbacks, for example TICON-4 constants used "as published". Their licences
-say `commercial_use: true` but carry a restriction, and they do not meet the strict commercial criterion.
+Some sets are labelled licence-reading fallbacks, for example TICON-4 constants used "as published". Each such set
+has `fallback.reason: "licence_reading"`, and these sets do not meet the strict commercial criterion. Strict mode
+checks that mark on the set, not the licence: many of these licences say `commercial_use: true`, and only some
+carry a `restriction` from the originator's terms.
 
 For commercial use, open the client with `commercialOnly: true`. With the default `commercialBasis: "strict"`, this
 excludes the non-commercial sets and the fallbacks; `"as_published_upstream"` accepts the fallbacks. If you inspect
-licences yourself, check both `commercial_use` and `restriction`: a licence with `commercial_use: true` can still
-carry a restriction, as the TICON-4 "as published" sets do, and strict mode excludes them. Do not infer commercial
-use from the licence ID. The SDK does not grant new permissions. Show the text of `attribution()` wherever you show
-the data. For each source's licence and the full policy, see https://opentideconstants.org/about/#licence.
+licences yourself, apply the strict test: a set is strict-eligible when its licence has `commercial_use: true` and
+the set's `fallback.reason` is not `"licence_reading"`. Strict mode does not read the licence `restriction` field.
+Only the `"licence_reading"` mark excludes a set. A `restriction` on a strict-eligible set (for example
+`fes2022-aviso-derived`) is an attribution or usage condition to follow, not a reason to drop the set. Do not infer
+commercial use from the licence ID. The SDK does not grant new permissions. Show the text of `attribution()`
+wherever you show the data. For each source's licence and the full policy, see
+https://opentideconstants.org/about/#licence.
 
 With `commercialOnly`, `open` reads no station records. The SDK finds the commercial recommendation of a station when
 a query first needs it, and that can need the station's record. If the read of that record fails (for example a
