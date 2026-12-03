@@ -2,7 +2,7 @@ import { InvalidArgumentError, InvalidReleaseError } from "./errors.js";
 import { FOLD_TABLE } from "./fold-table.js";
 
 /** The SDK version. Its MAJOR.MINOR identifies the supported API version. */
-export const VERSION = "0.1.1";
+export const VERSION = "0.1.2";
 /** The format majors this SDK reads. */
 export const SUPPORTED_FORMAT_MAJORS: readonly number[] = Object.freeze([1]);
 /** The newest format version this SDK reads. A release whose min_reader_version is newer is refused. */

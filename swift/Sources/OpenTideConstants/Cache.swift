@@ -137,7 +137,7 @@ internal struct Cache {
                 continue
             }
             let token=UUID().uuidString
-            do { try Self.atomic(JSONValue.object(["pid":.integer(Int64(ProcessInfo.processInfo.processIdentifier)),"host":.string(ProcessInfo.processInfo.hostName),"sdk":.string("opentideconstants-swift/0.1.1"),"started_at":.string(ISO8601DateFormatter().string(from:Date())),"token":.string(token)]).data(),lock.appendingPathComponent("owner.json")) }
+            do { try Self.atomic(JSONValue.object(["pid":.integer(Int64(ProcessInfo.processInfo.processIdentifier)),"host":.string(ProcessInfo.processInfo.hostName),"sdk":.string("opentideconstants-swift/0.1.2"),"started_at":.string(ISO8601DateFormatter().string(from:Date())),"token":.string(token)]).data(),lock.appendingPathComponent("owner.json")) }
             catch { try? FileManager.default.removeItem(at:lock);throw error }
             return token
         }

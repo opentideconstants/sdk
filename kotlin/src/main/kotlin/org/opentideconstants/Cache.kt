@@ -332,7 +332,7 @@ internal class Cache(val root: File) {
             } else InetAddress.getLocalHost().hostName
             val details = JsonValue.Object(mapOf(
                 "pid" to JsonValue.Integer(pid), "host" to JsonValue.Text(host),
-                "sdk" to JsonValue.Text("opentideconstants-kotlin/0.1.1"),
+                "sdk" to JsonValue.Text("opentideconstants-kotlin/0.1.2"),
                 "started_at" to JsonValue.Text(Instant.now().toString()), "token" to JsonValue.Text(token)
             ))
             Files.write(owner, CacheJson.encode(details))

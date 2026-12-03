@@ -1,5 +1,5 @@
 class OpenTideConstants
-    VERSION = "0.1.1".freeze
+    VERSION = "0.1.2".freeze
 
     # Format majors this SDK reads.
     SUPPORTED_FORMAT_MAJORS = [1].freeze

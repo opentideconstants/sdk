@@ -133,7 +133,7 @@ internal enum HTTP {
             defer { session.invalidateAndCancel() }
             var request=URLRequest(url:url)
             request.timeoutInterval=timeout
-            request.setValue("opentideconstants-swift/0.1.1 (+https://opentideconstants.org)"+(userAgent.map { " "+$0 } ?? ""),forHTTPHeaderField:"User-Agent")
+            request.setValue("opentideconstants-swift/0.1.2 (+https://opentideconstants.org)"+(userAgent.map { " "+$0 } ?? ""),forHTTPHeaderField:"User-Agent")
             request.setValue(url.path.hasSuffix(".jsonl") || url.path.hasSuffix(".json") ? "gzip":"identity",forHTTPHeaderField:"Accept-Encoding")
             if let etag { request.setValue(etag,forHTTPHeaderField:"If-None-Match") }
             do {
@@ -169,7 +169,7 @@ internal enum HTTP {
             let port=p.port ?? 80;configuration.connectionProxyDictionary=["HTTPEnable":1,"HTTPProxy":host,"HTTPPort":port,"HTTPSEnable":1,"HTTPSProxy":host,"HTTPSPort":port]
         }
         var request=URLRequest(url:url);request.timeoutInterval=timeout
-        request.setValue("opentideconstants-swift/0.1.1 (+https://opentideconstants.org)"+(userAgent.map { " "+$0 } ?? ""),forHTTPHeaderField:"User-Agent")
+        request.setValue("opentideconstants-swift/0.1.2 (+https://opentideconstants.org)"+(userAgent.map { " "+$0 } ?? ""),forHTTPHeaderField:"User-Agent")
         request.setValue("identity",forHTTPHeaderField:"Accept-Encoding")
         request.setValue("bytes=\(start)-\(start+UInt64(length)-1)",forHTTPHeaderField:"Range")
         for attempt in 0..<3 {
@@ -207,7 +207,7 @@ internal enum HTTP {
             let delegate=try Delegate(caFile:caFile),session=URLSession(configuration:configuration,delegate:delegate,delegateQueue:nil)
             defer { session.invalidateAndCancel() }
             var request=URLRequest(url:url);request.timeoutInterval=timeout
-            request.setValue("opentideconstants-swift/0.1.1 (+https://opentideconstants.org)"+(userAgent.map { " "+$0 } ?? ""),forHTTPHeaderField:"User-Agent")
+            request.setValue("opentideconstants-swift/0.1.2 (+https://opentideconstants.org)"+(userAgent.map { " "+$0 } ?? ""),forHTTPHeaderField:"User-Agent")
             request.setValue(url.path.hasSuffix(".jsonl") || url.path.hasSuffix(".json") ? "gzip":"identity",forHTTPHeaderField:"Accept-Encoding")
             let temporary:URL,response:URLResponse
             do { (temporary,response)=try await session.download(for:request) }

@@ -6,7 +6,7 @@ The Ruby SDK for [OpenTideConstants](https://opentideconstants.org), an open dat
 gem install opentideconstants
 ```
 
-Or add it to a Gemfile with `bundle add opentideconstants`. The current release is 0.1.1. The earlier `0.0.0` gem only reserved the name.
+Or add it to a Gemfile with `bundle add opentideconstants`. The current release is 0.1.2. The earlier `0.0.0` gem only reserved the name.
 
 ```ruby
 require "opentideconstants"
