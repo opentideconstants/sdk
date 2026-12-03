@@ -381,7 +381,7 @@ class OpenTideConstants
                         next if !offsets["source_record_id"].nil? && %w[source source_record_id source_version].any? { |key| offsets[key] != source[key] }
                         own, reference = binding["published_offsets"] || {}, binding["published_reference"] || {}
                         next unless %w[source source_record_id source_version].all? { |key| own[key] == source[key] } && reference["native_station_id"] == offsets["reference_station_id"]
-                        reference_station = release.station(reference["native_station_id"])
+                        reference_station = release.send(:active_station, reference["native_station_id"])
                         next unless reference_station && Array(reference_station.raw["source_records"]).any? { |record|
                             record["source"] == reference["source"] && record["source_record_id"] == reference["source_record_id"] && Array(record["retained_datums"]).any? { |datum|
                                 datum["kind"] == "published" && (datum["input_binding"] || {})["sha256"] == reference["sha256"] && (datum["input_binding"] || {})["source_url"] == reference["source_url"]

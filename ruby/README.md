@@ -68,6 +68,8 @@ end
 
 Every error that the SDK raises is a subclass of `OpenTideConstants::Error` and has a stable `code`. A lookup that finds nothing (`station`, `station_by_alias`, `tombstone`, `constituent`) returns `nil`; `require_station` raises instead. Ruby's own errors, such as an `ArgumentError` for an unknown keyword, are not SDK errors.
 
+**Redirected station ids.** A release can merge duplicate stations. The removed id stays in the release as a tombstone, and its `merged_into` names the station that now holds its records. `station`, `require_station` and each call that takes a station id (such as `heights_at` and `extremes`) follow `merged_into`, for up to 8 links, to that station. So an id that you saved keeps working. The result has the new station's own `station_id`, and `station.redirected_from` is the id that you asked for (`nil` for a direct lookup): use it to update the saved id. `tombstone(id)` still returns the tombstone. A tombstone without `merged_into` is a removal: `station` returns `nil` and `require_station` raises `StationRemovedError`. Links that loop, or more than 8 links, raise `InvalidReleaseError`.
+
 The gem reads format 1.0 (`OpenTideConstants::SUPPORTED_FORMAT_VERSION`). A pinned release or a file whose `min_reader_version` is newer fails with `reader_too_old`. The latest release skips such a release: opening it, `latest`, `check_for_update` and `update!` all use the newest release that the gem reads. `station.constant_sets` leaves out `no_constants` sets unless you pass `include_no_constants: true`. `release.citation` and `otc.attribution` give the exact text to cite.
 
 Bundle a BGZF release with your app:

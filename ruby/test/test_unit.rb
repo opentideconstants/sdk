@@ -831,10 +831,11 @@ class FormatOneTest < Minitest::Test
         c&.close
     end
 
-    def test_station_removed_carries_the_tombstone
+    def test_merged_tombstone_redirects
         c = open("good", "20991231.2")
-        err = assert_raises(OpenTideConstants::StationRemovedError) { c.require_station("OTC-T-0021") }
-        t = err.tombstone
+        st = c.require_station("OTC-T-0021")
+        assert_equal %w[OTC-T-0022 OTC-T-0021], [st.station_id, st.redirected_from]
+        t = c.tombstone("OTC-T-0021")
         assert_equal [:merged, "OTC-T-0022", nil], [t.removed_reason, t.merged_into, t.detail]
     ensure
         c&.close

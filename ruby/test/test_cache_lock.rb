@@ -393,7 +393,7 @@ class CacheLockTest < Minitest::Test
         refute File.exist?(File.join(cache, "v1", "releases", "20991231"))
         assert File.file?(File.join(cache, "v1", "releases", "20991231.2", ".verified"))
         assert_equal %w[20991231.2], c.cached_releases
-        assert_nil c.station("OTC-T-0021")
+        assert_equal "OTC-T-0021", c.station("OTC-T-0021").redirected_from
         assert_equal before, held.station("OTC-T-0021").raw
     ensure
         c&.close

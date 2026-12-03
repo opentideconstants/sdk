@@ -26,7 +26,8 @@ class LifecycleTest < Minitest::Test
         assert_same current, c.release
         assert_equal "20991231", held.datestamp
         assert_equal before, held.station("OTC-T-0021").raw
-        assert_nil current.station("OTC-T-0021")
+        # OTC-T-0021 is a tombstone in the current release: a lookup follows its merged_into
+        assert_equal %w[OTC-T-0022 OTC-T-0021], current.station("OTC-T-0021").then { |s| [s.station_id, s.redirected_from] }
     ensure
         c&.close
     end

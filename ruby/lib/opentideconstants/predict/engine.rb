@@ -263,7 +263,7 @@ class OpenTideConstants
         end
         def reference(release, offsets, quantity, bin_number = nil)
             ident = offsets["reference_station_id"]
-            station = release.station(ident)
+            station = release.send(:active_station, ident)
             first_candidate = nil
             constants = station&.__send__(:prediction_constant_sets)&.find do |s|
                 next false unless s.quantity == quantity.to_sym && %i[ok flagged].include?(s.qc_status) && (quantity == "water_level" ? s.source == "noaa" : Array(s.raw["current_bins"]).any? { |b| b["bin"] == bin_number })
