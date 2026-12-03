@@ -26,7 +26,8 @@ root = File.expand_path('..', __dir__)
 work = nil
 python = ENV.fetch('PYTHON', 'python3')
 static_only = false
-sdks = %w[js python ruby]
+KNOWN_SDKS = %w[js python ruby].freeze
+sdks = KNOWN_SDKS.dup
 OptionParser.new do |parser|
     parser.on('--root PATH', 'Check this source copy') { |path| root = File.expand_path(path) }
     parser.on('--work DIR', 'Build, install and run here (default: a new temporary folder)') { |dir| work = File.expand_path(dir) }
@@ -35,6 +36,9 @@ OptionParser.new do |parser|
     parser.on('--sdk LIST', Array, 'Build and run examples for these SDKs only (js,python,ruby)') { |list| sdks = list }
 end.parse!
 abort 'unexpected arguments' unless ARGV.empty?
+abort "no --sdk names given (valid names: #{KNOWN_SDKS.join(', ')})" if sdks.empty?
+unknown = sdks - KNOWN_SDKS
+abort "unknown --sdk name: #{unknown.join(', ')} (valid names: #{KNOWN_SDKS.join(', ')})" unless unknown.empty?
 
 BASE_URL = ENV.fetch('OPENTIDECONSTANTS_BASE_URL', 'https://data.opentideconstants.org/').sub(%r{/*\z}, '/')
 LICENCE_URL = 'https://opentideconstants.org/about/#licence'
@@ -90,13 +94,14 @@ texts.each do |path, text|
     missing << "a link to #{LICENCE_URL}" unless text.include?(LICENCE_URL)
     missing << 'a statement that each constant set has its own licence' unless text.match?(/each constant set (?:carries|has) its own licen[cs]e/i)
     missing << 'a non-commercial notice' unless text.match?(/non-commercial/i)
-missing << 'a pointer to the commercial_use field' unless text.include?('commercial_use')
-# commercial_use alone is not enough: a licence with commercial_use true can carry a
-# restriction that strict mode excludes (the TICON-4 "as published" sets).
-alone = text.split(/\n\s*\n/).select { |para| para.include?('commercial_use') && !para.include?('restriction') }
-missing << "no paragraph that offers commercial_use without the restriction field (#{alone.size} found)" unless alone.empty?
-api = { js: 'commercialOnly: true', python: 'commercial_only=True', ruby: 'commercial_only: true' }[READMES[path]]
-missing << "the commercial-only option `#{api}`" if api && !text.include?(api)
+    missing << 'a pointer to the commercial_use field' unless text.include?('commercial_use')
+    # commercial_use alone is not enough: a licence with commercial_use true can carry a
+    # restriction. Strict mode excludes the sets marked fallback.reason "licence_reading"
+    # (the TICON-4 "as published" sets); on other commercial sets the restriction is a condition.
+    alone = text.split(/\n\s*\n/).select { |para| para.include?('commercial_use') && !para.include?('restriction') }
+    missing << "no paragraph that offers commercial_use without the restriction field (#{alone.size} found)" unless alone.empty?
+    api = { js: 'commercialOnly: true', python: 'commercial_only=True', ruby: 'commercial_only: true' }[READMES[path]]
+    missing << "the commercial-only option `#{api}`" if api && !text.include?(api)
     # Not every non-commercial licence ID ends in -nc (gesla-rws, gesla-smhi, ...).
     missing << 'no claim that -nc marks non-commercial sets' if text.match?(/(?<![\w-])-nc\b/)
     missing << 'the separate code licence (MIT)' unless text.match?(/\bMIT\b/)

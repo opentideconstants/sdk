@@ -11,6 +11,8 @@ internal class DiscoveryEligibility(
     private val freshSummaries: Boolean = false,
     private val stationDocument: (String) -> JsonValue?
 ) {
+    /** Reads station records ahead of stationDocument, in a batch; the release's source sets it. */
+    internal var prefetchDocuments: (Collection<String>) -> Unit = {}
     private val byId = entries.associateBy { it.id }
     private val hydrated = mutableMapOf<String, IndexEntry>()
 
@@ -32,6 +34,25 @@ internal class DiscoveryEligibility(
                 IndexEntry(JsonValue.Object(projected.values + ("kind" to summary["kind"])), entry.offset, entry.length)
             }
         }
+    }
+
+    /** The stations whose summaries an entry's policy reads: its reference, its alternatives' references and the
+     * references of its current offsets. */
+    private fun references(entry: IndexEntry): List<String> =
+        listOfNotNull(text(entry.summary["reference_station_id"])) +
+            values(entry.summary["subordinate_offset_alternatives"]).mapNotNull { text(it["offsets"]["reference_station_id"]) } +
+            values(entry.summary["current_offsets"]).mapNotNull { text(it["reference_station_id"]) }
+
+    /** Reads ahead, in a batch, the station records that eligible and station materialization need for these entries:
+     * their own records and their references' records. Best effort; eligible raises any error. */
+    fun prepare(entries: List<IndexEntry>) {
+        val active = entries.filter { it.status == "active" }
+        if (active.isEmpty()) return
+        prefetchDocuments((active.map { it.id } + active.flatMap(::references)).distinct())
+        if (freshSummaries) return
+        // References that only a station record names (alternatives) become known once the entry is complete.
+        val more = active.flatMap { entry -> runCatching { references(full(entry)) }.getOrDefault(emptyList()) }.distinct()
+        if (more.isNotEmpty()) prefetchDocuments(more)
     }
 
     private fun allowed(path: JsonValue, flagged: Boolean, fallback: Boolean, offsetLicence: String? = null): Boolean {
