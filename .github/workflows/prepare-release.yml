@@ -115,7 +115,7 @@ jobs:
         run: |
           [ -s "$DISPATCHED" ] || { echo "no producer was dispatched"; exit 0; }
           mapfile -t ids < "$DISPATCHED"
-          ruby .github/scripts/cancel_runs.rb "${ids[@]}"
+          ruby .github/scripts/cancel_runs.rb --sha "$GITHUB_SHA" "${ids[@]}"
 
   wait-for-producers:
     name: Wait for every producer to succeed
@@ -180,8 +180,10 @@ jobs:
           RUN_IDS: ${{ needs.dispatch-producers.outputs.run_ids }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          mapfile -t ids < <(ruby -rjson -e 'ids = JSON.parse(ENV.fetch("RUN_IDS")); abort "invalid run IDs" unless ids.is_a?(Array) && ids.all?(Integer); puts ids')
-          ruby .github/scripts/cancel_runs.rb "${ids[@]}"
+          # Capture first: a failure inside a process substitution would not stop the step.
+          out=$(ruby -rjson -e 'ids = JSON.parse(ENV.fetch("RUN_IDS")); abort "invalid run IDs" unless ids.is_a?(Array) && !ids.empty? && ids.all?(Integer); puts ids') || exit 1
+          mapfile -t ids <<<"$out"
+          ruby .github/scripts/cancel_runs.rb --sha "$GITHUB_SHA" "${ids[@]}"
 
   dispatch-release:
     name: Dispatch release.yml on this commit
