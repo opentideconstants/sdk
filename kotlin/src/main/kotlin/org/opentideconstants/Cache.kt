@@ -112,6 +112,10 @@ internal class Cache(val root: File) {
         return immutableList(removed)
     }
 
+    /** Whether the record with this content hash is in the cache (not whether it is intact; stationRecord checks that). */
+    fun hasStationRecord(stamp: String, sha256: String): Boolean =
+        Regex("[0-9a-f]{64}").matches(sha256) && File(releaseDir(stamp), "station-records/$sha256.json").isFile
+
     /** Retrieve one authenticated station record, caching it under its content hash. */
     fun stationRecord(stamp: String, sha256: String, length: Int, offline: Boolean, acquire: () -> ByteArray): ByteArray {
         if (!Regex("[0-9a-f]{64}").matches(sha256) || length <= 0) throw InvalidReleaseException("invalid station record identity")

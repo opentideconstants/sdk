@@ -1,0 +1,233 @@
+name: Prepare and start a release
+
+# One dispatch starts a release. This workflow dispatches every producer workflow that the
+# release gate requires, on this exact commit, with mode=full. It waits for all of them to
+# succeed. Then it dispatches release.yml on the same commit with the same version.
+#
+# The release gate is unchanged. It still accepts only workflow_dispatch producer runs whose
+# head_sha is the release commit. A dispatch made with GITHUB_TOKEN creates a normal
+# workflow_dispatch run, so those runs qualify. release.yml is dispatched, not called, so its
+# event, its OIDC identity and its environments stay the same for trusted publishing.
+
+'on':
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, MAJOR.MINOR.PATCH; must equal VERSION
+        type: string
+        required: true
+      dry_run:
+        description: Passed to release.yml. A dry run builds and checks every package, but publishes nothing
+        type: boolean
+        default: true
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  dispatch-producers:
+    name: Dispatch the required producers on this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      run_ids: ${{ steps.dispatch.outputs.run_ids }}
+    env:
+      VERSION: ${{ inputs.version }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      # Each run ID is recorded here as soon as it exists, for the cleanup step.
+      DISPATCHED: dispatched-run-ids
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: The version and the ref are valid for this request
+        run: |
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::version '$VERSION' is not MAJOR.MINOR.PATCH"; exit 1; }
+          [ "$(cat VERSION)" = "$VERSION" ] || { echo "::error::version $VERSION differs from VERSION $(cat VERSION)"; exit 1; }
+          [[ "$GITHUB_REF" == refs/heads/* ]] || { echo "::error::dispatch from a branch, not $GITHUB_REF"; exit 1; }
+          if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            echo "::error::a real release runs only from $DEFAULT_BRANCH, not $GITHUB_REF"
+            exit 1
+          fi
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      - name: Dispatch each required producer and confirm its commit
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ruby <<'RUBY'
+          require 'json'
+          require 'open3'
+          require_relative './conformance/tools/check_coverage'
+          subject = ENV.fetch('GITHUB_SHA')
+          branch = ENV.fetch('GITHUB_REF_NAME')
+          repo = ENV.fetch('GITHUB_REPOSITORY')
+          api = lambda do |*args, body: nil|
+              output, error, status = Open3.capture3('gh', 'api', *args, stdin_data: body.to_s)
+              abort "gh api #{args.join(' ')} failed: #{error.strip}" unless status.success?
+              output.empty? ? nil : JSON.parse(output)
+          end
+          # The same producer set the release gate requires (see release.yml).
+          rows = RequirementSelection.select(JSON.parse(File.read('conformance/runs.json')).fetch('runs'),
+              requirement: 'full', event: 'workflow_dispatch')
+          workflows = rows.map do |row|
+              workflow = row.fetch('job').split('/').first
+              workflow == 'kotlin.yml' ? 'parity.yml' : workflow
+          end.uniq.sort
+          abort 'empty required producer set' if workflows.empty?
+          puts "required producers: #{workflows.join(' ')}"
+          tip = api.call("repos/#{repo}/git/ref/heads/#{branch}").fetch('object').fetch('sha')
+          abort "#{branch} moved to #{tip}; this run is for #{subject}" unless tip == subject
+          run_ids = workflows.map do |workflow|
+              body = JSON.generate('ref' => branch, 'inputs' => {'mode' => 'full'}, 'return_run_details' => true)
+              result = api.call('--method', 'POST', "repos/#{repo}/actions/workflows/#{workflow}/dispatches", '--input', '-', body: body)
+              id = result&.fetch('workflow_run_id', nil)
+              abort "dispatch of #{workflow} returned no run ID" unless id.is_a?(Integer)
+              File.open(ENV.fetch('DISPATCHED'), 'a') { |file| file.puts(id) }
+              run = api.call("repos/#{repo}/actions/runs/#{id}")
+              unless run.fetch('head_sha') == subject && run.fetch('event') == 'workflow_dispatch' && run.fetch('path') == ".github/workflows/#{workflow}"
+                  api.call('--method', 'POST', "repos/#{repo}/actions/runs/#{id}/cancel")
+                  abort "run #{id} is #{run.fetch('path')} #{run.fetch('event')} on #{run.fetch('head_sha')}, not #{workflow} on #{subject}; cancelled it"
+              end
+              puts "#{workflow}: run #{id} on #{subject} #{run.fetch('html_url')}"
+              id
+          end
+          File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') { |file| file.puts("run_ids=#{JSON.generate(run_ids)}") }
+          RUBY
+      - name: Cancel the producers already dispatched
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -s "$DISPATCHED" ] || { echo "no producer was dispatched"; exit 0; }
+          mapfile -t ids < "$DISPATCHED"
+          ruby .github/scripts/cancel_runs.rb --sha "$GITHUB_SHA" "${ids[@]}"
+
+  wait-for-producers:
+    name: Wait for every producer to succeed
+    needs: dispatch-producers
+    runs-on: ubuntu-24.04
+    # Parity takes about 70 to 90 minutes; allow for queueing.
+    timeout-minutes: 300
+    permissions:
+      actions: read
+    env:
+      RUN_IDS: ${{ needs.dispatch-producers.outputs.run_ids }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Poll the dispatched runs
+        run: |
+          ruby <<'RUBY'
+          require 'json'
+          require 'open3'
+          ids = JSON.parse(ENV.fetch('RUN_IDS'))
+          abort 'no producer run IDs' unless ids.is_a?(Array) && !ids.empty? && ids.all? { |id| id.is_a?(Integer) }
+          repo = ENV.fetch('GITHUB_REPOSITORY')
+          subject = ENV.fetch('GITHUB_SHA')
+          loop do
+              runs = ids.map do |id|
+                  output, error, status = Open3.capture3('gh', 'api', "repos/#{repo}/actions/runs/#{id}")
+                  abort "cannot read run #{id}: #{error.strip}" unless status.success?
+                  JSON.parse(output)
+              end
+              runs.each do |run|
+                  abort "run #{run.fetch('id')} is not on #{subject}" unless run.fetch('head_sha') == subject
+                  if run.fetch('status') == 'completed' && run.fetch('conclusion') != 'success'
+                      abort "#{run.fetch('path')} run #{run.fetch('id')} concluded #{run.fetch('conclusion')}: #{run.fetch('html_url')}"
+                  end
+              end
+              puts runs.map { |run| "#{File.basename(run.fetch('path'))}=#{run.fetch('conclusion') || run.fetch('status')}" }.join(' ')
+              break if runs.all? { |run| run.fetch('conclusion') == 'success' }
+              sleep 60
+          end
+          puts 'every required producer succeeded'
+          RUBY
+
+  # A failed, cancelled or timed-out wait stops the producers this run started,
+  # so a 70 to 90 minute parity run does not continue for nothing.
+  cancel-producers:
+    name: Cancel this run's producers when the wait does not succeed
+    needs: [dispatch-producers, wait-for-producers]
+    if: ${{ always() && needs.dispatch-producers.result == 'success' && needs.wait-for-producers.result != 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: Cancel the dispatched producers
+        env:
+          RUN_IDS: ${{ needs.dispatch-producers.outputs.run_ids }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Capture first: a failure inside a process substitution would not stop the step.
+          out=$(ruby -rjson -e 'ids = JSON.parse(ENV.fetch("RUN_IDS")); abort "invalid run IDs" unless ids.is_a?(Array) && !ids.empty? && ids.all?(Integer); puts ids') || exit 1
+          mapfile -t ids <<<"$out"
+          ruby .github/scripts/cancel_runs.rb --sha "$GITHUB_SHA" "${ids[@]}"
+
+  dispatch-release:
+    name: Dispatch release.yml on this commit
+    needs: wait-for-producers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    env:
+      VERSION: ${{ inputs.version }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Dispatch the release and confirm its commit
+        run: |
+          ruby <<'RUBY'
+          require 'json'
+          require 'open3'
+          version = ENV.fetch('VERSION')
+          abort "version '#{version}' is not MAJOR.MINOR.PATCH" unless version.match?(/\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z/)
+          dry_run = ENV.fetch('DRY_RUN')
+          abort "dry_run '#{dry_run}' is not true or false" unless %w[true false].include?(dry_run)
+          subject = ENV.fetch('GITHUB_SHA')
+          branch = ENV.fetch('GITHUB_REF_NAME')
+          repo = ENV.fetch('GITHUB_REPOSITORY')
+          api = lambda do |*args, body: nil|
+              output, error, status = Open3.capture3('gh', 'api', *args, stdin_data: body.to_s)
+              abort "gh api #{args.join(' ')} failed: #{error.strip}" unless status.success?
+              output.empty? ? nil : JSON.parse(output)
+          end
+          tip = api.call("repos/#{repo}/git/ref/heads/#{branch}").fetch('object').fetch('sha')
+          abort "#{branch} moved to #{tip}; the producers qualified #{subject}" unless tip == subject
+          body = JSON.generate('ref' => branch, 'inputs' => {'version' => version, 'dry_run' => dry_run},
+              'return_run_details' => true)
+          result = api.call('--method', 'POST', "repos/#{repo}/actions/workflows/release.yml/dispatches", '--input', '-', body: body)
+          id = result&.fetch('workflow_run_id', nil)
+          abort 'dispatch of release.yml returned no run ID' unless id.is_a?(Integer)
+          run = api.call("repos/#{repo}/actions/runs/#{id}")
+          unless run.fetch('head_sha') == subject
+              api.call('--method', 'POST', "repos/#{repo}/actions/runs/#{id}/cancel")
+              abort "release run #{id} is on #{run.fetch('head_sha')}, not #{subject}; cancelled it"
+          end
+          puts "release.yml: run #{id} on #{subject} (version #{version}, dry_run #{dry_run}) #{run.fetch('html_url')}"
+          File.open(ENV.fetch('GITHUB_STEP_SUMMARY'), 'a') do |file|
+              file.puts("Release run: #{run.fetch('html_url')} (version #{version}, dry_run #{dry_run}, commit #{subject})")
+          end
+          RUBY

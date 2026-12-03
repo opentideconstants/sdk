@@ -50,7 +50,8 @@ set(OTC_SOURCES
     src/otc_station.c
     src/otc_fold_table.c
     src/otc_vendor_cjson.c
-    src/otc_vendor_sha256.c)
+    src/otc_vendor_sha256.c
+    src/otc_sha256_hw.c)
 if(OTC_WITH_FETCH)
     # The otc_fetch module: libcurl, only in this module.
     find_package(CURL REQUIRED)
@@ -145,7 +146,7 @@ if(MSVC)
 else()
     set(OTC_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes)
 endif()
-set_source_files_properties(src/otc_astro.c src/otc_harmonic.c src/otc_predict.c src/otc_util.c src/otc_release.c src/otc_query.c src/otc_station.c
+set_source_files_properties(src/otc_sha256_hw.c src/otc_astro.c src/otc_harmonic.c src/otc_predict.c src/otc_util.c src/otc_release.c src/otc_query.c src/otc_station.c
     src/otc_fetch_stub.c src/otc_fetch.c PROPERTIES COMPILE_OPTIONS "${OTC_WARNINGS}")
 
 # Sanitizers: compiled into this project's own targets only (PRIVATE), so a
@@ -239,7 +240,7 @@ if(OTC_BUILD_TESTS)
             target_compile_definitions(${name} PRIVATE OTC_EVENTS_DATUM_DESCRIPTOR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/noaa-events-datum.json")
         endif()
         otc_sanitize(${name})
-        target_include_directories(${name} PRIVATE tests src vendor/cjson)
+        target_include_directories(${name} PRIVATE tests src vendor/cjson vendor/sha256)
         if(name MATCHES "^test_fetch_lock")
             target_link_libraries(${name} PRIVATE otc_test_fast_locks Threads::Threads CURL::libcurl)
         else()

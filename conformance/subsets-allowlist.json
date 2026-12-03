@@ -222,8 +222,7 @@
         ".github/workflows/typescript.yml/jobs/ci/runs-on",
         ".github/workflows/python.yml/jobs/build-test/runs-on",
         ".github/workflows/ruby.yml/jobs/build-test/runs-on",
-        ".github/workflows/typescript.yml/jobs/build-test/runs-on",
-        ".github/workflows/c.yml/jobs/build-test/runs-on"
+        ".github/workflows/typescript.yml/jobs/build-test/runs-on"
       ]
     },
     {
@@ -231,6 +230,7 @@
       "reason": "Native language idiom, C-only capability, or browser/Node platform capability; not a port exit.",
       "value": "${{ matrix.os }}",
       "surfaces": [
+        ".github/workflows/c.yml/jobs/build-test/runs-on",
         ".github/workflows/c.yml/jobs/conformance-fetch/runs-on",
         ".github/workflows/c.yml/jobs/conformance/runs-on",
         ".github/workflows/cross.yml/jobs/cross/runs-on",
@@ -3514,6 +3514,32 @@
       },
       "surfaces": [
         ".github/workflows/c.yml/jobs/prediction-options/strategy"
+      ]
+    },
+    {
+      "category": "platform",
+      "reason": "The quick C build runs on x86-64 and arm64 Linux, the oldest arm64 GCC included, so both SHA-256 instruction paths build and run.",
+      "value": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
+            {
+              "os": "ubuntu-24.04",
+              "cc": "cc"
+            },
+            {
+              "os": "ubuntu-24.04-arm",
+              "cc": "gcc"
+            },
+            {
+              "os": "ubuntu-24.04-arm",
+              "cc": "gcc-12"
+            }
+          ]
+        }
+      },
+      "surfaces": [
+        ".github/workflows/c.yml/jobs/build-test/strategy"
       ]
     },
     {

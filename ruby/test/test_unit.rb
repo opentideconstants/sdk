@@ -288,18 +288,47 @@ class BGZFBoundedSourceTest < Minitest::Test
         end
     end
 
+    def test_bgzf_query_closed_midway_clears_its_thread_hint
+        doc = JSON.parse(File.read(File.join(FIXTURES, "good/OTC_20991231.2.json")))
+        with_bgzf_policy(doc, omit: %w[source_record_id source_version datum fallback current_bins]) do |path|
+            OpenTideConstants.open(file: path) do |client|
+                source = client.instance_variable_get(:@release).instance_variable_get(:@io)
+                key = source.instance_variable_get(:@hint_key)
+                hinted = false
+                # The release's source closes (as another thread's close does) while the query reads a record under its hint.
+                source.define_singleton_method(:acquire_record) do |row|
+                    unless hinted
+                        hinted = !Thread.current[key].nil?
+                        close if hinted
+                    end
+                    super(row)
+                end
+                begin
+                    client.bbox(south: -90, west: -180, north: 90, east: 180)
+                rescue OpenTideConstants::Error
+                    nil
+                end
+                assert hinted, "the query read a record under its hint"
+                assert source.closed?
+                assert_nil Thread.current[key], "a release closed during a query left its hint on the thread"
+            end
+        end
+    end
+
     def test_bgzf_hydrated_policy_summary_survives_station_cache_eviction
         doc = JSON.parse(File.read(File.join(FIXTURES, "good/OTC_20991231.2.json")))
         with_bgzf_policy(doc, omit: %w[source_record_id source_version datum fallback current_bins]) do |path|
             OpenTideConstants.open(file: path) do |client|
                 observe_bgzf_reads do |reads|
-                    refute_empty client.release.__send__(:filter, {})
+                    refute_empty client.release.stations
                     assert_operator reads.length, :>, 0
                     # Emulate normal Station LRU eviction without creating 257 large fits.
                     client.release.instance_variable_get(:@station_cache).clear
                     reads.clear
-                    refute_empty client.release.__send__(:filter, {})
-                    assert_empty reads, "a checked policy summary was discarded with the Station"
+                    stations = client.release.stations
+                    refute_empty stations
+                    # Each evicted Station is read again once, to materialize it; its policy needs no second read.
+                    assert_equal stations.map(&:station_id).sort, reads.sort, "a checked policy summary was discarded with the Station"
                 end
             end
         end

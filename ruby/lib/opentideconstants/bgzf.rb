@@ -217,8 +217,10 @@ class OpenTideConstants
                 directory, index, meta = read_bootstrap(dir, d, rows, verified: verified, cache: cache,
                                                        supplied_index: supplied_index, index_presence: index_presence, on_index: on_index)
             end
-            source = Source.new(dir, directory, index, rows, cache: cache, http: http, url: url, offline: offline, verified: verified)
             profile = Reader.index_profile(index["stations"])
+            source = Source.new(dir, directory, index, rows, cache: cache, http: http, url: url, offline: offline, verified: verified,
+                                profile: profile)
+            constituent_rows = {}
             entries = index["stations"].dup
             # The source and Release share comparison views. Retaining the
             # decoded index hashes as well would keep a second discovery graph.
@@ -232,10 +234,9 @@ class OpenTideConstants
                               source.seek(entry["offset"])
                               Reader.parse_json(source.read(entry["length"]).force_encoding(Encoding::UTF_8))
                           else
-                              Reader.raw_from_index(entry, source, profile: profile)
+                              Reader.raw_from_index(entry, source, profile: profile, constituent_rows: constituent_rows)
                           end
                     yielded << [raw, entry["offset"], entry["length"], view]
-                    GC.start if (position + 1) % 1024 == 0
                 end
             end
             release = Release.new(meta: meta, stations: stations, mode: mode, files: files, checks: checks, io: mode == :stream ? source : nil,
@@ -249,13 +250,13 @@ class OpenTideConstants
         class Source
             attr_reader :path
 
-            def initialize(dir, directory, index, rows, cache:, http:, url:, offline:, verified:)
+            def initialize(dir, directory, index, rows, cache:, http:, url:, offline:, verified:, profile: Reader.index_profile(index["stations"]))
                 @dir, @cache, @http, @url, @offline = dir, cache, http, url, offline
                 @path = File.join(dir, directory["bgzf"]["filename"])
                 @total = directory["bgzf"]["bytes"]
                 @rows = directory["stations"].to_h { |row| [row["offset"], row] }
                 @views = {}
-                @profile = Reader.index_profile(index["stations"])
+                @profile = profile
                 @closed = false
                 @position = 0
                 @hint_key = :"opentideconstants_hint_#{object_id}"

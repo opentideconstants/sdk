@@ -33,9 +33,16 @@ function member(bytes) {
 
 let fixtureRows = [];
 
-/** The good fixture as a BGZF release with one member per JSONL line, and a pointer to it: {name: bytes}. */
-function assets() {
-    const logical = fs.readFileSync(new URL(`${stem}.jsonl`, good)), meta = fs.readFileSync(new URL(`${stem}.meta.json`, good));
+/** The good fixture as a BGZF release with one member per JSONL line, and a pointer to it: {name: bytes}. With extra,
+ * that many more active stations, copies of OTC-T-0007 named OTC-X-0001 and on. */
+function assets(extra = 0) {
+    let logical = fs.readFileSync(new URL(`${stem}.jsonl`, good));
+    const meta = fs.readFileSync(new URL(`${stem}.meta.json`, good));
+    if (extra) {
+        const line = logical.toString('utf8').split('\n').find(l => l.includes('"station_id":"OTC-T-0007"'));
+        const copies = Array.from({ length: extra }, (_, i) => { const id = `OTC-X-${String(i + 1).padStart(4, '0')}`; return line.replaceAll('OTC-T-0007', id).replace(/"name":"[^"]*"/, `"name":"Copy ${id}"`); });
+        logical = Buffer.from(logical.toString('utf8') + copies.join('\n') + '\n');
+    }
     const entries = indexJsonl(headerFromMeta(meta), logical, false).entries;
     const discovery = Buffer.from(JSON.stringify(storedIndex(entries, d, sha(logical), logical.length, 'test')));
     const members = [], rows = [], pairs = [];
@@ -95,16 +102,16 @@ http.createServer((req, res) => {
 }).listen(0, '127.0.0.1', function () { parentPort.postMessage(this.address().port); });
 `;
 
-async function withServer(mode, run) {
+async function withServer(mode, run, { extra = 0 } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'batch-records-')), log = path.join(root, 'ranges.log');
     const gap = bgzf.recordRanges?.mergeGap;
     // one range per member: without this the fixture's adjacent members are read as one range
     if (bgzf.recordRanges) bgzf.recordRanges.mergeGap = -1;
-    const worker = new Worker(serverSource, { eval: true, workerData: { files: assets(), mode, log } });
+    const worker = new Worker(serverSource, { eval: true, workerData: { files: assets(extra), mode, log } });
     try {
         const [port] = await once(worker, 'message');
         const requests = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
-        await run({ baseUrl: `http://127.0.0.1:${port}/`, cacheDir: path.join(root, 'cache'), requests });
+        await run({ baseUrl: `http://127.0.0.1:${port}/`, cacheDir: path.join(root, 'cache'), requests, extra });
     } finally {
         if (bgzf.recordRanges) bgzf.recordRanges.mergeGap = gap;
         await worker.terminate();
@@ -198,6 +205,150 @@ test('a batch holds only what the query can use', async () => {
     });
 });
 
+test('iterStations reads its records in batches, and a step after another query still uses its batch', async () => {
+    await withServer('multipart', async ({ baseUrl, cacheDir, requests }) => {
+        const client = await OpenTideConstants.open({ baseUrl, cacheDir });
+        try {
+            const iterator = client.iterStations();
+            const first = iterator.next().value;
+            // another query between two steps: its hint must not end the iterator's
+            assert.equal(client.nearest({ lat: 21.3, lon: -157.9 }).station.station_id, 'OTC-T-0020');
+            const rest = [...iterator].map(s => JSON.stringify(s.raw));
+            assert.deepEqual([JSON.stringify(first.raw), ...rest], expected);
+            // one request for the iterator's records; the nearest station's record came with it
+            assert.equal(requests().length, 1, JSON.stringify(requests()));
+        } finally { client.close(); }
+        assert.equal(records(cacheDir).length, active);
+    });
+});
+
+test('subordinatesOf reads its stations in one request', async () => {
+    await withServer('multipart', async ({ baseUrl, cacheDir, requests }) => {
+        const client = await OpenTideConstants.open({ baseUrl, cacheDir });
+        try {
+            const reference = client.station('OTC-T-0001');
+            const before = requests().length;
+            assert.deepEqual(client.release.subordinatesOf(reference).map(s => s.station_id), ['OTC-T-0003', 'OTC-T-0004']);
+            assert.deepEqual(requests().slice(before).map(r => ids(r.range).sort()), [['OTC-T-0003', 'OTC-T-0004']]);
+        } finally { client.close(); }
+    });
+});
+
+// Record files are written without fsync, so a crash can leave one empty or short. Every read checks it.
+const recordFile = (cacheDir, id) => path.join(cacheDir, 'v1', 'releases', d, 'station-records', `${fixtureRows.find(row => row.station_id === id).sha256}.json`);
+const tear = (cacheDir, id, keep) => { const file = recordFile(cacheDir, id); fs.writeFileSync(file, fs.readFileSync(file).subarray(0, keep)); };
+
+test('online, torn record files are read again in one batch and replaced', async () => {
+    await withServer('multipart', async ({ baseUrl, cacheDir, requests }) => {
+        assert.deepEqual(await query({ baseUrl, cacheDir }), expected);
+        tear(cacheDir, 'OTC-T-0007', 0);
+        tear(cacheDir, 'OTC-T-0009', 100);
+        const before = requests().length;
+        assert.deepEqual(await query({ baseUrl, cacheDir }), expected);
+        // both torn records in the first read's batch, not one request each
+        assert.deepEqual(requests().slice(before).map(r => ids(r.range).sort()), [['OTC-T-0007', 'OTC-T-0009']]);
+        assert.equal(records(cacheDir).length, active); // each file's name is again the SHA-256 of its bytes
+    });
+});
+
+test('offline with no archive, a torn record file is checksum_mismatch', async () => {
+    await withServer('multipart', async ({ baseUrl, cacheDir }) => {
+        assert.deepEqual(await query({ baseUrl, cacheDir }), expected);
+        tear(cacheDir, 'OTC-T-0007', 100);
+        const client = await OpenTideConstants.open({ cacheDir, offline: true });
+        try { assert.throws(() => client.station('OTC-T-0007'), error => error.code === 'checksum_mismatch'); }
+        finally { client.close(); }
+    });
+});
+
+test('offline with the archive cached, a torn record file is rebuilt from the archive', async () => {
+    await withServer('multipart', async ({ baseUrl, cacheDir, requests }) => {
+        assert.deepEqual(await query({ baseUrl, cacheDir }), expected);
+        // the archive beside the bootstrap files, with its receipt
+        const dir = path.join(cacheDir, 'v1', 'releases', d), archive = assets()[archiveName];
+        fs.writeFileSync(path.join(dir, archiveName), archive);
+        const receipt = JSON.parse(fs.readFileSync(path.join(dir, '.verified'), 'utf8'));
+        receipt.files[archiveName] = { sha256: sha(archive), size: archive.length, url: `${baseUrl}${archiveName}` };
+        fs.writeFileSync(path.join(dir, '.verified'), JSON.stringify(receipt));
+        tear(cacheDir, 'OTC-T-0007', 0);
+        tear(cacheDir, 'OTC-T-0012', 100);
+        const before = requests().length;
+        const client = await OpenTideConstants.open({ cacheDir, offline: true });
+        try { assert.deepEqual(client.bbox(world).map(s => JSON.stringify(s.raw)), expected); }
+        finally { client.close(); }
+        assert.equal(requests().length, before);
+        assert.equal(records(cacheDir).length, active);
+    });
+});
+
+test('only station record files are written without fsync', async () => {
+    const { createRequire, syncBuiltinESMExports } = await import('node:module');
+    const nodeFs = createRequire(import.meta.url)('node:fs');
+    const { openSync, fsyncSync, renameSync } = nodeFs, paths = new Map(), synced = new Set(), placed = [];
+    nodeFs.openSync = function (file, ...rest) { const fd = openSync.call(this, file, ...rest); paths.set(fd, String(file)); return fd; };
+    nodeFs.fsyncSync = function (fd) { synced.add(paths.get(fd)); return fsyncSync.call(this, fd); };
+    nodeFs.renameSync = function (from, to) { placed.push([String(from), String(to)]); return renameSync.call(this, from, to); };
+    syncBuiltinESMExports();
+    try {
+        await withServer('multipart', async ({ baseUrl, cacheDir }) => {
+            assert.deepEqual(await query({ baseUrl, cacheDir }), expected);
+            const recordsPlaced = placed.filter(([, to]) => to.includes(`${path.sep}station-records${path.sep}`));
+            const others = placed.filter(([from, to]) => !recordsPlaced.some(([f]) => f === from) && to.startsWith(cacheDir));
+            assert.equal(recordsPlaced.length, active);
+            assert.ok(recordsPlaced.every(([from]) => !synced.has(from)), 'a station record file was fsynced');
+            assert.ok(others.length > 0 && others.every(([from]) => synced.has(from)), `every other cache file is fsynced: ${JSON.stringify(others.filter(([from]) => !synced.has(from)))}`);
+        });
+    } finally {
+        Object.assign(nodeFs, { openSync, fsyncSync, renameSync });
+        syncBuiltinESMExports();
+    }
+});
+
+test('iterStations: a caller that stops early has read at most 64 records; the window then grows', async () => {
+    await withServer('multipart', async ({ baseUrl, cacheDir, requests }) => {
+        const client = await OpenTideConstants.open({ baseUrl, cacheDir });
+        try {
+            const taken = [];
+            for (const s of client.iterStations()) { taken.push(s.station_id); if (taken.length === 10) break; }
+            assert.equal(requests().length, 1, JSON.stringify(requests().map(r => ids(r.range).length)));
+            assert.equal(records(cacheDir).length, 64);
+            // the rest: each blocking read is a worker; with a window fixed at 64 the 154 records left take 3 reads
+            const { createRequire, syncBuiltinESMExports } = await import('node:module');
+            const threads = createRequire(import.meta.url)('node:worker_threads'), Original = threads.Worker;
+            let reads = 0;
+            threads.Worker = class extends Original { constructor(...args) { reads++; super(...args); } };
+            syncBuiltinESMExports();
+            let all;
+            try { all = [...client.iterStations()].length; }
+            finally { threads.Worker = Original; syncBuiltinESMExports(); }
+            assert.equal(all, expected.length + 200);
+            assert.ok(records(cacheDir).length >= all);
+            assert.equal(reads, 2, `the window grows with the stations taken: ${reads} reads`);
+        } finally { client.close(); }
+    }, { extra: 200 });
+});
+
+test('QueryDocs keeps at most its cap of documents, the newest, and forgets one dropped', async () => {
+    const { QueryDocs } = await import('../dist/release.js');
+    assert.equal(typeof QueryDocs, 'function', 'release.js exports QueryDocs');
+    const docs = new QueryDocs(3), e = n => ({ station_id: `S${n}` });
+    const entries = [1, 2, 3, 4].map(e);
+    entries.forEach((entry, i) => docs.set(entry, { i }));
+    assert.equal(docs.get(entries[0]), undefined, 'the oldest goes past the cap');
+    assert.deepEqual([1, 2, 3].map(i => docs.get(entries[i])), [{ i: 1 }, { i: 2 }, { i: 3 }]);
+    docs.drop(entries[2]);
+    assert.equal(docs.get(entries[2]), undefined);
+    assert.equal(docs.size, 2);
+});
+
+test('a record batch has a blocking budget for its multi-range rounds and its single-range fallback', async () => {
+    assert.equal(typeof bgzf.batchRounds, 'function', 'bgzf.js exports batchRounds');
+    for (const spans of [1, 8, 9, 64, 65, 130, 513, 1024]) {
+        const groups = Math.ceil(spans / 64);
+        assert.ok(bgzf.batchRounds(spans) >= Math.ceil(groups / 8) + Math.ceil(spans / 8), `${spans} spans: ${bgzf.batchRounds(spans)}`);
+    }
+});
+
 // Transport: a file served for Range requests. mode: "shuffled" (the parts in reverse order), "omit" (the last part
 // left out), "extra" (a part that was not asked for first), "oversized" (one part from the first start to the last
 // end), "refuse" (416), "merged" (one 206 part, not multipart, that covers every span). A single Range is always
@@ -239,6 +390,32 @@ test('transport: an oversized answer falls back to single ranges', async () =>
 test('transport: a refused multi-range falls back to single ranges', async () => assert.equal((await readSpans('refuse')).length, 4));
 test('transport: one part that covers every span', async () =>
     assert.equal((await readSpans('merged', [[100, 50], [200, 60], [300, 70]])).length, 1));
+
+test('transport: the multi-range requests of one read run at once', async () => {
+    const { ranges } = await import('../dist/node.js');
+    const { createServer } = await import('node:http');
+    const total = DATA.length, spans = Array.from({ length: 130 }, (_, i) => [i * 700, 100]);
+    let active = 0, peak = 0, multi = 0;
+    const server = createServer((req, res) => {
+        const asked = req.headers.range.slice(6).split(',').map(s => s.split('-').map(Number));
+        if (asked.length > 1) multi++;
+        active++; peak = Math.max(peak, active);
+        setTimeout(() => {
+            active--;
+            const body = Buffer.concat([...asked.map(([x, y]) => Buffer.concat([Buffer.from(`\r\n--b\r\nContent-Range: bytes ${x}-${y}/${total}\r\n\r\n`), DATA.subarray(x, y + 1)])), Buffer.from('\r\n--b--\r\n')]);
+            res.writeHead(206, { 'Content-Type': 'multipart/byteranges; boundary=b', 'Content-Length': body.length }).end(body);
+        }, 100);
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+        const got = await ranges(`http://127.0.0.1:${server.address().port}/f`, { headers: { 'User-Agent': 'test' } }, spans, total);
+        assert.equal(got.length, spans.length);
+        for (const [s, bytes] of got) assert.equal(Buffer.from(bytes).toString('hex'), DATA.subarray(s, s + 100).toString('hex'));
+        assert.equal(multi, 3);
+        assert.equal(peak, 3, `the three multi-range requests overlap: ${peak}`);
+    } finally { server.close(); }
+});
 
 test('multipart/byteranges parts and bad bodies', async () => {
     const { multipartByteranges } = await import('../dist/node.js');
