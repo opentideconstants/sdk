@@ -21,6 +21,9 @@ export function requireBgzf(d: string, rows: ReadonlyMap<string, string>): void 
 export function bgzfUsable(d: string, present: Set<string>, verified?: Verified | null): boolean {
     return !!verified && bgzfBootstrap(d).every(name => present.has(name) && verified.files[name]?.sha256 != null);
 }
+/** The blocking budget of a batch of `spans` ranges, in request timeouts: its multi-range requests and then the
+ * single-range reads they may fall back to, each RANGE_CONCURRENCY at once. There are at most `spans` of each. */
+export const batchRounds = (spans: number): number => 2 * Math.ceil(spans / RANGE_CONCURRENCY);
 /** Compressed spans closer than `mergeGap` bytes are read as one range (a test lowers it to read each span alone). */
 export const recordRanges = { mergeGap: 16 << 10 };
 export const bgzfHttp = (ctx: Ctx): HttpOptions => ({ headers: { 'User-Agent': ctx.userAgent, 'Accept-Encoding': 'identity' }, timeout: ctx.timeout, proxy: ctx.proxy, caFile: ctx.caFile });
@@ -301,7 +304,8 @@ export function loadBgzf(ctx: Ctx, node: NodeMod, verified: Verified, d: string,
             if (seen.has(offset)) continue;
             seen.add(offset);
             const other = source.spans.get(offset)!;
-            if (node.statSize(recordPathOf(other)) === null) out.push(other);
+            // a file of another size is torn (record files are not fsynced): it comes in the batch too
+            if (node.statSize(recordPathOf(other)) !== other.length) out.push(other);
         }
         return out;
     };
@@ -314,7 +318,8 @@ export function loadBgzf(ctx: Ctx, node: NodeMod, verified: Verified, d: string,
         const cached = () => {
             const bytes = node.readIfExists(recordPath);
             if (bytes && (bytes.length !== span.length || node.sha256Sync(bytes) !== span.sha256)) {
-                if (ctx.offline) throw new ChecksumError('cached station record checksum differs', { file: recordPath, expected: span.sha256, actual: node.sha256Sync(bytes) });
+                // offline with the archive cached, the locked read below rebuilds the record from it
+                if (ctx.offline && !local) throw new ChecksumError('cached station record checksum differs', { file: recordPath, expected: span.sha256, actual: node.sha256Sync(bytes) });
                 return null;
             }
             return bytes;
@@ -355,8 +360,7 @@ export function loadBgzf(ctx: Ctx, node: NodeMod, verified: Verified, d: string,
             if (last && start <= last[1] + recordRanges.mergeGap) last[1] = Math.max(last[1], end);
             else merged.push([start, end]);
         }
-        // the multi-range requests, and the single-range reads they may fall back to, RANGE_CONCURRENCY at once
-        const rounds = 1 + Math.ceil(merged.length / RANGE_CONCURRENCY);
+        const rounds = batchRounds(merged.length);
         const result = node.runBlocking(new URL('./range-worker.js', import.meta.url), { op: 'ranges', url, options: bgzfHttp(ctx), spans: merged.map(([a, b]) => [a, b - a]), total: source.archive_size }, timeoutMs * rounds);
         if (!result.ok || !result.spans) throw new NetworkError(result.message ?? 'BGZF Range worker failed', { url, status: result.status ?? null });
         const got = new Map(result.spans);
@@ -372,7 +376,7 @@ export function loadBgzf(ctx: Ctx, node: NodeMod, verified: Verified, d: string,
             try { bytes = recordBytes(node, slice(other), other); }
             catch (error) { if (error instanceof ChecksumError || error instanceof InvalidReleaseError) continue; throw error; }
             const otherPath = recordPathOf(other);
-            if (node.statSize(otherPath) === null) { node.mkdirp(node.nodePath.dirname(otherPath)); node.writeAtomicSync(otherPath, bytes, recordWrite); }
+            if (node.statSize(otherPath) !== other.length) { node.mkdirp(node.nodePath.dirname(otherPath)); node.writeAtomicSync(otherPath, bytes, recordWrite); }
         }
         return slice(batch[0]);
     };

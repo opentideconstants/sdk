@@ -1210,9 +1210,26 @@ export interface PreparedReleaseFields {
 }
 type PreparedReleaseHeader = ReleaseHeader & { readonly [PREPARED_RELEASE]: PreparedReleaseFields };
 function preparedHeader(header: ReleaseHeader): header is PreparedReleaseHeader { return PREPARED_RELEASE in header; }
-/** memo: the station documents the running query has read (Release.#hinting), so that its filters and the stations it
- * builds parse each record once. */
-type ReleaseSourceContext = Pick<PreparedReleaseFields, 'header' | 'source' | 'pos' | 'datestamp' | 'licences'> & { memo?: Map<IndexEntry, JsonObject> | null };
+/**
+ * @internal The station documents the running query has read (Release.#hinting), so that its filters and the
+ * stations it builds parse each record once. The query drops a document its filters reject; past `cap` documents
+ * the oldest goes, so a large query keeps a bounded number.
+ */
+export class QueryDocs {
+    readonly #docs = new Map<Pick<IndexEntry, 'station_id'>, JsonObject>();
+    constructor(readonly cap: number) {}
+    get size(): number { return this.#docs.size; }
+    get(e: Pick<IndexEntry, 'station_id'>): JsonObject | undefined { return this.#docs.get(e); }
+    set(e: Pick<IndexEntry, 'station_id'>, doc: JsonObject): void {
+        this.#docs.delete(e);
+        this.#docs.set(e, doc);
+        for (const oldest of this.#docs.keys()) { if (this.#docs.size <= this.cap) break; this.#docs.delete(oldest); }
+    }
+    drop(e: Pick<IndexEntry, 'station_id'>): void { this.#docs.delete(e); }
+}
+
+/** memo: the running query's documents, see QueryDocs. */
+type ReleaseSourceContext = Pick<PreparedReleaseFields, 'header' | 'source' | 'pos' | 'datestamp' | 'licences'> & { memo?: QueryDocs | null };
 type ReleasePolicyContext = ReleaseSourceContext & Pick<PreparedReleaseFields, 'policy'>;
 
 /** @internal Install private brands after graph preparation. */
@@ -1428,7 +1445,7 @@ export class Release {
     readonly #cache: Map<string, Station | Tombstone>;
     readonly #lru: number;
     /** The station documents the running query has read; null outside a query. */
-    #queryDocs: Map<IndexEntry, JsonObject> | null = null;
+    #queryDocs: QueryDocs | null = null;
     #closed = false;
 
     /** @internal */
@@ -1962,7 +1979,7 @@ get historicalOffsetsPolicy()
      * stations are built. */
     #hinting<R>(query: () => R): R {
         const outer = this.#queryDocs !== null;
-        if (!outer) this.#queryDocs = new Map();
+        if (!outer) this.#queryDocs = new QueryDocs(BATCH_RECORDS);
         try { return query(); }
         finally {
             if (!outer) { this.#queryDocs = null; this.#source.hint?.([], 0); }
@@ -1984,8 +2001,10 @@ get historicalOffsetsPolicy()
             ordered = items;
         }
         for (const item of ordered) {
-            if (!this.#matches(entry(item), f, family)) continue;
+            // a candidate the page does not take keeps no document
+            if (!this.#matches(entry(item), f, family)) { this.#queryDocs?.drop(entry(item)); continue; }
             if (offset > 0) {
+                this.#queryDocs?.drop(entry(item));
                 offset--;
                 if (hint) hint.window = window();
                 continue;
