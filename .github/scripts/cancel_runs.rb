@@ -9,6 +9,7 @@
 require 'json'
 require 'open3'
 require_relative '../../conformance/tools/check_coverage'
+require_relative 'read_run'
 
 args = ARGV.dup
 abort 'usage: cancel_runs.rb --sha COMMIT RUN_ID...' unless args.shift == '--sha'
@@ -32,13 +33,12 @@ abort 'empty required producer set' if producers.empty?
 repo = ENV.fetch('GITHUB_REPOSITORY')
 failed = false
 ids.each do |id|
-    output, error, status = Open3.capture3('gh', 'api', "repos/#{repo}/actions/runs/#{id}")
-    unless status.success?
-        warn "::warning::cannot read run #{id}: #{error.strip}"
+    run, error = ReadRun.call(repo, id)
+    unless run
+        warn "::warning::cannot read run #{id}: #{error}"
         failed = true
         next
     end
-    run = JSON.parse(output)
     name = File.basename(run.fetch('path'))
     unless producers.include?(run.fetch('path')) && run.fetch('event') == 'workflow_dispatch' && run.fetch('head_sha') == sha
         warn "::warning::not cancelling run #{id}: #{run.fetch('path')} #{run.fetch('event')} on #{run.fetch('head_sha')} " \
