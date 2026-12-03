@@ -4274,16 +4274,15 @@
      "kind": "field",
      "type": "string",
      "nullable": true,
-     "languages": [
-      "ruby",
-      "python",
-      "typescript",
-      "c"
-     ],
      "note": "the id asked for when station or require_station (and so a prediction by id) followed tombstone merged_into links to this station; null for a direct lookup. A lookup follows up to 8 links; a loop or a longer chain is invalid_release, and links that end without an active station keep station_not_found/station_removed (null from station). Not computed from the file: station_by_alias, the queries and Station arguments give it null.",
-     "kotlin": null,
-     "kotlin_type": null,
-     "kotlin_default": null
+     "kotlin": "redirectedFrom",
+     "kotlin_type": "String?",
+     "kotlin_default": null,
+     "swift_returns": "String?",
+     "swift_declarations": [
+      "var redirectedFrom: String? { get }"
+     ],
+     "swift": "redirectedFrom"
     }
    ],
    "swift": "Station",

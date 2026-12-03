@@ -343,6 +343,15 @@
    "root": "bad/no-build"
   },
   {
+   "defect": "OTC-T-0023 is a tombstone whose merged_into is null (malformed: format 1.0 requires the id of an active station): a removal with no surviving station. It must load; station() is null and require_station() is station_removed",
+   "expect": "load",
+   "latest": "20991231",
+   "releases": [
+    "20991231"
+   ],
+   "root": "bad/tombstone-no-merged-into"
+  },
+  {
    "defect": "release.min_reader_version is \"2\" (not MAJOR.MINOR)",
    "expect": {
     "error": "invalid_release"

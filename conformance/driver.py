@@ -123,6 +123,7 @@ OPS = {
     "station_count": [], "tombstone_count": [], "stats": [], "constituent_names": [], "conventions": [],
     "convention": ["convention_id"], "licences": [], "licence": ["licence_id"], "citation": [], "attribution": ["station_ids"],
     "station": ["station_id"], "require_station": ["station_id"], "tombstone": ["station_id"],
+    "redirected_from": ["station_id"],
     "station_by_alias": ["system", "alias_id"], "stations": FILTERS, "iter_stations": FILTERS,
     "search": ["name", "limit", "match"] + FILTERS, "near": ["lat", "lon", "radius_km", "limit"] + FILTERS,
     "bbox": ["south", "west", "north", "east", "limit"] + FILTERS,

@@ -246,6 +246,9 @@ private enum HeldPrediction {
                         if q["on"].string == nil { value = op == "require_station" ? try client.requireStation(stationId: id) : try client.station(stationId: id) }
                         else { value = op == "require_station" ? try r.requireStation(stationId: id) : try r.station(stationId: id) }
                         result = .object(["station": station(value)])
+                    case "redirected_from":
+                        let value = try q["on"].string == nil ? client.station(stationId: id) : r.station(stationId: id)
+                        result = .object(["station_id": value.map { .string($0.stationId) } ?? .null, "redirected_from": value?.redirectedFrom.map(JSONValue.string) ?? .null])
                     case "station_attribution_links":
                         let value = try q["on"].string == nil ? client.requireStation(stationId: id) : r.requireStation(stationId: id)
                         result = .object([
@@ -265,7 +268,10 @@ private enum HeldPrediction {
                                 .object(["set_id": plain(set.setId), "licence_id": plain(set.licence.licenceId), "licence": licence(set.licence)])
                             })
                         ])
-                    case "tombstone": result = .object(["tombstone": try r.tombstone(stationId: id).map(tombstone) ?? .null])
+                    case "tombstone":
+                        // without "on", the client's own query: it runs a due automatic update, as station does
+                        let value = try q["on"].string == nil ? client.tombstone(stationId: id) : r.tombstone(stationId: id)
+                        result = .object(["tombstone": value.map(tombstone) ?? .null])
                     case "station_by_alias": result = .object(["station_id": try r.stationByAlias(system: args["system"].string ?? "", aliasId: args["alias_id"].string ?? "").map { .string($0.stationId) } ?? .null])
                     case "station_count": result = .object([op: .integer(Int64(try r.stationCount))])
                     case "tombstone_count": result = .object([op: .integer(Int64(try r.tombstoneCount))])

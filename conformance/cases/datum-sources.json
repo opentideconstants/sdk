@@ -711,6 +711,39 @@
      "op": "close"
     }
    ]
+  },
+  {
+   "id": "datum-sources/removed-station",
+   "title": "preserve the native datum source error",
+   "spec": "datum-source discovery",
+   "requires": [
+    "fs",
+    "stream"
+   ],
+   "steps": [
+    {
+     "op": "open",
+     "args": {
+      "file": "${fixtures}/bad/tombstone-no-merged-into/OTC_20991231.jsonl",
+      "mode": "stream"
+     },
+     "expect": {
+      "datestamp": "20991231"
+     }
+    },
+    {
+     "op": "datum_sources",
+     "args": {
+      "station_id": "OTC-T-0023"
+     },
+     "expect": {
+      "error": "station_removed"
+     }
+    },
+    {
+     "op": "close"
+    }
+   ]
   }
  ]
 }

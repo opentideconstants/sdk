@@ -753,11 +753,29 @@ def group_stations(R2, R1):
                       step("tombstone", {"tombstone": enc_tombstone(rel.tomb_by_id["OTC-T-0021"])}, station_id="OTC-T-0021"),
                       step("tombstone", {"tombstone": None}, station_id="OTC-T-0001"),
                       step("tombstone", {"tombstone": None}, station_id="OTC-T-9999")]))
-    # A removed id: Python, Ruby, TypeScript and C follow its tombstone's merged_into to the active station (README
-    # "Removed ids"); Swift and Kotlin still give null / station_removed until they are ported. Every tombstone of a
-    # valid release names an active station, so no case here asserts either behavior.
-    out.append(mcase("stations/require-errors", "require_station: station_not_found", "reader behavior",
-                     [step("require_station", err("station_not_found"), station_id="OTC-T-9999")]))
+    # A removed id follows its tombstone's merged_into to the active station (README "Removed ids"): station and
+    # require_station give that station, and redirected_from the id asked for. A tombstone with no merged_into
+    # (bad/tombstone-no-merged-into, malformed 1.0) stays a removal: null and station_removed.
+    out.append(mcase("stations/merged-into", "station() and require_station() on a removed id give the station its "
+                     "merged_into names, and redirected_from is the id asked for", "reader behavior",
+                     [step("station", {"station": enc_station(rel, rel.by_id["OTC-T-0001"])}, station_id="OTC-T-0005"),
+                      step("require_station", {"station": enc_station(rel, rel.by_id["OTC-T-0001"])}, station_id="OTC-T-0005"),
+                      step("redirected_from", {"station_id": "OTC-T-0001", "redirected_from": "OTC-T-0005"}, station_id="OTC-T-0005"),
+                      step("redirected_from", {"station_id": "OTC-T-0022", "redirected_from": "OTC-T-0021"}, station_id="OTC-T-0021"),
+                      step("redirected_from", {"station_id": "OTC-T-0001", "redirected_from": None}, station_id="OTC-T-0001"),
+                      step("redirected_from", {"station_id": None, "redirected_from": None}, station_id="OTC-T-9999"),
+                      step("tombstone", {"tombstone": enc_tombstone(rel.tomb_by_id["OTC-T-0005"])}, station_id="OTC-T-0005")]))
+    NM = Rel("bad/tombstone-no-merged-into", "20991231")
+    out.append(mcase("stations/require-errors", "require_station: station_not_found, and station_removed for a tombstone "
+                     "with no merged_into", "reader behavior",
+                     [step("require_station", err("station_not_found"), station_id="OTC-T-9999"),
+                      step("station", {"station": None}, station_id="OTC-T-0023"),
+                      step("require_station", err("station_removed"), station_id="OTC-T-0023")],
+                     root="bad/tombstone-no-merged-into", release="20991231"))
+    out.append(mcase("stations/removed-error-tombstone", "station_removed carries the tombstone of a removal with no "
+                     "merged_into (C has no error object, so the case needs eager)", "reader behavior",
+                     [step("require_station", err("station_removed", tombstone=enc_tombstone(NM.tomb_by_id["OTC-T-0023"])), station_id="OTC-T-0023")],
+                     root="bad/tombstone-no-merged-into", release="20991231", requires=["eager"]))
     out.append(mcase("stations/active-then-removed", "OTC-T-0021 is active in 20991231 and a tombstone in 20991231.2", "reader behavior",
                      [step("station", {"station": enc_station(R1, R1.by_id["OTC-T-0021"])}, station_id="OTC-T-0021"),
                       step("tombstone", {"tombstone": None}, station_id="OTC-T-0021")], release="20991231"))
@@ -1020,8 +1038,12 @@ def group_v1():
     out.append(mcase("v1/stats", "stats: qc_status counts every set (no_constants under its own key); source counts only ok and flagged sets", "reader behavior",
                      [step("stats", {"stats": stats(rel)}), step("station_count", {"station_count": len(rel.active)}),
                       step("tombstone_count", {"tombstone_count": len(rel.tombs)})], root="v1", release=V1))
-    out.append(mcase("v1/tombstone-merged", "a tombstone with removed_reason merged", "reader behavior",
-                     [step("tombstone", {"tombstone": enc_tombstone(rel.tomb_by_id["OTC-T-0108"])}, station_id="OTC-T-0108")],
+    out.append(mcase("v1/tombstone-merged", "a tombstone with removed_reason merged; station and require_station on it "
+                     "give the station it is merged into", "reader behavior",
+                     [step("tombstone", {"tombstone": enc_tombstone(rel.tomb_by_id["OTC-T-0108"])}, station_id="OTC-T-0108"),
+                      step("station", {"station": enc_station(rel, rel.by_id["OTC-T-0101"])}, station_id="OTC-T-0108"),
+                      step("require_station", {"station": enc_station(rel, rel.by_id["OTC-T-0101"])}, station_id="OTC-T-0108"),
+                      step("redirected_from", {"station_id": "OTC-T-0101", "redirected_from": "OTC-T-0108"}, station_id="OTC-T-0108")],
                      root="v1", release=V1))
     ids = ["OTC-T-0104", "OTC-T-0105", "OTC-T-0101"]
     out.append(mcase("v1/attribution", "attribution: a station with no recommended set adds no licence", "reader behavior",
@@ -3706,7 +3728,11 @@ def group_datum_sources(rel):
                  [step("open", {"datestamp": rel.datestamp},
                        file=f"{FIX}/good/OTC_{rel.datestamp}.jsonl", mode="stream"),
                   call, step("close")], requires=["fs", "stream"])
-            for name, title, call in calls]
+            for name, title, call in calls] + [
+        # a tombstone with no merged_into (bad/tombstone-no-merged-into) is a removal: the native error stays
+        case("datum-sources/removed-station", "preserve the native datum source error", "datum-source discovery",
+             [step("open", {"datestamp": "20991231"}, file=f"{FIX}/bad/tombstone-no-merged-into/OTC_20991231.jsonl", mode="stream"),
+              step("datum_sources", err("station_removed"), station_id="OTC-T-0023"), step("close")], requires=["fs", "stream"])]
 
 
 def group_routing():

@@ -1692,7 +1692,7 @@
   },
   {
    "id": "v1/tombstone-merged",
-   "title": "a tombstone with removed_reason merged",
+   "title": "a tombstone with removed_reason merged; station and require_station on it give the station it is merged into",
    "spec": "reader behavior",
    "matrix": {
     "root": "v1",
@@ -1714,6 +1714,74 @@
        "merged_into": "OTC-T-0101",
        "detail": "Same gauge as OTC-T-0101 (test tombstone)."
       }
+     }
+    },
+    {
+     "op": "station",
+     "args": {
+      "station_id": "OTC-T-0108"
+     },
+     "expect": {
+      "station": {
+       "station_id": "OTC-T-0101",
+       "name": "Six Ok Harbour",
+       "country": "GBR",
+       "lat": 50.9,
+       "lon": -1.4,
+       "type": "reference",
+       "kind": "tide",
+       "timezone": "Europe/London",
+       "aliases": {
+        "noaa": [
+         "9900101"
+        ]
+       },
+       "status": "active",
+       "is_reference": true,
+       "is_subordinate": false,
+       "is_tide": true,
+       "is_current": false,
+       "recommended_set_id": "OTC-T-0101/noaa"
+      }
+     }
+    },
+    {
+     "op": "require_station",
+     "args": {
+      "station_id": "OTC-T-0108"
+     },
+     "expect": {
+      "station": {
+       "station_id": "OTC-T-0101",
+       "name": "Six Ok Harbour",
+       "country": "GBR",
+       "lat": 50.9,
+       "lon": -1.4,
+       "type": "reference",
+       "kind": "tide",
+       "timezone": "Europe/London",
+       "aliases": {
+        "noaa": [
+         "9900101"
+        ]
+       },
+       "status": "active",
+       "is_reference": true,
+       "is_subordinate": false,
+       "is_tide": true,
+       "is_current": false,
+       "recommended_set_id": "OTC-T-0101/noaa"
+      }
+     }
+    },
+    {
+     "op": "redirected_from",
+     "args": {
+      "station_id": "OTC-T-0108"
+     },
+     "expect": {
+      "station_id": "OTC-T-0101",
+      "redirected_from": "OTC-T-0108"
      }
     }
    ]

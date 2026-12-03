@@ -2822,12 +2822,176 @@
    ]
   },
   {
-   "id": "stations/require-errors",
-   "title": "require_station: station_not_found",
+   "id": "stations/merged-into",
+   "title": "station() and require_station() on a removed id give the station its merged_into names, and redirected_from is the id asked for",
    "spec": "reader behavior",
    "matrix": {
     "root": "good",
     "release": "20991231.2"
+   },
+   "steps": [
+    {
+     "op": "station",
+     "args": {
+      "station_id": "OTC-T-0005"
+     },
+     "expect": {
+      "station": {
+       "station_id": "OTC-T-0001",
+       "name": "San Francisco",
+       "country": "USA",
+       "lat": 37.8063,
+       "lon": -122.4659,
+       "type": "reference",
+       "kind": "tide",
+       "timezone": "America/Los_Angeles",
+       "aliases": {
+        "gesla": [
+         "test-gesla-0001a",
+         "test-gesla-0001b"
+        ],
+        "kartverket": [
+         "TSF"
+        ],
+        "noaa": [
+         "9900001"
+        ],
+        "slackwater": [
+         "sw-0001"
+        ],
+        "ticon": [
+         "test-ticon-0001"
+        ],
+        "webcaltides": [
+         "wct-0001"
+        ],
+        "xtide": [
+         "San Francisco (test), California"
+        ]
+       },
+       "status": "active",
+       "is_reference": true,
+       "is_subordinate": false,
+       "is_tide": true,
+       "is_current": false,
+       "recommended_set_id": "OTC-T-0001/noaa"
+      }
+     }
+    },
+    {
+     "op": "require_station",
+     "args": {
+      "station_id": "OTC-T-0005"
+     },
+     "expect": {
+      "station": {
+       "station_id": "OTC-T-0001",
+       "name": "San Francisco",
+       "country": "USA",
+       "lat": 37.8063,
+       "lon": -122.4659,
+       "type": "reference",
+       "kind": "tide",
+       "timezone": "America/Los_Angeles",
+       "aliases": {
+        "gesla": [
+         "test-gesla-0001a",
+         "test-gesla-0001b"
+        ],
+        "kartverket": [
+         "TSF"
+        ],
+        "noaa": [
+         "9900001"
+        ],
+        "slackwater": [
+         "sw-0001"
+        ],
+        "ticon": [
+         "test-ticon-0001"
+        ],
+        "webcaltides": [
+         "wct-0001"
+        ],
+        "xtide": [
+         "San Francisco (test), California"
+        ]
+       },
+       "status": "active",
+       "is_reference": true,
+       "is_subordinate": false,
+       "is_tide": true,
+       "is_current": false,
+       "recommended_set_id": "OTC-T-0001/noaa"
+      }
+     }
+    },
+    {
+     "op": "redirected_from",
+     "args": {
+      "station_id": "OTC-T-0005"
+     },
+     "expect": {
+      "station_id": "OTC-T-0001",
+      "redirected_from": "OTC-T-0005"
+     }
+    },
+    {
+     "op": "redirected_from",
+     "args": {
+      "station_id": "OTC-T-0021"
+     },
+     "expect": {
+      "station_id": "OTC-T-0022",
+      "redirected_from": "OTC-T-0021"
+     }
+    },
+    {
+     "op": "redirected_from",
+     "args": {
+      "station_id": "OTC-T-0001"
+     },
+     "expect": {
+      "station_id": "OTC-T-0001",
+      "redirected_from": null
+     }
+    },
+    {
+     "op": "redirected_from",
+     "args": {
+      "station_id": "OTC-T-9999"
+     },
+     "expect": {
+      "station_id": null,
+      "redirected_from": null
+     }
+    },
+    {
+     "op": "tombstone",
+     "args": {
+      "station_id": "OTC-T-0005"
+     },
+     "expect": {
+      "tombstone": {
+       "station_id": "OTC-T-0005",
+       "name": "Old Pier",
+       "status": "removed",
+       "removed_in": "20991231",
+       "removed_reason": "duplicate",
+       "merged_into": "OTC-T-0001",
+       "detail": "Duplicate of OTC-T-0001 (test tombstone)."
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "stations/require-errors",
+   "title": "require_station: station_not_found, and station_removed for a tombstone with no merged_into",
+   "spec": "reader behavior",
+   "matrix": {
+    "root": "bad/tombstone-no-merged-into",
+    "release": "20991231"
    },
    "steps": [
     {
@@ -2837,6 +3001,58 @@
      },
      "expect": {
       "error": "station_not_found"
+     }
+    },
+    {
+     "op": "station",
+     "args": {
+      "station_id": "OTC-T-0023"
+     },
+     "expect": {
+      "station": null
+     }
+    },
+    {
+     "op": "require_station",
+     "args": {
+      "station_id": "OTC-T-0023"
+     },
+     "expect": {
+      "error": "station_removed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "stations/removed-error-tombstone",
+   "title": "station_removed carries the tombstone of a removal with no merged_into (C has no error object, so the case needs eager)",
+   "spec": "reader behavior",
+   "matrix": {
+    "root": "bad/tombstone-no-merged-into",
+    "release": "20991231"
+   },
+   "requires": [
+    "eager"
+   ],
+   "steps": [
+    {
+     "op": "require_station",
+     "args": {
+      "station_id": "OTC-T-0023"
+     },
+     "expect": {
+      "error": "station_removed",
+      "error_fields": {
+       "tombstone": {
+        "station_id": "OTC-T-0023",
+        "name": "Removed Pier",
+        "status": "removed",
+        "removed_in": "20991231",
+        "removed_reason": "duplicate",
+        "merged_into": null,
+        "detail": "Removed with no surviving station (test tombstone)."
+       }
+      }
      }
     }
    ]

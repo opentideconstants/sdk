@@ -1646,6 +1646,28 @@ static void op_query(request *q, reply *r)
             }
             return;
         }
+    } else if (!strcmp(op, "redirected_from")) {
+        otc_station_t *st = NULL;
+        const char *id = arg_str(&q->a, "station_id");
+        char sid[256], from[256];
+        if (q->a.bad) { set_error(r, "invalid_argument", "station_id"); return; }
+        rc = otc_station(R, id, &st);
+        if (rc == OTC_E_NOT_FOUND) {
+            cJSON_AddNullToObject(o, "station_id");
+            cJSON_AddNullToObject(o, "redirected_from");
+        } else if (rc != OTC_OK) {
+            char msg[512];
+            size_t need = 0;
+            if (otc_last_error(R, msg, sizeof msg, &need) != OTC_OK) snprintf(msg, sizeof msg, "%s", op);
+            set_status(r, rc, msg);
+            return;
+        } else {
+            if (otc_station_station_id(st, sid, sizeof sid, NULL) != OTC_OK) bad = 1;
+            cJSON_AddStringToObject(o, "station_id", sid);
+            if (otc_station_redirected_from(st, from, sizeof from, NULL) == OTC_OK) cJSON_AddStringToObject(o, "redirected_from", from);
+            else cJSON_AddNullToObject(o, "redirected_from");
+            otc_station_free(st);
+        }
     } else if (!strcmp(op, "tombstone")) {
         otc_tombstone_t *t = NULL;
         const char *id = arg_str(&q->a, "station_id");
