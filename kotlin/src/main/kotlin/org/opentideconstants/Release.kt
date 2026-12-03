@@ -135,6 +135,7 @@ class Release internal constructor(
         DiscoveryEligibility(orderedEntries, storedLicences.associateBy { it.licenceId },
             storedConventions.associateBy { it.conventionId }, historicalOffsetsPolicy, commercialOnly, commercialBasis,
             stationSource == null || (stationSource as? StationIndex)?.rebuilt == true, ::stationDocument)
+            .also { it.prefetchDocuments = { ids -> checkOpen(); (stationSource as? RecordPrefetcher)?.prefetch(ids) } }
     }
 
     private fun eligible(country: String?, type: String?, kind: String?, source: String?, sourceType: String?,
@@ -186,19 +187,19 @@ class Release internal constructor(
     fun search(name: String, limit: Long? = null, match: String? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Station> {
         checkOpen()
         val permitted = eligible(country, type, kind, source, sourceType, includeFlagged, includeFallback)
-        return immutableList(Discovery.search(orderedEntries, name, limit, match, permitted).map { requireStation(it.id) })
+        return immutableList(Discovery.search(orderedEntries, name, limit, match, { discoveryEligibility.prepare(it) }, permitted).map { requireStation(it.id) })
     }
 
     fun bbox(south: Double, west: Double, north: Double, east: Double, limit: Long? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Station> {
         checkOpen()
         val permitted = eligible(country, type, kind, source, sourceType, includeFlagged, includeFallback)
-        return immutableList(Discovery.bbox(orderedEntries, south, west, north, east, limit, permitted).map { requireStation(it.id) })
+        return immutableList(Discovery.bbox(orderedEntries, south, west, north, east, limit, { discoveryEligibility.prepare(it) }, permitted).map { requireStation(it.id) })
     }
 
     fun near(lat: Double, lon: Double, radiusKm: Double, limit: Long? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): List<Nearby> {
         checkOpen()
         val permitted = eligible(country, type, kind, source, sourceType, includeFlagged, includeFallback)
-        return immutableList(Discovery.near(orderedEntries, lat, lon, radiusKm, limit, permitted).map { (distance, entry) -> Nearby(requireStation(entry.id), distance) })
+        return immutableList(Discovery.near(orderedEntries, lat, lon, radiusKm, limit, { discoveryEligibility.prepare(it) }, permitted).map { (distance, entry) -> Nearby(requireStation(entry.id), distance) })
     }
 
     fun nearest(lat: Double, lon: Double, maxKm: Double? = null, country: String? = null, type: String? = null, kind: String? = null, source: String? = null, sourceType: String? = null, includeFlagged: Boolean = false, includeFallback: Boolean = false): Nearby? =

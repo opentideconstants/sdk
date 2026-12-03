@@ -249,10 +249,14 @@ internal object Index {
         })
     }
 
-    internal fun compare(entry: IndexEntry, row: JsonValue.Object, entries: List<IndexEntry>, fold: (String) -> String) {
+    internal fun compare(entry: IndexEntry, row: JsonValue.Object, entries: List<IndexEntry>, fold: (String) -> String,
+        byId: Map<String, IndexEntry>? = null) {
         var actual = project(row, entry.offset, entry.length, fold)
         if (actual["kind"] === JsonValue.Null && actual["type"].optionalText() == "subordinate") {
-            val reference = entries.firstOrNull { it.status == "active" && it.id == actual["reference_station_id"].optionalText() }
+            // Station ids are unique, so the entry the map names is the one a scan of entries finds.
+            val referenceId = actual["reference_station_id"].optionalText()
+            val reference = if (byId != null) referenceId?.let { byId[it] }?.takeIf { it.status == "active" }
+                else entries.firstOrNull { it.status == "active" && it.id == referenceId }
             actual = JsonValue.Object(actual.values + ("kind" to (reference?.summary?.get("kind") ?: JsonValue.Null)))
         }
         (strings + listOf("lat", "lon", "aliases")).forEach { demand(indexValueMatches(entry.summary[it], actual[it])) }
@@ -382,6 +386,13 @@ internal interface StationSource : AutoCloseable {
     fun read(id: String): JsonValue
 }
 
+/** A station source that can read records ahead of the reads that need them. */
+internal interface RecordPrefetcher {
+    /** Reads the uncached records of these stations, several at once. Best effort: a record it cannot read is read,
+     * and its error raised, by StationSource.read. */
+    fun prefetch(ids: Collection<String>)
+}
+
 internal class StationIndex internal constructor(
     val document: JsonValue.Object,
     entries: List<IndexEntry>,
@@ -408,7 +419,7 @@ internal class StationIndex internal constructor(
             }
             val row = Index.parse(bytes, streamFull = true)
             validateStation(row)
-            Index.compare(entry, row, entries, foldName)
+            Index.compare(entry, row, entries, foldName, byId)
             return row
         } catch (error: OpenTideConstantsException) {
             Index.invalidate(indexPath, logger)
