@@ -101,23 +101,36 @@ def test_native_errors_are_preserved(real_runner, op, args, error):
 
 @pytest.mark.parametrize("op", PREDICTIONS)
 def test_removed_station_preserves_native_error(real_runner, op):
-    reply = real_runner(op, prediction_args(op, "OTC-P-0097"))
+    # a tombstone with no merged_into is a removal (OTC-T-0023 of bad/tombstone-no-merged-into)
+    opened = real_runner("open", {"file": str(CONF / "fixtures/bad/tombstone-no-merged-into/OTC_20991231.jsonl"),
+                                  "mode": "stream"})
+    assert opened["ok"], opened
+    reply = real_runner(op, prediction_args(op, "OTC-T-0023"))
     assert reply["ok"] is False, reply
     assert reply["error"]["code"] == "station_removed", reply
 
 
+def test_merged_station_predicts_for_its_survivor(real_runner):
+    # OTC-P-0097 is a tombstone merged into OTC-P-0016: a prediction by its id is the survivor's
+    via = real_runner("currents", prediction_args("currents", "OTC-P-0097"))   # OTC-P-0016 is a current station
+    direct = real_runner("currents", prediction_args("currents", "OTC-P-0016"))
+    assert via["ok"] and direct["ok"], (via, direct)
+    assert via["result"]["prediction"] == direct["result"]["prediction"]
+
+
 @pytest.mark.parametrize("real_runner", sorted(set(RUNNERS) & {"python", "ruby", "typescript"}), indirect=True)
-@pytest.mark.parametrize("station_id", ["OTC-NOT-PRESENT", "OTC-P-0097"])
+@pytest.mark.parametrize("station_id", ["OTC-NOT-PRESENT", "OTC-P-0001/no-such-set"])
 def test_prediction_attempt_replaces_held_result(real_runner, station_id):
     empty = real_runner("to_local", {"tz": "America/Los_Angeles"})
     assert empty["ok"] is False, empty
     first = real_runner("heights_at", {**prediction_args("heights_at", "OTC-P-0001"), "units": "feet"})
     assert first["ok"] and first["result"]["prediction"]["units"] == "feet", first
-    latest = real_runner("heights_at", prediction_args("heights_at", station_id))
     if station_id == "OTC-NOT-PRESENT":
+        latest = real_runner("heights_at", prediction_args("heights_at", station_id))
         assert latest == {"ok": True, "result": {"prediction": None}}
-    else:
-        assert latest["ok"] is False and latest["error"]["code"] == "station_removed", latest
+    else:   # a failed attempt (an unknown set): invalid_argument
+        latest = real_runner("heights_at", {**prediction_args("heights_at", "OTC-P-0001"), "set_id": "no-such-set"})
+        assert latest["ok"] is False and latest["error"]["code"] == "invalid_argument", latest
     assert real_runner("to_local", {"tz": "America/Los_Angeles"}) == empty
     subsequent = real_runner("heights_at", prediction_args("heights_at", "OTC-P-0001"))
     assert subsequent["ok"], subsequent
