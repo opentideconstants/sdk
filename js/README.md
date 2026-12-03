@@ -58,6 +58,14 @@ Keep the complete bundle together: `.jsonl.gz`, `.jsonl.gz.gzi`, `.index-v1.json
 `.station-index.json.gz`, `.meta.json` and `.sha256`, all with the same `OTC_20261130` prefix.
 For a legacy JSONL release, open `data/OTC_20261130.jsonl` with its matching `.meta.json` and `.sha256`.
 The manifest lets the SDK check the bundle (`loadedFrom` is `file`).
+
+**Redirected station ids.** A release can merge duplicate stations. The removed id stays in the release as a
+tombstone, and its `merged_into` names the station that now holds its records. `station()`, `requireStation()` and
+each call that takes a station id (such as `heightsAt` and `extremes`) follow `merged_into`, for up to 8 links, to
+that station. So an id that you saved keeps working. The result has the new station's own `station_id`, and
+`station.redirected_from` is the id that you asked for (`null` for a direct lookup): use it to update the saved id.
+`tombstone(id)` still returns the tombstone. A tombstone without `merged_into` is a removal: `station()` returns `null`
+and `requireStation()` throws `StationRemovedError`. Links that loop, or more than 8 links, throw `InvalidReleaseError`.
 `20261130` is the current release at the time of writing. Select a release available from your data endpoint.
 
 To predict from a release file on disk, download the bundle once, then open the file:

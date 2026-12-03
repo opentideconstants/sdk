@@ -917,11 +917,17 @@ export class Station {
     readonly #validation: readonly Validation[];
     readonly #offsets: SubordinateOffsets | null;
     readonly subordinateOffsetAlternatives: readonly SubordinateOffsets[];
+    /**
+     * The id that was asked for when a lookup followed tombstone `merged_into` links to this station;
+     * null for a direct lookup.
+     */
+    readonly redirected_from: string | null;
     readonly #origin: symbol;
 
     /** @internal */
-    constructor(raw: JsonObject, entry: IndexEntry, release: Release) {
+    constructor(raw: JsonObject, entry: IndexEntry, release: Release, redirectedFrom: string | null = null) {
         this.raw = raw;
+        this.redirected_from = redirectedFrom;
         this.#origin = originOf(release);
         this.recommended_is_fallback = typeof raw["recommended_is_fallback"] === "boolean" ? raw["recommended_is_fallback"] : null;
         this.source_records = Object.freeze(objects(raw, "source_records").map((r) => sourceRecordOf(r, release)));
@@ -1109,6 +1115,8 @@ function countBy(values: Iterable<string | null>): Record<string, number> {
 const OFFSETS_SOURCE = "noaa";
 
 const LRU_SIZE = 256;
+/** The most tombstone merged_into links a station lookup follows; a longer chain is invalid_release. */
+const MAX_REDIRECT_HOPS = 8;
 // The reference links a walk follows.
 const MAX_LINKS = 16;
 
@@ -1840,22 +1848,52 @@ get historicalOffsetsPolicy()
         return `OpenTideConstants contributors (${year}). OpenTideConstants, release ${this.datestamp} [Data set]. ${link}${version}`;
     }
 
-    /** An active station by its OTC id, or null. */
+    /**
+     * An active station by its OTC id, or null. A removed id whose tombstone names a `merged_into` station gives
+     * that station, with `redirected_from` set to the id asked for.
+     */
     station(stationId: string): Station | null {
+        return this.#lookup(stationId).station;
+    }
+
+    /** An active station by its OTC id (following `merged_into` as station does); station_not_found or station_removed otherwise. */
+    requireStation(stationId: string): Station {
+        const { station: s, tombstone: t } = this.#lookup(stationId);
+        if (s) return s;
+        // the message names the reason as the file gives it, not the enum value ("other" for an unknown one)
+        if (t) throw new StationRemovedError(stationId, t, str(t.raw, "removed_reason"));
+        throw new StationNotFoundError(stationId);
+    }
+
+    /** @internal The active station with this id, or null; never follows `merged_into` (internal links and checks). */
+    _activeStation(stationId: string): Station | null {
         this.#open();
         const e = this.#byId.get(stationId);
         return e ? this.#station(e) : null;
     }
 
-    /** An active station by its OTC id; station_not_found or station_removed otherwise. */
-    requireStation(stationId: string): Station {
+    /**
+     * The station for an active id, or for a removed id whose `merged_into` links reach an active station; else the
+     * tombstone of the id asked for (links that end without a station), or neither (an unknown id). A loop, or more
+     * than MAX_REDIRECT_HOPS links, is invalid_release.
+     */
+    #lookup(stationId: string): { station: Station | null; tombstone: Tombstone | null } {
         this.#open();
-        const s = this.station(stationId);
-        if (s) return s;
-        const t = this.tombstone(stationId);
-        // the message names the reason as the file gives it, not the enum value ("other" for an unknown one)
-        if (t) throw new StationRemovedError(stationId, t, str(t.raw, "removed_reason"));
-        throw new StationNotFoundError(stationId);
+        const e = this.#byId.get(stationId);
+        if (e) return { station: this.#station(e), tombstone: null };
+        const first = this.tombstone(stationId);
+        if (!first) return { station: null, tombstone: null };
+        const chain = [stationId];
+        for (let t: Tombstone | null = first; t !== null; t = this.tombstone(chain[chain.length - 1]!)) {
+            const into = t.merged_into;
+            if (typeof into !== "string" || into === "") break;
+            if (chain.includes(into)) throw new InvalidReleaseError(`station ${stationId}: merged_into links loop: ${[...chain, into].join(" -> ")}`);
+            if (chain.length > MAX_REDIRECT_HOPS) throw new InvalidReleaseError(`station ${stationId}: more than ${MAX_REDIRECT_HOPS} merged_into links`);
+            chain.push(into);
+            const target = this.#byId.get(into);
+            if (target) return { station: new Station(this.#doc(target), target, this, stationId), tombstone: null };
+        }
+        return { station: null, tombstone: first };
     }
 
     /** The tombstone of a removed station, or null. */
@@ -2135,7 +2173,7 @@ get historicalOffsetsPolicy()
         this.#open();
         const e = this.#ownEntry(station, "referenceStation");
         if (!e.reference_station_id) return null;
-        return this.station(e.reference_station_id);
+        return this._activeStation(e.reference_station_id);
     }
 
     /** The subordinate stations of a reference station, ordered by station_id. */
@@ -2382,7 +2420,7 @@ export function predictionStation(release:Release,station:Station|string):Statio
     void release._header;
     if(typeof station==='string')return release.requireStation(station);
     if(!(station instanceof Station))throw new X.InvalidArgumentError('station must be a Station or station id');
-    const actual=release.station(station.station_id);
+    const actual=release._activeStation(station.station_id);
     if(!actual||JSON.stringify(actual.raw)!==JSON.stringify(station.raw))throw new X.InvalidArgumentError('station is not from this release');
     return actual;
 }

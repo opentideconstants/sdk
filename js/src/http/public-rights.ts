@@ -106,7 +106,7 @@ export function encodePredictionRights(client: RightsClient, selected: Station, 
     requested: { setId?: string | null; offsetId?: string | null } = {}): PublicRights {
     const release = owner(client);
     const sets: RightsSet[] = [];
-    const reference = result.reference_station_id === null ? null : release.station(result.reference_station_id);
+    const reference = result.reference_station_id === null ? null : release._activeStation(result.reference_station_id);
     const referenceId = "reference_set_id" in result ? result.reference_set_id ?? result.set_id : result.set_id;
     const offsetId = "offset_id" in result ? result.offset_id : null;
     const direct = reference === null && result.set_id !== null ? selected.constantSet(result.set_id) : null;
