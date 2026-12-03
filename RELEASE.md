@@ -32,11 +32,15 @@ which has no reviewer and allows only `main`.
 - `version` is not `MAJOR.MINOR.PATCH`, or differs from `VERSION`.
 - A real release (`dry_run=false`) dispatched from a branch other than `main`.
 - `main` moves to a new commit before a dispatch. Every dispatched run must be
-  on the commit that the prepare run started from. A run on another commit is
-  cancelled.
-- A producer fails, is cancelled or is skipped. The release is not dispatched.
+  on the commit that the prepare run started from.
+- A producer fails, is cancelled or is skipped, or the wait times out.
 - The release gate in `release.yml` refuses. It accepts only `workflow_dispatch`
   producer runs on the release commit, and only on `main`.
+
+When the prepare run stops before it dispatches the release, it cancels every
+producer run it started that is still running. This includes a producer on the
+wrong commit. The release is not dispatched. Cancelling the prepare run while it
+waits also cancels its producers.
 
 ## Dry run
 

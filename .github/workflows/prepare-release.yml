@@ -44,7 +44,8 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       DRY_RUN: ${{ inputs.dry_run }}
-      GH_TOKEN: ${{ github.token }}
+      # Each run ID is recorded here as soon as it exists, for the cleanup step.
+      DISPATCHED: dispatched-run-ids
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -65,6 +66,8 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       - name: Dispatch each required producer and confirm its commit
         id: dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           ruby <<'RUBY'
           require 'json'
@@ -94,6 +97,7 @@ jobs:
               result = api.call('--method', 'POST', "repos/#{repo}/actions/workflows/#{workflow}/dispatches", '--input', '-', body: body)
               id = result&.fetch('workflow_run_id', nil)
               abort "dispatch of #{workflow} returned no run ID" unless id.is_a?(Integer)
+              File.open(ENV.fetch('DISPATCHED'), 'a') { |file| file.puts(id) }
               run = api.call("repos/#{repo}/actions/runs/#{id}")
               unless run.fetch('head_sha') == subject && run.fetch('event') == 'workflow_dispatch' && run.fetch('path') == ".github/workflows/#{workflow}"
                   api.call('--method', 'POST', "repos/#{repo}/actions/runs/#{id}/cancel")
@@ -104,6 +108,14 @@ jobs:
           end
           File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') { |file| file.puts("run_ids=#{JSON.generate(run_ids)}") }
           RUBY
+      - name: Cancel the producers already dispatched
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -s "$DISPATCHED" ] || { echo "no producer was dispatched"; exit 0; }
+          mapfile -t ids < "$DISPATCHED"
+          ruby .github/scripts/cancel_runs.rb "${ids[@]}"
 
   wait-for-producers:
     name: Wait for every producer to succeed
@@ -144,6 +156,32 @@ jobs:
           end
           puts 'every required producer succeeded'
           RUBY
+
+  # A failed, cancelled or timed-out wait stops the producers this run started,
+  # so a 70 to 90 minute parity run does not continue for nothing.
+  cancel-producers:
+    name: Cancel this run's producers when the wait does not succeed
+    needs: [dispatch-producers, wait-for-producers]
+    if: ${{ always() && needs.dispatch-producers.result == 'success' && needs.wait-for-producers.result != 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: Cancel the dispatched producers
+        env:
+          RUN_IDS: ${{ needs.dispatch-producers.outputs.run_ids }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t ids < <(ruby -rjson -e 'ids = JSON.parse(ENV.fetch("RUN_IDS")); abort "invalid run IDs" unless ids.is_a?(Array) && ids.all?(Integer); puts ids')
+          ruby .github/scripts/cancel_runs.rb "${ids[@]}"
 
   dispatch-release:
     name: Dispatch release.yml on this commit
