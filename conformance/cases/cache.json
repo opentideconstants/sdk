@@ -3228,12 +3228,20 @@
      "s": 2.5
     },
     {
-     "op": "station",
+     "op": "tombstone",
      "args": {
       "station_id": "OTC-T-0021"
      },
      "expect": {
-      "station": null
+      "tombstone": {
+       "station_id": "OTC-T-0021",
+       "name": "Closing Pier",
+       "status": "removed",
+       "removed_in": "20991231.2",
+       "removed_reason": "merged",
+       "merged_into": "OTC-T-0022",
+       "detail": null
+      }
      }
     },
     {

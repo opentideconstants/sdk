@@ -6,7 +6,8 @@
     "platform-windows": "Windows filesystem or environment constraint; applies only on Windows.",
     "c-scope": "Frozen existing C API or feature omission; no C implementation or numerical equality claim.",
     "build-variant": "Optional capability absent from the named reduced build/profile; full/reduced run completeness remains a separate gate.",
-    "harness": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason."
+    "harness": "Existing harness selection or feature requirement; each missing profile capability has its own classified reason.",
+    "pending-port": "A behavior some SDKs have and the named others are not ported to yet; the port adds them and removes the entry."
   },
   "empty_pending_port": {
     "ruby": {
@@ -1962,7 +1963,6 @@
         "conformance/cases/datum-sources.json#datum-sources/no-declarations/requires",
         "conformance/cases/datum-sources.json#datum-sources/null-set/requires",
         "conformance/cases/datum-sources.json#datum-sources/primary-offset/requires",
-        "conformance/cases/datum-sources.json#datum-sources/removed-station/requires",
         "conformance/cases/datum-sources.json#datum-sources/unknown-station/requires",
         "conformance/cases/download.json#download/cached-sha256-malformed-offline/requires",
         "conformance/cases/download.json#download/cached-sha256-malformed/requires",
@@ -2485,8 +2485,7 @@
         "eager"
       ],
       "surfaces": [
-        "conformance/cases/lifecycle.json#lifecycle/after-close/requires",
-        "conformance/cases/stations.json#stations/removed-error-tombstone/requires"
+        "conformance/cases/lifecycle.json#lifecycle/after-close/requires"
       ]
     },
     {
@@ -3594,6 +3593,19 @@
       "value": "metadataOnly",
       "surfaces": [
         "api/naming/swift_enums/source_disposition/values/metadata_only"
+      ]
+    },
+    {
+      "category": "pending-port",
+      "reason": "Station.redirected_from (station lookups follow tombstone merged_into) is in Python, Ruby, TypeScript and C; Swift and Kotlin follow in their own change, which adds swift to languages and removes this entry.",
+      "value": [
+        "c",
+        "python",
+        "ruby",
+        "typescript"
+      ],
+      "surfaces": [
+        "api/objects/Station/members/redirected_from/languages"
       ]
     }
   ]

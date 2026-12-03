@@ -331,7 +331,7 @@ These are written into the cases. Change them here and in `tools/build_cases.py`
 - A `qc_status` that format 1.0 does not have (`excluded` in `bad/format-minor`) is `other`: `constant_sets` lists it, `stats.qc_status` counts it under `other`, and `stats.source` does not count it (only `ok` and `flagged`).
 - `bad/no-build` has a set with no `provenance.build` (malformed 1.0): it loads, and `build` is null.
 - `reader_too_old`: the message must contain `1.99` (the fixtures' `min_reader_version`) and one other `1.x` version (the SDK's own `SUPPORTED_FORMAT_VERSION`).
-- `stations/removed-error-tombstone` checks that `station_removed` carries the tombstone in `fields.tombstone`. Only Ruby, Python and TypeScript attach it (C has no error object), so the case requires `eager`, which C does not have.
+- Removed ids: Python, Ruby, TypeScript and C follow a tombstone's `merged_into` (up to 8 links) from `station`, `require_station` and the calls that take a station id, and set `Station.redirected_from`; Swift and Kotlin are not ported yet. Every tombstone of a valid release names an active station, so the cases assert only `tombstone` on removed ids (the `update` cases use it to see the new release). Each SDK's own tests cover redirects, loops and removals with `tests/fixtures/redirect`.
 - `user_agent` is added after one space: `opentideconstants-{lang}/{version} (+https://opentideconstants.org) {suffix}`.
 - A body shorter than its `Content-Length` is a `network` error. A consistent but short response is `checksum_mismatch`.
 - A reference that does not resolve is `invalid_release` at open time in stream mode too.

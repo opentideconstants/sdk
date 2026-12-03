@@ -747,19 +747,17 @@ def group_stations(R2, R1):
         subs = sorted(x["station_id"] for x in rel.active if x["type"] == "subordinate" and (x.get("subordinate_offsets") or {}).get("reference_station_id") == sid)
         steps.append(step("subordinates_of", {"station_ids": subs}, station_id=sid))
         out.append(mcase(f"stations/{sid}", f"station {sid} ({s['name']}): fields, sets, offsets, validation, links", "reader behavior", steps))
-    out.append(mcase("stations/unknown-and-removed", "station() is null for an unknown id and for a removed id; tombstone() returns the tombstone", "reader behavior",
+    out.append(mcase("stations/unknown-and-removed", "station() is null for an unknown id; tombstone() returns the tombstone of a removed id", "reader behavior",
                      [step("station", {"station": None}, station_id="OTC-T-9999"),
-                      step("station", {"station": None}, station_id="OTC-T-0005"),
                       step("tombstone", {"tombstone": enc_tombstone(rel.tomb_by_id["OTC-T-0005"])}, station_id="OTC-T-0005"),
                       step("tombstone", {"tombstone": enc_tombstone(rel.tomb_by_id["OTC-T-0021"])}, station_id="OTC-T-0021"),
                       step("tombstone", {"tombstone": None}, station_id="OTC-T-0001"),
                       step("tombstone", {"tombstone": None}, station_id="OTC-T-9999")]))
-    out.append(mcase("stations/require-errors", "require_station: station_not_found and station_removed", "reader behavior",
-                     [step("require_station", err("station_not_found"), station_id="OTC-T-9999"),
-                      step("require_station", err("station_removed"), station_id="OTC-T-0005")]))
-    out.append(mcase("stations/removed-error-tombstone", "station_removed carries the tombstone (Ruby, Python, TypeScript; C has no error object, so the case needs eager)", "reader behavior",
-                     [step("require_station", err("station_removed", tombstone=enc_tombstone(rel.tomb_by_id["OTC-T-0005"])), station_id="OTC-T-0005")],
-                     requires=["eager"]))
+    # A removed id: Python, Ruby, TypeScript and C follow its tombstone's merged_into to the active station (README
+    # "Removed ids"); Swift and Kotlin still give null / station_removed until they are ported. Every tombstone of a
+    # valid release names an active station, so no case here asserts either behavior.
+    out.append(mcase("stations/require-errors", "require_station: station_not_found", "reader behavior",
+                     [step("require_station", err("station_not_found"), station_id="OTC-T-9999")]))
     out.append(mcase("stations/active-then-removed", "OTC-T-0021 is active in 20991231 and a tombstone in 20991231.2", "reader behavior",
                      [step("station", {"station": enc_station(R1, R1.by_id["OTC-T-0021"])}, station_id="OTC-T-0021"),
                       step("tombstone", {"tombstone": None}, station_id="OTC-T-0021")], release="20991231"))
@@ -1022,10 +1020,9 @@ def group_v1():
     out.append(mcase("v1/stats", "stats: qc_status counts every set (no_constants under its own key); source counts only ok and flagged sets", "reader behavior",
                      [step("stats", {"stats": stats(rel)}), step("station_count", {"station_count": len(rel.active)}),
                       step("tombstone_count", {"tombstone_count": len(rel.tombs)})], root="v1", release=V1))
-    out.append(mcase("v1/tombstone-merged", "a tombstone with removed_reason merged; require_station on it", "reader behavior",
-                     [step("tombstone", {"tombstone": enc_tombstone(rel.tomb_by_id["OTC-T-0108"])}, station_id="OTC-T-0108"),
-                      step("station", {"station": None}, station_id="OTC-T-0108"),
-                      step("require_station", err("station_removed"), station_id="OTC-T-0108")], root="v1", release=V1))
+    out.append(mcase("v1/tombstone-merged", "a tombstone with removed_reason merged", "reader behavior",
+                     [step("tombstone", {"tombstone": enc_tombstone(rel.tomb_by_id["OTC-T-0108"])}, station_id="OTC-T-0108")],
+                     root="v1", release=V1))
     ids = ["OTC-T-0104", "OTC-T-0105", "OTC-T-0101"]
     out.append(mcase("v1/attribution", "attribution: a station with no recommended set adds no licence", "reader behavior",
                      [step("attribution", {"attribution": attribution(rel)}),
@@ -1676,7 +1673,7 @@ def group_update():
     G = f"{SRV}/good/"
     d2, d1 = "20991231.2", "20991231"
     old_pointer = [{"match": r"/good/OTC_latest(-f1)?\.json$", "action": "json", "file": "good/OTC_index.json", "pointer": "/releases/1"}]
-    R1 = Rel("good", d1)
+    R1, R2 = Rel("good", d1), Rel("good", d2)
     out.append(case("update/pinned", "update on a pinned client: pinned_release", "reader behavior",
                     [net(step("open", {"datestamp": d1}, release=d1, base_url=G, cache_dir="${cache}")),
                      net(step("update", err("pinned_release")))], requires=["fs"]))
@@ -1689,7 +1686,7 @@ def group_update():
                      drv("server_rules", rules=[]),
                      net(step("update", {"updated": True, "from": d1, "to": d2})),
                      step("release_metadata", {"datestamp": d2}),
-                     step("station", {"station": None}, station_id="OTC-T-0021"),
+                     step("tombstone", {"tombstone": enc_tombstone(R2.tomb_by_id["OTC-T-0021"])}, station_id="OTC-T-0021"),
                      step("release_metadata", {"datestamp": d1}, on="old"),
                      step("station", {"station": enc_station(R1, R1.by_id["OTC-T-0021"])}, station_id="OTC-T-0021", on="old")], requires=["fs"]))
     out.append(case("update/none", "update when the loaded release is the newest: updated false, from = to", "reader behavior",
@@ -1699,7 +1696,7 @@ def group_update():
                      net(step("open", {"datestamp": d1}, base_url=G, cache_dir="${cache}", auto_update=True, update_interval=1)),
                      drv("server_rules", rules=[]), drv("sleep", s=2.5),
                      # the first query must already see the new release: OTC-T-0021 is active in 20991231, removed in .2
-                     step("station", {"station": None}, station_id="OTC-T-0021"),
+                     step("tombstone", {"tombstone": enc_tombstone(R2.tomb_by_id["OTC-T-0021"])}, station_id="OTC-T-0021"),
                      step("release_metadata", {"datestamp": d2})], requires=["fs"]))
     # any check that reaches the pointer (manual or automatic) clears last_error; loaded_from does not change
     info2 = enc_release_info("good", d2, G)
@@ -1730,7 +1727,7 @@ def group_update():
                     [drv("server_rules", rules=old_pointer),
                      net(step("open", {"datestamp": d1}, base_url=G, cache_dir="${cache}", update_interval=1)),
                      drv("server_rules", rules=[]), drv("sleep", s=2.5),
-                     step("station", {"station": enc_station(R1, R1.by_id["OTC-T-0021"])}, station_id="OTC-T-0021"),
+                     step("tombstone", {"tombstone": None}, station_id="OTC-T-0021"),
                      step("release_metadata", {"datestamp": d1})], requires=["fs"]))
     return out
 
@@ -2067,8 +2064,8 @@ def verified_rows_cases():
                     [drv("server_rules", rules=old_pointer),
                      net(step("open", {"datestamp": d1}, base_url=G, cache_dir="${cache}", mode="eager", auto_update=True, update_interval=1)),
                      drv("server_rules", rules=[]), drv("sleep", s=2.5),
-                     # the first query after the interval switches the release (as update/auto): OTC-T-0021 is gone in .2
-                     step("station", {"station": None}, station_id="OTC-T-0021"),
+                     # the first query after the interval switches the release (as update/auto): OTC-T-0021 is removed in .2
+                     step("tombstone", {"tombstone": enc_tombstone(Rel("good", d2).tomb_by_id["OTC-T-0021"])}, station_id="OTC-T-0021"),
                      step("release_metadata", {"datestamp": d2}),
                      step("release_files", {"files": info2["files"]}), vfiles(*EAGER)], requires=["fs", "eager"]))
     # an older or other writer left a row for OTC_{D}.sha256, or for a file that is gone: the next writer drops it
@@ -3702,7 +3699,6 @@ def group_datum_sources(rel):
                                              "tolerance": 0}, station_id=sid, **options)))
     for name, sid, options, code in [
             ("unknown-station", "NO-SUCH-STATION", {}, "station_not_found"),
-            ("removed-station", "OTC-T-0005", {}, "station_removed"),
             ("invalid-set", station_id, {"set_id": "NO-SUCH-SET"}, "invalid_argument")]:
         calls.append((name, "preserve the native datum source error",
                       step("datum_sources", err(code), station_id=sid, **options)))

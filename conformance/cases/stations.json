@@ -2751,7 +2751,7 @@
   },
   {
    "id": "stations/unknown-and-removed",
-   "title": "station() is null for an unknown id and for a removed id; tombstone() returns the tombstone",
+   "title": "station() is null for an unknown id; tombstone() returns the tombstone of a removed id",
    "spec": "reader behavior",
    "matrix": {
     "root": "good",
@@ -2762,15 +2762,6 @@
      "op": "station",
      "args": {
       "station_id": "OTC-T-9999"
-     },
-     "expect": {
-      "station": null
-     }
-    },
-    {
-     "op": "station",
-     "args": {
-      "station_id": "OTC-T-0005"
      },
      "expect": {
       "station": null
@@ -2832,7 +2823,7 @@
   },
   {
    "id": "stations/require-errors",
-   "title": "require_station: station_not_found and station_removed",
+   "title": "require_station: station_not_found",
    "spec": "reader behavior",
    "matrix": {
     "root": "good",
@@ -2846,49 +2837,6 @@
      },
      "expect": {
       "error": "station_not_found"
-     }
-    },
-    {
-     "op": "require_station",
-     "args": {
-      "station_id": "OTC-T-0005"
-     },
-     "expect": {
-      "error": "station_removed"
-     }
-    }
-   ]
-  },
-  {
-   "id": "stations/removed-error-tombstone",
-   "title": "station_removed carries the tombstone (Ruby, Python, TypeScript; C has no error object, so the case needs eager)",
-   "spec": "reader behavior",
-   "matrix": {
-    "root": "good",
-    "release": "20991231.2"
-   },
-   "requires": [
-    "eager"
-   ],
-   "steps": [
-    {
-     "op": "require_station",
-     "args": {
-      "station_id": "OTC-T-0005"
-     },
-     "expect": {
-      "error": "station_removed",
-      "error_fields": {
-       "tombstone": {
-        "station_id": "OTC-T-0005",
-        "name": "Old Pier",
-        "status": "removed",
-        "removed_in": "20991231",
-        "removed_reason": "duplicate",
-        "merged_into": "OTC-T-0001",
-        "detail": "Duplicate of OTC-T-0001 (test tombstone)."
-       }
-      }
      }
     }
    ]

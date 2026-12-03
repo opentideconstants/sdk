@@ -6,7 +6,7 @@ require 'optparse'
 require 'yaml'
 
 module LanguageSubsets
-    CATEGORIES = %w[platform platform-windows c-scope build-variant harness].freeze
+    CATEGORIES = %w[platform platform-windows c-scope build-variant harness pending-port].freeze
     LANGUAGES = %w[c python ruby swift typescript].freeze
     DRIVER_ASSIGNMENTS = %w[FEATURES LANG_FEATURES PREDICT_FEATURES IMPLIED RED_RUNNERS WINDOWS_OPEN_FILE_DELETES WINDOWS_CASE_SENSITIVE_ENV _C XF_RUNNERS CROSS_NAMES VARIANTS].freeze
     WORKFLOWS = %w[cross python ruby typescript c].freeze

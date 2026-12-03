@@ -135,12 +135,20 @@
      }
     },
     {
-     "op": "station",
+     "op": "tombstone",
      "args": {
       "station_id": "OTC-T-0021"
      },
      "expect": {
-      "station": null
+      "tombstone": {
+       "station_id": "OTC-T-0021",
+       "name": "Closing Pier",
+       "status": "removed",
+       "removed_in": "20991231.2",
+       "removed_reason": "merged",
+       "merged_into": "OTC-T-0022",
+       "detail": null
+      }
      }
     },
     {
@@ -268,12 +276,20 @@
      "s": 2.5
     },
     {
-     "op": "station",
+     "op": "tombstone",
      "args": {
       "station_id": "OTC-T-0021"
      },
      "expect": {
-      "station": null
+      "tombstone": {
+       "station_id": "OTC-T-0021",
+       "name": "Closing Pier",
+       "status": "removed",
+       "removed_in": "20991231.2",
+       "removed_reason": "merged",
+       "merged_into": "OTC-T-0022",
+       "detail": null
+      }
      }
     },
     {
@@ -726,28 +742,12 @@
      "s": 2.5
     },
     {
-     "op": "station",
+     "op": "tombstone",
      "args": {
       "station_id": "OTC-T-0021"
      },
      "expect": {
-      "station": {
-       "station_id": "OTC-T-0021",
-       "name": "Closing Pier",
-       "country": "GBR",
-       "lat": 52.0,
-       "lon": 1.7,
-       "type": "reference",
-       "kind": "tide",
-       "timezone": "Europe/London",
-       "aliases": {},
-       "status": "active",
-       "is_reference": true,
-       "is_subordinate": false,
-       "is_tide": true,
-       "is_current": false,
-       "recommended_set_id": "OTC-T-0021/gesla-fit"
-      }
+      "tombstone": null
      }
     },
     {

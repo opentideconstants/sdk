@@ -1692,7 +1692,7 @@
   },
   {
    "id": "v1/tombstone-merged",
-   "title": "a tombstone with removed_reason merged; require_station on it",
+   "title": "a tombstone with removed_reason merged",
    "spec": "reader behavior",
    "matrix": {
     "root": "v1",
@@ -1714,24 +1714,6 @@
        "merged_into": "OTC-T-0101",
        "detail": "Same gauge as OTC-T-0101 (test tombstone)."
       }
-     }
-    },
-    {
-     "op": "station",
-     "args": {
-      "station_id": "OTC-T-0108"
-     },
-     "expect": {
-      "station": null
-     }
-    },
-    {
-     "op": "require_station",
-     "args": {
-      "station_id": "OTC-T-0108"
-     },
-     "expect": {
-      "error": "station_removed"
      }
     }
    ]

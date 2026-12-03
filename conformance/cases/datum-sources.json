@@ -679,39 +679,6 @@
    ]
   },
   {
-   "id": "datum-sources/removed-station",
-   "title": "preserve the native datum source error",
-   "spec": "datum-source discovery",
-   "requires": [
-    "fs",
-    "stream"
-   ],
-   "steps": [
-    {
-     "op": "open",
-     "args": {
-      "file": "${fixtures}/good/OTC_20991231.2.jsonl",
-      "mode": "stream"
-     },
-     "expect": {
-      "datestamp": "20991231.2"
-     }
-    },
-    {
-     "op": "datum_sources",
-     "args": {
-      "station_id": "OTC-T-0005"
-     },
-     "expect": {
-      "error": "station_removed"
-     }
-    },
-    {
-     "op": "close"
-    }
-   ]
-  },
-  {
    "id": "datum-sources/invalid-set",
    "title": "preserve the native datum source error",
    "spec": "datum-source discovery",
