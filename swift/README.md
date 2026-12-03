@@ -20,6 +20,18 @@ package needs macOS 12 or iOS 15 and a Swift 6.3 or later toolchain.
 
 ## Usage
 
+Redirected station IDs: a release can merge duplicate stations. The removed ID
+stays in the release as a tombstone, and its `mergedInto` names the station that
+now holds its records. `station(stationId:)`, `requireStation(stationId:)` and
+each call that takes a station ID (such as `heightsAt` and `extremes`) follow
+`mergedInto`, for up to 8 links, to that station, so an ID that you saved keeps
+working. The result has the new station's own `stationId`, and
+`station.redirectedFrom` is the ID that you asked for (`nil` for a direct
+lookup): use it to update the saved ID. `tombstone(stationId:)` still returns
+the tombstone. A tombstone without `mergedInto` (an empty string) is a removal:
+`station` returns `nil` and `requireStation` throws `station_removed`. Links that
+loop, or more than 8 links, throw `invalid_release`.
+
 Find stations inside inclusive latitude and longitude bounds with `bbox` on
 `OpenTideConstants` or a held `Release`. Results use station-ID order and the
 existing discovery filters. Apply `limit` after filtering; omit it for all matches.

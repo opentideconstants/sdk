@@ -337,8 +337,31 @@ public final class Release {
         return out
     }
     internal static let batchRecords=64
+    /// The active station with this id, or nil. A removed id whose tombstone names a `merged_into` station gives
+    /// that station, with `redirectedFrom` set to the id asked for.
     public func station(stationId:String)throws->Station? {
-        try readStation(stationId)
+        try lookup(stationId).station
+    }
+    /// The most tombstone `merged_into` links a station lookup follows; a longer chain is invalid_release.
+    internal static let maxRedirectHops=8
+    /// The station for an active id, or for a removed id whose `merged_into` links reach an active station; else the
+    /// tombstone of the id asked for (links that end without a station), or neither (an unknown id). A loop, or more
+    /// than `maxRedirectHops` links, is invalid_release. Internal links use `readStation`, which never redirects.
+    internal func lookup(_ stationId:String)throws->(station:Station?,tombstone:Tombstone?) {
+        if let s=try readStation(stationId) { return (s,nil) }
+        guard let first=try tombstone(stationId:stationId) else { return (nil,nil) }
+        var chain=[stationId]
+        var current:Tombstone?=first
+        while let t=current {
+            let into=t.mergedInto
+            if into.isEmpty { break }
+            if chain.contains(into) { throw OpenTideConstantsError.invalidRelease("station \(stationId): merged_into links loop: \((chain+[into]).joined(separator:" -> "))") }
+            if chain.count>Release.maxRedirectHops { throw OpenTideConstantsError.invalidRelease("station \(stationId): more than \(Release.maxRedirectHops) merged_into links") }
+            chain.append(into)
+            if let s=try readStation(into) { return (s.redirected(from:stationId),nil) }
+            current=try tombstone(stationId:into)
+        }
+        return (nil,first)
     }
     internal func readStation(_ stationId:String)throws->Station? {
         try checkOpen();try hydratePolicy(stationId:stationId)
@@ -348,12 +371,13 @@ public final class Release {
         lru[stationId]=s;lruOrder.append(stationId);if lruOrder.count>256 { lru.removeValue(forKey:lruOrder.removeFirst()) };return s
     }
     public func requireStation(stationId:String)throws->Station {
-        if let s=try station(stationId:stationId) { return s }
-        if let t=try tombstone(stationId:stationId) { throw OpenTideConstantsError.stationRemoved("station removed",["tombstone":t.raw]) }
+        let found=try lookup(stationId)
+        if let s=found.station { return s }
+        if let t=found.tombstone { throw OpenTideConstantsError.stationRemoved("station removed",["tombstone":t.raw]) }
         throw OpenTideConstantsError.stationNotFound("no station \(stationId)")
     }
     public func tombstone(stationId:String)throws->Tombstone? { try checkOpen();guard let e=byId[stationId],e.status=="removed" else { return nil };return Tombstone(try rawStation(e)) }
-    public func stationByAlias(system:String,aliasId:String)throws->Station? { try checkOpen();guard let e=entries.first(where: { $0.status=="active" && $0.summary["aliases"][system].array.contains(.string(aliasId)) }) else { return nil };return try station(stationId:e.id) }
+    public func stationByAlias(system:String,aliasId:String)throws->Station? { try checkOpen();guard let e=entries.first(where: { $0.status=="active" && $0.summary["aliases"][system].array.contains(.string(aliasId)) }) else { return nil };return try readStation(e.id) }
     internal func eligible(_ cs:JSONValue,flagged:Bool,fallback:Bool,offsetLicence:String?=nil)->Bool {
         guard ["ok","flagged"].contains(cs["qc_status"].string ?? "") else { return false }
         if !cs["fallback"].isNull { if !fallback { return false } } else if cs["qc_status"].string != "ok" && !flagged { return false }
@@ -475,8 +499,8 @@ internal static func validateNearArguments(lat:Double,lon:Double,radiusKm:Double
 public func nearest(lat:Double,lon:Double,maxKm:Double?=nil,country:String?=nil,type:String?=nil,kind:String?=nil,source:String?=nil,sourceType:String?=nil,includeFlagged:Bool=false,includeFallback:Bool=false)throws->Nearby? {
     try near(lat:lat,lon:lon,radiusKm:maxKm ?? .infinity,limit:1,country:country,type:type,kind:kind,source:source,sourceType:sourceType,includeFlagged:includeFlagged,includeFallback:includeFallback).first
 }
-    internal func own(_ s:Station)throws { try checkOpen();guard s.hasOrigin(originToken),let actual=try station(stationId:s.stationId),actual.raw==s.raw else { throw OpenTideConstantsError.invalidArgument("foreign station") } }
-    public func referenceStation(station:Station)throws->Station? { try checkOpen();try own(station);guard station.isSubordinate,let id=station.subordinateOffsets?.referenceStationId else { return nil };return try self.station(stationId:id) }
+    internal func own(_ s:Station)throws { try checkOpen();guard s.hasOrigin(originToken),let actual=try readStation(s.stationId),actual.raw==s.raw else { throw OpenTideConstantsError.invalidArgument("foreign station") } }
+    public func referenceStation(station:Station)throws->Station? { try checkOpen();try own(station);guard station.isSubordinate,let id=station.subordinateOffsets?.referenceStationId else { return nil };return try readStation(id) }
     public func subordinatesOf(station:Station)throws->[Station] { try checkOpen();try own(station);return try entries.filter { $0.status=="active" && $0.summary["type"].string=="subordinate" && $0.summary["reference_station_id"].string==station.stationId }.map { try requireStation(stationId:$0.id) } }
     private func tideSourceLicences(_ entry:IndexEntry)->[String] {
         if let setId=effective(entry),let selected=entry.sets.first(where: { $0["set_id"].string==setId }),let id=selected["licence_id"].string { return [id] }
