@@ -97,3 +97,6 @@ export function foldName(name: string): string {
 /** @internal Several compressed spans in one request: at most this many ranges and bytes per request, and at most this
  * many single-range requests at once when a multi-range request gets no multipart/byteranges answer. */
 export const MULTI_RANGE_MAX = 64, MULTI_RANGE_MAX_BYTES = 4 << 20, RANGE_CONCURRENCY = 8;
+/** @internal A record read over the network brings at most this many records that the running query reads next
+ * (StationSource.hint): one blocking network read, whose multi-range requests run RANGE_CONCURRENCY at once. */
+export const BATCH_RECORDS = 1024;
