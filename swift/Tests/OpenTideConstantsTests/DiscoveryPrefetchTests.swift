@@ -44,6 +44,7 @@ final class DiscoveryPrefetchTests: XCTestCase {
     }
 
     struct Bundle {
+        let stamp: String
         let directory: URL
         let archive: URL
         let archiveBytes: Data
@@ -52,9 +53,13 @@ final class DiscoveryPrefetchTests: XCTestCase {
         let recordSha: [String: String]
     }
 
+    /// The shared fixture with OTC-T-0001's NOAA set a licence-reading fallback.
     private static func bundle(at directory: URL) throws -> Bundle {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        var doc = try JSONValue.parse(Data(contentsOf: fixture))
+        try bundle(at: directory, fixture: fixture, stamp: stamp) { doc in try sharedFixtureChanges(doc) }
+    }
+
+    private static func sharedFixtureChanges(_ doc: JSONValue) throws -> JSONValue {
+        var doc = doc
         // OTC-T-0001's NOAA set is a licence-reading fallback. Only its record says so (the index omits fallback), and
         // its subordinates OTC-T-0003/0004 reach their tide through it: discovery must read OTC-T-0001's record.
         var all = doc.object
@@ -70,6 +75,16 @@ final class DiscoveryPrefetchTests: XCTestCase {
             return .object(fields)
         })
         doc = .object(all)
+        return doc
+    }
+
+    /// A BGZF bundle of fixture (after transform) whose discovery index omits fallback, current_bins,
+    /// subordinate_offset_alternatives and prediction_profiles, as the live index does. wrongSha: stations whose
+    /// directory row names another digest than their record's.
+    private static func bundle(at directory: URL, fixture: URL, stamp: String, wrongSha: Set<String> = [],
+                               transform: (JSONValue) throws -> JSONValue) throws -> Bundle {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let doc = try transform(try JSONValue.parse(Data(contentsOf: fixture)))
         let stations = doc["stations"].array.filter { ($0["status"].string ?? "active") == "active" }
         let records = try stations.map { try $0.data() }
         var entries: [JSONValue] = [], rows: [JSONValue] = [], members = Data()
@@ -80,11 +95,12 @@ final class DiscoveryPrefetchTests: XCTestCase {
             summary["sets"] = .array(summary["sets"]!.array.map { set in
                 var fields = set.object; fields.removeValue(forKey: "fallback"); fields.removeValue(forKey: "current_bins"); return .object(fields)
             })
+            summary.removeValue(forKey: "subordinate_offset_alternatives"); summary.removeValue(forKey: "prediction_profiles")
             entries.append(.object(summary))
             let m = member(record + Data([10]))
             offsets[id] = members.count; shas[id] = SHA256.digest(record)
             rows.append(.object(["station_id": .string(id), "offset": .integer(Int64(logical)), "length": .integer(Int64(record.count)),
-                                 "sha256": .string(shas[id]!), "bgzf_virtual_offset": .string(String(members.count * 65536)),
+                                 "sha256": .string(wrongSha.contains(id) ? SHA256.digest(Data(id.utf8)) : shas[id]!), "bgzf_virtual_offset": .string(String(members.count * 65536)),
                                  "compressed_offset": .integer(Int64(members.count)), "compressed_length": .integer(Int64(m.count)),
                                  "block_count": .integer(1)]))
             members.append(m)
@@ -127,7 +143,7 @@ final class DiscoveryPrefetchTests: XCTestCase {
             manifest["\(name).\(suffix)"] = try SHA256.file(directory.appendingPathComponent("\(name).\(suffix)"))
         }
         try manifest.keys.sorted().map { "\(manifest[$0]!)  \($0)\n" }.joined().write(to: directory.appendingPathComponent("\(name).sha256"), atomically: true, encoding: .utf8)
-        return Bundle(directory: directory, archive: archive, archiveBytes: members, rows: manifest, compressedOffset: offsets, recordSha: shas)
+        return Bundle(stamp: stamp, directory: directory, archive: archive, archiveBytes: members, rows: manifest, compressedOffset: offsets, recordSha: shas)
     }
 
     private func scratch() -> URL {
@@ -144,37 +160,45 @@ final class DiscoveryPrefetchTests: XCTestCase {
 
     /// The bundle's archive read from disk (no network), as the old and new code both do for a local file.
     private static func local(_ bundle: Bundle, root: URL, commercialOnly: Bool = false) throws -> Release {
-        try Reader.loadBGZF(bundle.directory, stamp: stamp, rows: bundle.rows, files: [], io: io(root, commercialOnly: commercialOnly),
+        try Reader.loadBGZF(bundle.directory, stamp: bundle.stamp, rows: bundle.rows, files: [], io: io(root, commercialOnly: commercialOnly),
                             archiveURL: nil, localArchive: bundle.archive)
     }
 
     /// The bundle's bootstrap in a cache, with the archive read over HTTP Range requests from url.
     private static func remote(_ bundle: Bundle, root: URL, url: URL) throws -> (Release, URL) {
-        let directory = try Cache(root: root).releaseDir(stamp)
+        let directory = try Cache(root: root).releaseDir(bundle.stamp)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for name in bundle.rows.keys where !name.hasSuffix(".jsonl.gz") {
             try FileManager.default.copyItem(at: bundle.directory.appendingPathComponent(name), to: directory.appendingPathComponent(name))
         }
-        try FileManager.default.copyItem(at: bundle.directory.appendingPathComponent("OTC_\(stamp).sha256"), to: directory.appendingPathComponent("OTC_\(stamp).sha256"))
-        return (try Reader.loadBGZF(directory, stamp: stamp, rows: bundle.rows, files: [], io: io(root), archiveURL: url, localArchive: nil),
+        try FileManager.default.copyItem(at: bundle.directory.appendingPathComponent("OTC_\(bundle.stamp).sha256"), to: directory.appendingPathComponent("OTC_\(bundle.stamp).sha256"))
+        return (try Reader.loadBGZF(directory, stamp: bundle.stamp, rows: bundle.rows, files: [], io: io(root), archiveURL: url, localArchive: nil),
                 directory.appendingPathComponent("station-records"))
     }
 
     // MARK: results equal the old hydrate-everything behaviour
 
-    private func queries(_ r: Release) throws -> [String: [String]] {
-        var out: [String: [String]] = [:]
+    private typealias Query = (name: String, run: (Release) throws -> [String])
+
+    private static var queryList: [Query] {
+        var out: [Query] = []
         for limit in [nil, 1, 2, 5] as [Int64?] {
             let l = limit.map(String.init) ?? "nil"
-            out["near SF \(l)"] = try r.near(lat: 37.8, lon: -122.4, radiusKm: 30, limit: limit).map { "\($0.station.stationId)@\($0.distanceKm)" }
-            out["near world \(l)"] = try r.near(lat: 0, lon: 0, radiusKm: 20000, limit: limit).map { "\($0.station.stationId)@\($0.distanceKm)" }
-            out["bbox world \(l)"] = try r.bbox(south: -90, west: -180, north: 90, east: 180, limit: limit).map(\.stationId)
-            out["search harbour \(l)"] = try r.search(name: "harbour", limit: limit).map(\.stationId)
-            out["near SF noaa \(l)"] = try r.near(lat: 37.8, lon: -122.4, radiusKm: 30, limit: limit, source: "noaa").map(\.station.stationId)
-            out["bbox official \(l)"] = try r.bbox(south: -90, west: -180, north: 90, east: 180, limit: limit, sourceType: "official").map(\.stationId)
-            out["near SF flagged \(l)"] = try r.near(lat: 37.8, lon: -122.4, radiusKm: 30, limit: limit, includeFlagged: true, includeFallback: true).map(\.station.stationId)
-            out["near SF subordinate \(l)"] = try r.near(lat: 37.8, lon: -122.4, radiusKm: 30, limit: limit, type: "subordinate").map(\.station.stationId)
+            out.append(("near SF \(l)", { r in try r.near(lat: 37.8, lon: -122.4, radiusKm: 30, limit: limit).map { "\($0.station.stationId)@\($0.distanceKm)" } }))
+            out.append(("near world \(l)", { r in try r.near(lat: 0, lon: 0, radiusKm: 20000, limit: limit).map { "\($0.station.stationId)@\($0.distanceKm)" } }))
+            out.append(("bbox world \(l)", { r in try r.bbox(south: -90, west: -180, north: 90, east: 180, limit: limit).map(\.stationId) }))
+            out.append(("search harbour \(l)", { r in try r.search(name: "harbour", limit: limit).map(\.stationId) }))
+            out.append(("near SF noaa \(l)", { r in try r.near(lat: 37.8, lon: -122.4, radiusKm: 30, limit: limit, source: "noaa").map(\.station.stationId) }))
+            out.append(("bbox official \(l)", { r in try r.bbox(south: -90, west: -180, north: 90, east: 180, limit: limit, sourceType: "official").map(\.stationId) }))
+            out.append(("near SF flagged \(l)", { r in try r.near(lat: 37.8, lon: -122.4, radiusKm: 30, limit: limit, includeFlagged: true, includeFallback: true).map(\.station.stationId) }))
+            out.append(("near SF subordinate \(l)", { r in try r.near(lat: 37.8, lon: -122.4, radiusKm: 30, limit: limit, type: "subordinate").map(\.station.stationId) }))
         }
+        return out
+    }
+
+    private func queries(_ r: Release) throws -> [String: [String]] {
+        var out: [String: [String]] = [:]
+        for query in Self.queryList { out[query.name] = try query.run(r) }
         return out
     }
 
@@ -182,10 +206,16 @@ final class DiscoveryPrefetchTests: XCTestCase {
         let root = scratch()
         let bundle = try Self.bundle(at: root.appendingPathComponent("bundle"))
         for commercialOnly in [false, true] {
-            let lazy = try Self.local(bundle, root: root.appendingPathComponent("lazy-\(commercialOnly)"), commercialOnly: commercialOnly)
             let eager = try Self.local(bundle, root: root.appendingPathComponent("eager-\(commercialOnly)"), commercialOnly: commercialOnly)
             try eager.hydratePolicy()  // the old behaviour: every station's policy before any filter
-            let got = try queries(lazy), want = try queries(eager)
+            var got: [String: [String]] = [:]
+            // A new release per query, so that no earlier query has already read the records this one needs.
+            for (index, query) in Self.queryList.enumerated() {
+                let lazy = try Self.local(bundle, root: root.appendingPathComponent("lazy-\(commercialOnly)-\(index)"), commercialOnly: commercialOnly)
+                got[query.name] = try query.run(lazy)
+                lazy.close()
+            }
+            let want = try queries(eager)
             XCTAssertEqual(got, want, "commercialOnly=\(commercialOnly)")
             XCTAssertFalse(want["near world nil"]!.isEmpty)
             // OTC-T-0003's only tide path is its reference's fallback set: excluded by default, kept with includeFallback.
@@ -195,7 +225,96 @@ final class DiscoveryPrefetchTests: XCTestCase {
         }
     }
 
+    /// OTC-P-0035's only discovery path is its alternative offsets to OTC-P-0042, which only its record names (the
+    /// index omits subordinate_offset_alternatives): its own model set and its offsets reference OTC-P-0001's NOAA set
+    /// are licence-reading fallbacks, and so is the NOAA set of OTC-P-0042 that the alternative reaches. Discovery
+    /// must read OTC-P-0035's record, then OTC-P-0042's.
+    private static func alternativeBundle(at directory: URL) throws -> Bundle {
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let fallback = JSONValue.object(["reason": .string("licence_reading"), "basis": .string("test fixture")])
+        return try bundle(at: directory, fixture: repository.appendingPathComponent("tests/noaa-events-datum.json"), stamp: "20991231.7") { doc in
+            var all = doc.object
+            all["stations"] = .array(doc["stations"].array.map { station in
+                var fields = station.object
+                let id = station["station_id"].string
+                fields["constant_sets"] = .array(station["constant_sets"].array.map { set in
+                    guard ["OTC-P-0001/noaa", "OTC-P-0042/noaa-b-flagged", "OTC-P-0042/noaa-c-ok"].contains(set["set_id"].string ?? "") else { return set }
+                    var setFields = set.object; setFields["fallback"] = fallback; return .object(setFields)
+                })
+                if id == "OTC-P-0035" {
+                    fields["subordinate_offset_alternatives"] = .array(station["subordinate_offset_alternatives"].array.map { wrapper in
+                        var w = wrapper.object, offsets = wrapper["offsets"].object
+                        offsets["reference_station_id"] = .string("OTC-P-0042")
+                        w["offsets"] = .object(offsets); return .object(w)
+                    })
+                }
+                return .object(fields)
+            })
+            return .object(all)
+        }
+    }
+
+    func testReferenceNamedOnlyByARecordIsRead() throws {
+        let root = scratch()
+        let bundle = try Self.alternativeBundle(at: root.appendingPathComponent("bundle"))
+        let eager = try Self.local(bundle, root: root.appendingPathComponent("eager"))
+        try eager.hydratePolicy()
+        for (index, flagged) in [false, true].enumerated() {
+            let lazy = try Self.local(bundle, root: root.appendingPathComponent("lazy-\(index)"))
+            let got = try lazy.near(lat: 20.35, lon: -70, radiusKm: 1, includeFlagged: flagged).map(\.station.stationId)
+            XCTAssertEqual(got, try eager.near(lat: 20.35, lon: -70, radiusKm: 1, includeFlagged: flagged).map(\.station.stationId), "flagged=\(flagged)")
+            XCTAssertEqual(got, [], "OTC-P-0035's every path is a fallback (flagged=\(flagged))")
+            lazy.close()
+        }
+        let lazy = try Self.local(bundle, root: root.appendingPathComponent("lazy-fallback"))
+        XCTAssertEqual(try lazy.near(lat: 20.35, lon: -70, radiusKm: 1, includeFlagged: true, includeFallback: true).map(\.station.stationId), ["OTC-P-0035"])
+    }
+
     // MARK: batches
+
+    /// The real source, with a record of the entries each prefetch asks for.
+    private final class RecordingSource: NativeSpanSource {
+        let inner: any NativeSpanSource
+        var batches: [[String]] = []
+        init(_ inner: any NativeSpanSource) { self.inner = inner }
+        func read(_ entry: IndexEntry) throws -> Data { try inner.read(entry) }
+        func reopened() throws -> any NativeSpanSource { try inner.reopened() }
+        func close() { inner.close() }
+        func prefetch(_ entries: [IndexEntry]) { batches.append(entries.map(\.id)); inner.prefetch(entries) }
+    }
+
+    func testSelectedBatchesStayWithinTheLimit() throws {
+        let root = scratch()
+        let bundle = try Self.bundle(at: root.appendingPathComponent("bundle"))
+        // Reference stations with no references: each batch's prefetch asks for exactly the batch's candidates.
+        let candidates = ["OTC-T-0006", "OTC-T-0007", "OTC-T-0008", "OTC-T-0009", "OTC-T-0010", "OTC-T-0011", "OTC-T-0013",
+                          "OTC-T-0014", "OTC-T-0015", "OTC-T-0016", "OTC-T-0017", "OTC-T-0018", "OTC-T-0020", "OTC-T-0022"]
+        let eligible: Set<String> = ["OTC-T-0011", "OTC-T-0016", "OTC-T-0020", "OTC-T-0022"]
+        for (index, limit) in ([nil, 1, 2, 3, 4, 64] as [Int64?]).enumerated() {
+            let release = try Self.local(bundle, root: root.appendingPathComponent("r\(index)"))
+            let recording = RecordingSource(release.spanSource!)
+            release.spanSource = recording
+            let ordered = candidates.map { release.byId[$0]! }
+            var found = 0, windows: [Int] = []
+            let got = try release.selected(ordered, limit: limit) { e in
+                if windows.count < recording.batches.count { windows.append(limit.map { max(1, min(64, Int($0) - found)) } ?? 64) }
+                let hit = eligible.contains(e.id); if hit { found += 1 }; return hit
+            }
+            let all = candidates.filter(eligible.contains)
+            XCTAssertEqual(got.map(\.id), limit.map { Array(all.prefix(Int($0))) } ?? all, "limit=\(String(describing: limit))")
+            XCTAssertEqual(recording.batches.flatMap { $0 }, Array(candidates.prefix(recording.batches.flatMap { $0 }.count)), "batches in order")
+            XCTAssertEqual(recording.batches.count, windows.count, "one prefetch per batch")
+            for (batch, window) in zip(recording.batches, windows) {
+                XCTAssertLessThanOrEqual(batch.count, window, "limit=\(String(describing: limit)) batches=\(recording.batches.map(\.count))")
+            }
+            if let limit, Int(limit) <= all.count, let last = got.last {
+                // No batch starts after the limit is met: the last batch ends at or before the last match's batch end.
+                XCTAssertTrue(recording.batches.last!.contains(last.id), "limit=\(limit) batches=\(recording.batches)")
+            }
+            release.close()
+        }
+    }
 
     func testSelectedStopsWithinItsBatchWhenMostCandidatesFail() throws {
         let root = scratch()
@@ -290,6 +409,23 @@ thread.kill
         XCTAssertFalse(after.contains(bundle.recordSha[failing]! + ".json"))
         XCTAssertFalse(after.contains(bundle.recordSha[corrupt]! + ".json"))
         XCTAssertNotNil(try release.station(stationId: "OTC-T-0001"))
+        release.close()
+    }
+
+    /// The member is valid BGZF (its gzip CRC holds) but the directory row names another SHA-256: only the record
+    /// digest check can catch it.
+    func testPrefetchRejectsAValidMemberWithAWrongRecordDigest() throws {
+        let root = scratch()
+        let wrong = "OTC-T-0002"
+        let bundle = try Self.bundle(at: root.appendingPathComponent("bundle"), fixture: Self.fixture, stamp: Self.stamp,
+                                     wrongSha: [wrong]) { doc in try Self.sharedFixtureChanges(doc) }
+        let server = try RangeServer(archive: bundle.archive, failing: [], corrupt: [])
+        let (release, records) = try Self.remote(bundle, root: root.appendingPathComponent("cache"), url: server.url)
+        release.spanSource?.prefetch(["OTC-T-0001", wrong].map { release.byId[$0]! })
+        let cached = Set((try? FileManager.default.contentsOfDirectory(atPath: records.path)) ?? [])
+        XCTAssertEqual(cached, [bundle.recordSha["OTC-T-0001"]! + ".json"], "nothing is cached for the record with the wrong digest")
+        XCTAssertThrowsError(try release.station(stationId: wrong)) { XCTAssertEqual(($0 as? OpenTideConstantsError)?.code, "checksum_mismatch") }
+        XCTAssertEqual(Set((try? FileManager.default.contentsOfDirectory(atPath: records.path)) ?? []), cached)
         release.close()
     }
 
