@@ -61,6 +61,18 @@ internal class JsonParser private constructor(private val input: String) {
 
     private fun string(): String {
         require(input[position++] == '"')
+        // A string with no escape, control character or surrogate is its own characters: no builder needed.
+        var end = position
+        while (end < input.length) {
+            val c = input[end]
+            if (c == '"' || c == '\\' || c < ' ' || c in '\ud800'..'\udfff') break
+            end++
+        }
+        if (end < input.length && input[end] == '"') {
+            val text = input.substring(position, end)
+            position = end + 1
+            return text
+        }
         val result = StringBuilder()
         var highSurrogatePending = false
         fun append(character: Char) {

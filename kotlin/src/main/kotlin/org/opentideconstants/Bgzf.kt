@@ -132,55 +132,67 @@ internal class Bgzf private constructor(private val archive: File, private val r
     fun readBytes(id: String): ByteArray? {
         if (closed) throw FileException("release is closed")
         val row = rows[id] ?: return null
-        val record = ByteArray(row.length)
-        Index.io(archive) {
-            val input: DataInput = if (remote == null) {
-                handle!!.apply { seek(row.physical) }
-            } else {
-                if (row.compressedLength > Int.MAX_VALUE) throw NetworkException("BGZF range too large")
-                DataInputStream(ByteArrayInputStream(Http.range(remote.url, row.physical, row.compressedLength.toInt(),
-                    archiveSize, remote.timeout, remote.userAgent, remote.proxy, remote.caFile)))
-            }
-            var physical = 0L
-            var written = 0
-            var skip = row.skip
-            var members = 0
-            while (physical < row.compressedLength) {
-                val prefix = ByteArray(12)
-                input.readFully(prefix)
-                demandChecksum(prefix[0] == 31.toByte() && prefix[1] == 139.toByte() && prefix[2] == 8.toByte() && prefix[3] == 4.toByte())
-                val extraLength = u16(prefix, 10)
-                demandChecksum(extraLength >= 6 && 12L + extraLength + 8 <= row.compressedLength - physical)
-                val extra = ByteArray(extraLength)
-                input.readFully(extra)
-                var cursor = 0
-                var memberSize = 0
-                while (cursor < extra.size) {
-                    demandChecksum(cursor + 4 <= extra.size)
-                    val count = u16(extra, cursor + 2)
-                    demandChecksum(cursor + 4 + count <= extra.size)
-                    if (extra[cursor] == 66.toByte() && extra[cursor + 1] == 67.toByte()) {
-                        demandChecksum(count == 2 && memberSize == 0)
-                        memberSize = u16(extra, cursor + 4) + 1
-                    }
-                    cursor += 4 + count
-                }
-                demandChecksum(memberSize >= 12 + extraLength + 8 && memberSize <= 65536 && memberSize.toLong() <= row.compressedLength - physical)
-                val member = ByteArray(memberSize)
-                prefix.copyInto(member)
-                extra.copyInto(member, 12)
-                input.readFully(member, 12 + extraLength, memberSize - 12 - extraLength)
-                val decoded = gunzipBlock(member, 12 + extraLength)
-                if (members == 0) demandChecksum(skip < decoded.size)
-                val count = minOf(decoded.size - skip, record.size - written)
-                if (count > 0) decoded.copyInto(record, written, skip, skip + count)
-                written += count
-                skip = 0
-                physical += memberSize
-                members++
-            }
-            demandChecksum(physical == row.compressedLength && members == row.blockCount && written == record.size && digest(record) == row.sha256)
+        return Index.io(archive) {
+            val input: DataInput = if (remote == null) handle!!.apply { seek(row.physical) } else remoteSpan(remote, row)
+            decode(row, input)
         }
+    }
+
+    /** Reads a record of a remote archive without holding this source's lock, so that several can be read at once. */
+    fun fetchRemote(id: String): ByteArray? {
+        if (closed) throw FileException("release is closed")
+        val source = remote ?: return null
+        val row = rows[id] ?: return null
+        return Index.io(archive) { decode(row, remoteSpan(source, row)) }
+    }
+
+    private fun remoteSpan(source: Remote, row: Row): DataInput {
+        if (row.compressedLength > Int.MAX_VALUE) throw NetworkException("BGZF range too large")
+        return DataInputStream(ByteArrayInputStream(Http.range(source.url, row.physical, row.compressedLength.toInt(),
+            archiveSize, source.timeout, source.userAgent, source.proxy, source.caFile)))
+    }
+
+    private fun decode(row: Row, input: DataInput): ByteArray {
+        val record = ByteArray(row.length)
+        var physical = 0L
+        var written = 0
+        var skip = row.skip
+        var members = 0
+        while (physical < row.compressedLength) {
+            val prefix = ByteArray(12)
+            input.readFully(prefix)
+            demandChecksum(prefix[0] == 31.toByte() && prefix[1] == 139.toByte() && prefix[2] == 8.toByte() && prefix[3] == 4.toByte())
+            val extraLength = u16(prefix, 10)
+            demandChecksum(extraLength >= 6 && 12L + extraLength + 8 <= row.compressedLength - physical)
+            val extra = ByteArray(extraLength)
+            input.readFully(extra)
+            var cursor = 0
+            var memberSize = 0
+            while (cursor < extra.size) {
+                demandChecksum(cursor + 4 <= extra.size)
+                val count = u16(extra, cursor + 2)
+                demandChecksum(cursor + 4 + count <= extra.size)
+                if (extra[cursor] == 66.toByte() && extra[cursor + 1] == 67.toByte()) {
+                    demandChecksum(count == 2 && memberSize == 0)
+                    memberSize = u16(extra, cursor + 4) + 1
+                }
+                cursor += 4 + count
+            }
+            demandChecksum(memberSize >= 12 + extraLength + 8 && memberSize <= 65536 && memberSize.toLong() <= row.compressedLength - physical)
+            val member = ByteArray(memberSize)
+            prefix.copyInto(member)
+            extra.copyInto(member, 12)
+            input.readFully(member, 12 + extraLength, memberSize - 12 - extraLength)
+            val decoded = gunzipBlock(member, 12 + extraLength)
+            if (members == 0) demandChecksum(skip < decoded.size)
+            val count = minOf(decoded.size - skip, record.size - written)
+            if (count > 0) decoded.copyInto(record, written, skip, skip + count)
+            written += count
+            skip = 0
+            physical += memberSize
+            members++
+        }
+        demandChecksum(physical == row.compressedLength && members == row.blockCount && written == record.size && digest(record) == row.sha256)
         return record
     }
 
@@ -285,10 +297,21 @@ internal class Bgzf private constructor(private val archive: File, private val r
 
     /** Frames one discovery entry at a time; JsonParser validates each complete JSON value. */
     private class DiscoveryCursor(private val input: Reader) {
-        private var next = -2
-        private fun peek(): Int { if (next == -2) next = input.read(); return next }
-        private fun readChar(): Int = peek().also { next = -2 }
-        private fun whitespace() { while (peek() in listOf(9, 10, 13, 32)) readChar() }
+        // The characters come a buffer at a time, not one Reader.read() call per character.
+        private val buffer = CharArray(65536)
+        private var position = 0
+        private var limit = 0
+        private fun peek(): Int {
+            if (position == limit) {
+                position = 0
+                limit = maxOf(0, input.read(buffer, 0, buffer.size))
+                if (limit == 0) return -1
+            }
+            return buffer[position].code
+        }
+        private fun readChar(): Int = peek().also { if (it >= 0) position++ }
+        private fun isWhitespace(character: Int) = character == 9 || character == 10 || character == 13 || character == 32
+        private fun whitespace() { while (isWhitespace(peek())) readChar() }
         private fun take(character: Char): Boolean {
             if (peek() != character.code) return false
             readChar()
@@ -346,7 +369,7 @@ internal class Bgzf private constructor(private val archive: File, private val r
             while (true) {
                 val current = peek()
                 require(current >= 0) { "incomplete JSON value" }
-                if (!quoted && !compound && !string && (current == ','.code || current == ']'.code || current == '}'.code || current in listOf(9, 10, 13, 32))) break
+                if (!quoted && !compound && !string && (current == ','.code || current == ']'.code || current == '}'.code || isWhitespace(current))) break
                 val character = readChar().toChar()
                 result.append(character)
                 if (quoted) {

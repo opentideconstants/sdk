@@ -10,6 +10,7 @@ import java.time.DateTimeException
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Collections
+import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
 
 // Eager local formats share validation and immutable storage. Streaming uses a separate index path.
@@ -85,6 +86,9 @@ internal object Reader {
 
     private data class IndexedSource(val source: StationSource, val entries: List<IndexEntry>)
 
+    /** At most this many Range requests at once while station records are read ahead. */
+    private const val PREFETCH_CONCURRENCY = 8
+
     private fun openBgzf(path: File, historicalOffsetsPolicy: String, commercialOnly: Boolean, commercialBasis: String): OpenTideConstants {
         val stamp = path.name.removePrefix("OTC_").removeSuffix(".jsonl.gz")
         val directory = path.absoluteFile.parentFile
@@ -126,16 +130,17 @@ internal object Reader {
             }
             StationLinks.validate(bgzf.metadata, entries, historicalOffsetsPolicy)
             val byId = entries.associateBy { it.id }
-            val source = object : StationSource {
-                override fun read(id: String): JsonValue {
-                    fun validate(row: JsonValue): JsonValue {
-                        if (row !== JsonValue.Null) {
-                            val station = row.objectValue()
-                            StationValidation.validate(station, bgzf.metadata)
-                            Index.compare(byId.getValue(id), station, entries, NameFold::fold)
-                        }
-                        return row
+            val source = object : StationSource, RecordPrefetcher {
+                fun validated(id: String, row: JsonValue): JsonValue {
+                    if (row !== JsonValue.Null) {
+                        val station = row.objectValue()
+                        StationValidation.validate(station, bgzf.metadata)
+                        Index.compare(byId.getValue(id), station, entries, NameFold::fold, byId)
                     }
+                    return row
+                }
+                override fun read(id: String): JsonValue {
+                    fun validate(row: JsonValue): JsonValue = validated(id, row)
                     if (cache == null) return validate(bgzf.read(id))
                     val info = bgzf.recordInfo(id) ?: return JsonValue.Null
                     val bytes = cache.stationRecord(stamp!!, info.first, info.second, offline) {
@@ -144,6 +149,32 @@ internal object Reader {
                         acquired
                     }
                     return validate(Index.parse(bytes, streamFull = true))
+                }
+                override fun prefetch(ids: Collection<String>) {
+                    if (cache == null || offline) return
+                    val missing = ids.distinct().mapNotNull { id -> bgzf.recordInfo(id)?.let { id to it } }
+                        .filter { (_, info) -> !cache.hasStationRecord(stamp!!, info.first) }
+                    if (missing.isEmpty()) return
+                    val pool = Executors.newFixedThreadPool(minOf(PREFETCH_CONCURRENCY, missing.size)) { task ->
+                        Thread(task, "opentideconstants-prefetch").apply { isDaemon = true }
+                    }
+                    try {
+                        val reads = missing.map { (id, _) -> pool.submit<ByteArray?> { bgzf.fetchRemote(id) } }
+                        for ((index, read) in reads.withIndex()) {
+                            val (id, info) = missing[index]
+                            try {
+                                val bytes = read.get() ?: continue
+                                cache.stationRecord(stamp!!, info.first, info.second, offline) {
+                                    validated(id, Index.parse(bytes, streamFull = true))
+                                    bytes
+                                }
+                            } catch (_: Exception) {
+                                // best effort: read() reads this record again and raises its error
+                            }
+                        }
+                    } finally {
+                        pool.shutdownNow()
+                    }
                 }
                 override fun close() = bgzf.close()
             }
