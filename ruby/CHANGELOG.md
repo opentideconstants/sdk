@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.2
+
+- Station discovery (near, bounding box, search and station iteration) is much
+  faster in Swift and Kotlin, and faster in JavaScript.
+- A saved station ID whose station was merged into another now resolves to the
+  surviving station. Its `redirected_from` holds the ID you asked for.
+- C: cached releases are hashed with the CPU's SHA-256 instructions where the
+  hardware has them.
+- Kotlin: a read-ahead now stops when its thread is interrupted.
+- JavaScript: the cache repairs a station record left incomplete by an
+  interrupted write, also when offline.
+- Ruby: opening a cached release allocates less memory.
+- READMEs: clearer wording on which licence fallbacks carry a restriction.
+
 ## 0.1.1
 
 Swift Package Manager install from the repository URL; Kotlin published to Maven Central; no library changes.

@@ -86,7 +86,7 @@ internal object Index {
             "index_version" to JsonValue.Integer(1), "discovery_index_version" to JsonValue.Integer(1),
             "datestamp" to JsonValue.Text(stamp), "jsonl" to JsonValue.Text(file.name),
             "jsonl_sha256" to JsonValue.Text(hash), "jsonl_size" to JsonValue.Integer(size),
-            "by" to JsonValue.Text("opentideconstants-kotlin/0.1.1"),
+            "by" to JsonValue.Text("opentideconstants-kotlin/0.1.2"),
             "stations" to JsonValue.Array(resolved.map { it.summary })
         ))
         if (indexPath != null) {

@@ -2,7 +2,7 @@
 
 Client libraries for [OpenTideConstants](https://opentideconstants.org), an open dataset of tidal harmonic constants: Ruby, Python, TypeScript/JavaScript and C.
 
-The current release is 0.1.1 for the Ruby, Python, TypeScript/JavaScript, Swift and Kotlin SDKs. Install one with `gem install opentideconstants`, `pip install opentideconstants` or `npm install opentideconstants`. The earlier `0.0.0` packages only reserved the name. Add the Swift SDK with Swift Package Manager from this repository's URL; see [swift/README.md](swift/README.md). Add the Kotlin SDK from Maven Central as `org.opentideconstants:opentideconstants`; see [kotlin/README.md](kotlin/README.md). The C SDK builds from this repository.
+The current release is 0.1.2 for the Ruby, Python, TypeScript/JavaScript, Swift and Kotlin SDKs. Install one with `gem install opentideconstants`, `pip install opentideconstants` or `npm install opentideconstants`. The earlier `0.0.0` packages only reserved the name. Add the Swift SDK with Swift Package Manager from this repository's URL; see [swift/README.md](swift/README.md). Add the Kotlin SDK from Maven Central as `org.opentideconstants:opentideconstants`; see [kotlin/README.md](kotlin/README.md). The C SDK builds from this repository.
 
 - `ruby/`, `python/`, `js/`, `c/`, `swift/`: SDK source code and language-specific documentation.
 

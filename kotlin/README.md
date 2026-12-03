@@ -13,7 +13,7 @@ repositories {
 }
 
 dependencies {
-    implementation("org.opentideconstants:opentideconstants:0.1.1")
+    implementation("org.opentideconstants:opentideconstants:0.1.2")
 }
 ```
 
@@ -40,7 +40,7 @@ repositories {
 }
 
 dependencies {
-    implementation("org.opentideconstants:opentideconstants:0.1.1")
+    implementation("org.opentideconstants:opentideconstants:0.1.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 }
 ```
