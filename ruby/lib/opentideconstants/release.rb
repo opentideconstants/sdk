@@ -680,7 +680,8 @@ class OpenTideConstants
             begin
                 yield keep
             ensure
-                @io_lock.synchronize { @io.hint([]) unless @io.closed? }
+                # The hint is this thread's, also when the release was closed during the query: clear it either way.
+                @io_lock.synchronize { @io.hint([]) }
             end
         end
 
