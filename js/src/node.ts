@@ -56,24 +56,28 @@ function tmpName(dir: string): string {
     return path.join(dir, `.tmp-${process.pid}-${randomBytes(6).toString("hex")}`);
 }
 
-/** Write a new file and fsync it. */
-function writeFsyncSync(file: string, bytes: Uint8Array): void {
+/** Write a new file and fsync it (unless fsync is false). */
+function writeFsyncSync(file: string, bytes: Uint8Array, fsync = true): void {
     const fd = fs.openSync(file, "w", 0o644);
     try {
         // writeSync may write less than asked: loop until every byte is written
         let done = 0;
         while (done < bytes.length) done += fs.writeSync(fd, bytes, done, bytes.length - done);
-        fs.fsyncSync(fd);
+        if (fsync) fs.fsyncSync(fd);
     } finally {
         fs.closeSync(fd);
     }
 }
 
-/** Write a file atomically: temporary file in the same directory, fsync, rename. */
-export function writeAtomicSync(file: string, bytes: Uint8Array): void {
+/**
+ * Write a file atomically: temporary file in the same directory, fsync, rename. `fsync: false` leaves out the fsync,
+ * for a file that every read checks against its SHA-256 (a station record): after a crash such a file can be short or
+ * empty, and the read that finds it so fetches it again (or, offline, fails with checksum_mismatch).
+ */
+export function writeAtomicSync(file: string, bytes: Uint8Array, options: { fsync?: boolean } = {}): void {
     const tmp = tmpName(path.dirname(file));
     try {
-        writeFsyncSync(tmp, bytes);
+        writeFsyncSync(tmp, bytes, options.fsync !== false);
         fs.renameSync(tmp, file);
     } catch (e) {
         try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ }
@@ -850,26 +854,33 @@ export async function ranges(url: string, options: HttpOptions, spans: readonly 
         else group.push(span);
     }
     const out: [number, Uint8Array][] = [], missing: [number, number][] = [];
-    for (const group of groups) {
-        if (group.length === 1) { missing.push(...group); continue; }
-        const parts = await multiRange(url, options, group, total);
+    const multi = groups.filter(group => group.length > 1);
+    for (const group of groups) if (group.length === 1) missing.push(...group);
+    // the multi-range requests, RANGE_CONCURRENCY at once
+    await pool(multi.length, async (i) => {
+        const group = multi[i], parts = await multiRange(url, options, group, total);
         for (const [s, n] of group) {
             const part = parts.find(([p, data]) => p <= s && s + n <= p + data.length);
             if (part) out.push([s, part[1].slice(s - part[0], s - part[0] + n)]);
             else missing.push([s, n]);
         }
-    }
+    });
+    await pool(missing.length, async (i) => { const [s, n] = missing[i]; out.push([s, await range(url, options, s, n, total)]); });
+    return out;
+}
+
+/** Run task(0) .. task(count - 1), at most RANGE_CONCURRENCY at once; the first failure is thrown, and no task
+ * starts after it. */
+async function pool(count: number, task: (index: number) => Promise<void>): Promise<void> {
     let next = 0;
     const worker = async () => {
-        while (next < missing.length) {
-            const [s, n] = missing[next++];
-            out.push([s, await range(url, options, s, n, total)]);
+        while (next < count) {
+            try { await task(next++); } catch (error) { next = count; throw error; }
         }
     };
-    const results = await Promise.allSettled(Array.from({ length: Math.min(RANGE_CONCURRENCY, missing.length) }, worker));
+    const results = await Promise.allSettled(Array.from({ length: Math.min(RANGE_CONCURRENCY, count) }, worker));
     const failed = results.find(r => r.status === 'rejected');
-    if (failed) { next = missing.length; throw (failed as PromiseRejectedResult).reason; }
-    return out;
+    if (failed) throw (failed as PromiseRejectedResult).reason;
 }
 
 function gunzipMember(bytes: Uint8Array): Uint8Array { return zlib.gunzipSync(bytes, { maxOutputLength: 65536 }); }
