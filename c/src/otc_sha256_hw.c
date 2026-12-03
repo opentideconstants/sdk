@@ -11,6 +11,13 @@
 #include <stdint.h>
 #include <string.h>
 
+#if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+#define OTC_SHA256_ARM 1
+#elif (defined(__x86_64__) || defined(__amd64__)) && (defined(__GNUC__) || defined(__clang__))
+#define OTC_SHA256_X86 1
+#endif
+
+#if defined(OTC_SHA256_ARM) || defined(OTC_SHA256_X86)
 static const uint32_t K[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -21,9 +28,9 @@ static const uint32_t K[64] = {
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 };
+#endif
 
-#if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
-#define OTC_SHA256_ARM 1
+#if defined(OTC_SHA256_ARM)
 #if defined(__linux__)
 #include <sys/auxv.h>
 #ifndef HWCAP_SHA2
@@ -32,10 +39,12 @@ static const uint32_t K[64] = {
 #endif
 #include <arm_neon.h>
 
+/* GCC 12 and older do not enable the SHA-256 intrinsics with "+sha2"; "+crypto"
+ * (AES and SHA-2) works on every GCC that has them. */
 #if defined(__clang__)
 #define OTC_SHA_TARGET __attribute__((target("sha2")))
 #else
-#define OTC_SHA_TARGET __attribute__((target("+sha2")))
+#define OTC_SHA_TARGET __attribute__((target("+crypto")))
 #endif
 
 OTC_SHA_TARGET static void blocks_arm(uint32_t h[8], const uint8_t *p, size_t n)
@@ -71,8 +80,7 @@ static int detect(void)
 #endif
 }
 
-#elif (defined(__x86_64__) || defined(__amd64__)) && (defined(__GNUC__) || defined(__clang__))
-#define OTC_SHA256_X86 1
+#elif defined(OTC_SHA256_X86)
 #include <cpuid.h>
 #include <immintrin.h>
 
