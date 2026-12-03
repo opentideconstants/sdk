@@ -1962,6 +1962,7 @@
         "conformance/cases/datum-sources.json#datum-sources/no-declarations/requires",
         "conformance/cases/datum-sources.json#datum-sources/null-set/requires",
         "conformance/cases/datum-sources.json#datum-sources/primary-offset/requires",
+        "conformance/cases/datum-sources.json#datum-sources/removed-station/requires",
         "conformance/cases/datum-sources.json#datum-sources/unknown-station/requires",
         "conformance/cases/download.json#download/cached-sha256-malformed-offline/requires",
         "conformance/cases/download.json#download/cached-sha256-malformed/requires",
@@ -2484,7 +2485,8 @@
         "eager"
       ],
       "surfaces": [
-        "conformance/cases/lifecycle.json#lifecycle/after-close/requires"
+        "conformance/cases/lifecycle.json#lifecycle/after-close/requires",
+        "conformance/cases/stations.json#stations/removed-error-tombstone/requires"
       ]
     },
     {

@@ -121,7 +121,7 @@ for (name in listOf(
     "ApiModels", "Discovery", "DiscoveryEligibility", "DiscoveryRead", "IndexJsonParser",
     "JsonValueAccess", "LocalReader", "OpenPolicy", "ReleaseMetadata", "StationLinks",
     "StationValidation", "StreamReader", "SurrogateEager", "UnitsDefaults",
-    "HttpRangeRetry", "LocalIndexBoundary", "VerifyPublic"
+    "HttpRangeRetry", "LocalIndexBoundary", "VerifyPublic", "Redirect"
 )) {
     standaloneCases.add("${name}Test" to emptyList())
 }

@@ -30,7 +30,8 @@ fun main() = runBlocking {
         }
         if (failures == 0) {
             check(runCatching { client.release.ranges("not-a-station") }.exceptionOrNull() is StationNotFoundException)
-            check(runCatching { client.release.ranges("OTC-P-0097") }.exceptionOrNull() is StationRemovedException)
+            // OTC-P-0097 is a tombstone merged into OTC-P-0016: ranges by its id follow the redirect
+            check(runCatching { client.release.ranges("OTC-P-0097") }.isSuccess)
             check(runCatching { client.release.ranges("OTC-P-0001", setId = "not-a-set") }.exceptionOrNull() is InvalidArgumentException)
             println("PASS public missing, removed, and invalid-set controls")
         }
