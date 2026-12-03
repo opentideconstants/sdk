@@ -80,7 +80,7 @@ private struct JSONParser {
     var pos=0
     mutating func parse()throws->JSONValue { let result=try value(0);space();guard pos==bytes.count else { throw invalid() };return result }
     func invalid()->OpenTideConstantsError { .invalidRelease("invalid JSON at byte \(pos)") }
-    mutating func space() { while pos<bytes.count && [UInt8(32),9,10,13].contains(bytes[pos]) { pos+=1 } }
+    mutating func space() { while pos<bytes.count { switch bytes[pos] { case 32,9,10,13:pos+=1;default:return } } }
     mutating func consume(_ byte:UInt8)->Bool { space();if pos<bytes.count && bytes[pos]==byte { pos+=1;return true };return false }
     mutating func literal(_ token:String,_ result:JSONValue)throws->JSONValue { let b=Array(token.utf8);guard pos+b.count<=bytes.count,Array(bytes[pos..<pos+b.count])==b else { throw invalid() };pos+=b.count;return result }
     mutating func value(_ depth:Int)throws->JSONValue {
@@ -95,21 +95,25 @@ private struct JSONParser {
             if consume(93) { return .array(result) }
             repeat { result.append(try value(depth+1));if consume(93) { return .array(result) };guard consume(44) else { throw invalid() } } while true
         case 123:
-            pos+=1;var result:[String:JSONValue]=[:]
-            if consume(125) { return .object(result) }
-            repeat { space();let k=try string();guard consume(58) else { throw invalid() };result[k]=try value(depth+1);if consume(125) { return .object(result) };guard consume(44) else { throw invalid() } } while true
+            // The members are collected first and the dictionary built once at its size; a repeated key keeps its last value.
+            pos+=1;var members:[(String,JSONValue)]=[]
+            if consume(125) { return .object([:]) }
+            repeat { space();let k=try string();guard consume(58) else { throw invalid() };members.append((k,try value(depth+1)));if consume(125) { return .object(Dictionary(members,uniquingKeysWith:{ $1 })) };guard consume(44) else { throw invalid() } } while true
         default:return try number()
         }
     }
     mutating func string()throws->String {
         guard pos<bytes.count,bytes[pos]==34 else { throw invalid() };pos+=1
-        var start=pos,result=[UInt8]()
+        var start=pos,result=[UInt8](),ascii=true
         while pos<bytes.count {
             let c=bytes[pos]
             if c==34 {
+                // An ASCII string with no escape decodes the same with either initializer; the other needs validation.
+                if result.isEmpty && ascii { let value=String(decoding:bytes[start..<pos],as:UTF8.self);pos+=1;return value }
                 result.append(contentsOf:bytes[start..<pos]);pos+=1
                 guard let value=String(bytes:result,encoding:.utf8) else { throw invalid() };return value
             }
+            if c>=128 { ascii=false }
             if c<32 { throw invalid() }
             if c != 92 { pos+=1;continue }
             result.append(contentsOf:bytes[start..<pos]);pos+=1;guard pos<bytes.count else { throw invalid() }
@@ -154,9 +158,17 @@ private struct JSONParser {
             fractional=true;pos+=1;let from=pos
             while pos<bytes.count,(48...57).contains(bytes[pos]) { pos+=1 };guard pos>from else { throw invalid() }
         }
-        if pos<bytes.count,[UInt8(101),69].contains(bytes[pos]) {
-            fractional=true;pos+=1;if pos<bytes.count,[UInt8(43),45].contains(bytes[pos]) { pos+=1 };let from=pos
+        if pos<bytes.count,bytes[pos]==101 || bytes[pos]==69 {
+            fractional=true;pos+=1;if pos<bytes.count,bytes[pos]==43 || bytes[pos]==45 { pos+=1 };let from=pos
             while pos<bytes.count,(48...57).contains(bytes[pos]) { pos+=1 };guard pos>from else { throw invalid() }
+        }
+        if !fractional,pos-start<=18 {
+            // At most 18 digits always fit an Int64: the same value Int64(text) gives, without the string.
+            var n:Int64=0,i=start
+            let negative=bytes[i]==45
+            if negative { i+=1 }
+            while i<pos { n=n*10+Int64(bytes[i]-48);i+=1 }
+            return .integer(negative ? -n:n)
         }
         let text=String(decoding:bytes[start..<pos],as:UTF8.self)
         if !fractional,let n=Int64(text) { return .integer(n) }

@@ -6,6 +6,13 @@ internal protocol NativeSpanSource: AnyObject {
     func read(_ entry:IndexEntry)throws->Data
     func reopened()throws->any NativeSpanSource
     func close()
+    /// Reads the uncached records of these entries ahead of the reads that need them, several at once. Best effort:
+    /// a record it cannot read is read, and its error raised, by read.
+    func prefetch(_ entries:[IndexEntry])
+}
+
+extension NativeSpanSource {
+    func prefetch(_ entries:[IndexEntry]) {}
 }
 
 internal enum BGZF {
@@ -66,7 +73,16 @@ internal enum BGZF {
         return result
     }
     private static func hash(_ value:JSONValue)->String? {
-        guard let text=value.string,text.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil else { return nil };return text
+        guard let text=value.string,matchesAnchored(text,count:64,body:{ (48...57).contains($0) || (97...102).contains($0) }) else { return nil };return text
+    }
+    /// The whole of text matches body{count} (count nil: 0|[1-9][0-9]*), without compiling a regular expression per
+    /// call. The match is exact: a trailing line break does not match, as String.range(of:options:.regularExpression)
+    /// with ^...$ rejects it, and as the other SDKs' full matches do.
+    static func matchesAnchored(_ text:String,count:Int?,body:(UInt8)->Bool={ (48...57).contains($0) })->Bool {
+        let bytes=Array(text.utf8)
+        guard !bytes.isEmpty,bytes.allSatisfy(body) else { return false }
+        if let count { return bytes.count==count }
+        return bytes.count==1 || bytes[0] != 48
     }
     static func binding(_ directory:JSONValue,indexHash:String,metaHash:String,rows manifest:[String:String],gzi:Data,stamp:String)throws->Binding {
         let logical="OTC_\(stamp).jsonl",archive=logical+".gz",gziName=archive+".gzi"
@@ -83,7 +99,7 @@ internal enum BGZF {
             guard Set(item.object.keys)==Set(["station_id","offset","length","sha256","bgzf_virtual_offset","compressed_offset","compressed_length","block_count"]),
                   let id=item["station_id"].string,result[id]==nil,let offset=item["offset"].integer,offset>=0,let length=item["length"].integer,length>0,offset<logicalSize,length<=logicalSize-offset,
                   let sha=hash(item["sha256"]),let physical=item["compressed_offset"].integer,physical>=0,let count=item["compressed_length"].integer,count>0,physical<archiveSize,count<=archiveSize-physical,
-                  let blockCount=item["block_count"].integer,blockCount>0,blockCount<=Int64(starts.count),let virtualString=item["bgzf_virtual_offset"].string,virtualString.range(of:"^(0|[1-9][0-9]*)$",options:.regularExpression) != nil,let virtual=UInt64(virtualString) else { throw invalid("invalid BGZF station span") }
+                  let blockCount=item["block_count"].integer,blockCount>0,blockCount<=Int64(starts.count),let virtualString=item["bgzf_virtual_offset"].string,matchesAnchored(virtualString,count:nil),let virtual=UInt64(virtualString) else { throw invalid("invalid BGZF station span") }
             var low=0,high=starts.count
             while low+1<high { let middle=(low+high)/2;if starts[middle].logical<=UInt64(offset) { low=middle } else { high=middle } }
             let first=starts[low],skip=UInt64(offset)-first.logical,last=low+Int(blockCount)
@@ -158,6 +174,46 @@ internal enum BGZF {
             var value:Result<Data,Error>?
             func set(_ value:Result<Data,Error>) { lock.lock();self.value=value;lock.unlock() }
             func get()->Result<Data,Error>? { lock.lock();defer { lock.unlock() };return value }
+        }
+        /// At most this many Range requests at once while records are read ahead.
+        static let prefetchConcurrency=8
+        func prefetch(_ entries:[IndexEntry]) {
+            guard (try? checkOpen()) != nil,!io.offline,localArchive==nil,let archiveURL else { return }
+            var rows:[Row]=[],seen=Set<String>()
+            for entry in entries {
+                guard let row=binding.rows[entry.id],entry.offset==row.offset,entry.length==row.length,seen.insert(row.sha256).inserted else { continue }
+                if !FileManager.default.fileExists(atPath:recordPath(row).path) { rows.append(row) }
+            }
+            guard !rows.isEmpty else { return }
+            let done=DispatchSemaphore(value:0),pending=rows
+            let task=Task.detached { [self] in
+                defer { done.signal() }
+                guard let token=try? await io.cache.takeLock(directory) else { return }
+                defer { io.cache.releaseLock(directory,token) }
+                await withTaskGroup(of:Void.self) { group in
+                    var next=0
+                    while next<min(Self.prefetchConcurrency,pending.count) {
+                        let row=pending[next];next+=1
+                        group.addTask { [self] in await fetch(row,from:archiveURL) }
+                    }
+                    while await group.next() != nil {
+                        guard next<pending.count else { continue }
+                        let row=pending[next];next+=1
+                        group.addTask { [self] in await fetch(row,from:archiveURL) }
+                    }
+                }
+            }
+            let waves=Double((rows.count+Self.prefetchConcurrency-1)/Self.prefetchConcurrency)
+            if done.wait(timeout:.now()+(io.timeout*3+5)*waves) != .success { task.cancel() }
+        }
+        private func recordPath(_ row:Row)->URL { directory.appendingPathComponent("station-records").appendingPathComponent(row.sha256+".json") }
+        private func fetch(_ row:Row,from archiveURL:URL)async {
+            guard (try? checkOpen()) != nil,!Task.isCancelled else { return }
+            let path=recordPath(row)
+            if (try? cached(row,path:path)) != nil { return }
+            guard let compressed=try? await HTTP.range(archiveURL,start:row.compressedOffset,length:row.compressedLength,total:binding.archiveSize,timeout:io.timeout,userAgent:io.userAgent,proxy:io.proxy,caFile:io.caFile),
+                  let bytes=try? BGZF.record(compressed,row:row),(try? checkOpen()) != nil else { return }
+            try? Cache.atomic(bytes,path)
         }
         func read(_ entry:IndexEntry)throws->Data {
             try checkOpen()
