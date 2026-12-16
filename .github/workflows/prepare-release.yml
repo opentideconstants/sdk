@@ -8,18 +8,38 @@ name: Prepare and start a release
 # head_sha is the release commit. A dispatch made with GITHUB_TOKEN creates a normal
 # workflow_dispatch run, so those runs qualify. release.yml is dispatched, not called, so its
 # event, its OIDC identity and its environments stay the same for trusted publishing.
+#
+# Automatic releases. Once a week (and on a dispatch with no version) the plan job decides
+# whether a release is due: .github/scripts/release_plan.rb releases the next patch version
+# when shipped package code or a runtime dependency declaration changed since the last tag.
+# Nothing changed: the run ends green and does nothing else. Otherwise the autorelease job
+# bumps every version declaration, commits the bump through a pull request that must pass
+# the six required checks like any other change, merges it with a merge commit, and
+# dispatches this workflow on the merge commit with that version. That run is the ordinary
+# release above. No step waits for a person: the publishing environments have no reviewers,
+# and the plan job fails if one is added, since an unattended release would wait forever.
+# A dry run does the same up to publication: it closes the pull request unmerged once it is
+# mergeable, then runs the producers and release.yml (dry_run) on the release branch.
 
 'on':
+  schedule:
+    # Wednesdays 13:17 UTC: 5:17 AM PST, 6:17 AM PDT.
+    - cron: '17 13 * * 3'
   workflow_dispatch:
     inputs:
       version:
-        description: Release version, MAJOR.MINOR.PATCH; must equal VERSION
+        description: Release version, MAJOR.MINOR.PATCH; must equal VERSION. Empty plans an automatic release
         type: string
-        required: true
+        required: false
+        default: ''
       dry_run:
         description: Passed to release.yml. A dry run builds and checks every package, but publishes nothing
         type: boolean
         default: true
+      force:
+        description: Automatic dry runs only. Plan a release even when nothing shipped changed
+        type: boolean
+        default: false
 
 concurrency:
   group: prepare-release
@@ -32,8 +52,164 @@ defaults:
     shell: bash
 
 jobs:
+  plan:
+    name: Decide whether an automatic release is due
+    if: github.event_name == 'schedule' || inputs.version == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      version: ${{ steps.plan.outputs.version }}
+      current: ${{ steps.plan.outputs.current }}
+      last_tag: ${{ steps.plan.outputs.last_tag }}
+      dry_run: ${{ steps.mode.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: The run mode is valid
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || inputs.dry_run }}
+          FORCE: ${{ github.event_name != 'schedule' && inputs.force || false }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          [[ "$DRY_RUN" == true || "$DRY_RUN" == false ]] || { echo "::error::dry_run '$DRY_RUN' is not true or false"; exit 1; }
+          if [ "$FORCE" = true ] && [ "$DRY_RUN" != true ]; then
+            echo "::error::force is for dry runs only"
+            exit 1
+          fi
+          if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            echo "::error::a real release runs only from $DEFAULT_BRANCH, not $GITHUB_REF"
+            exit 1
+          fi
+          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+          echo "event $EVENT, dry_run $DRY_RUN, force $FORCE, ref $GITHUB_REF"
+      - name: No publishing environment waits for a reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ruby <<'RUBY'
+          require 'json'
+          require 'open3'
+          output, error, status = Open3.capture3('gh', 'api', "repos/#{ENV.fetch('GITHUB_REPOSITORY')}/environments")
+          abort "cannot read the environments: #{error.strip}" unless status.success?
+          environments = JSON.parse(output).fetch('environments').to_h { |environment| [environment.fetch('name'), environment] }
+          problems = %w[pypi release release-tag].flat_map do |name|
+              environment = environments[name]
+              next ["environment #{name} is missing"] unless environment
+              environment.fetch('protection_rules').filter_map do |rule|
+                  case rule.fetch('type')
+                  when 'branch_policy' then nil
+                  when 'required_reviewers' then "#{name} requires a reviewer: an unattended release would wait forever"
+                  else "#{name} has a #{rule.fetch('type')} rule that can hold an unattended release"
+                  end
+              end
+          end
+          abort problems.join("\n") unless problems.empty?
+          puts 'pypi, release and release-tag: branch rules only, no reviewer or wait timer'
+          RUBY
+      - name: Release planner tests
+        run: ruby .github/scripts/test/test_release_plan.rb
+      - name: Plan
+        id: plan
+        env:
+          FORCE: ${{ github.event_name != 'schedule' && inputs.force || false }}
+        run: |
+          args=(plan)
+          [ "$FORCE" != true ] || args+=(--force)
+          ruby .github/scripts/release_plan.rb "${args[@]}"
+
+  autorelease:
+    name: Commit the version bump through a pull request, then start the release
+    needs: plan
+    if: needs.plan.outputs.action == 'bump' || needs.plan.outputs.action == 'release'
+    runs-on: ubuntu-24.04
+    # The six required checks take about 20 to 40 minutes in quick mode; allow for queueing.
+    timeout-minutes: 150
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+      checks: read
+    env:
+      ACTION: ${{ needs.plan.outputs.action }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CURRENT: ${{ needs.plan.outputs.current }}
+      LAST_TAG: ${{ needs.plan.outputs.last_tag }}
+      DRY_RUN: ${{ needs.plan.outputs.dry_run }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+        with: { ruby-version: '3.4' }
+      - name: Delete stale dry-run branches
+        run: ruby .github/scripts/release_auto.rb sweep 3
+      - name: VERSION is already ahead of the last tag; release it as it is
+        if: env.ACTION == 'release'
+        run: |
+          url=$(ruby .github/scripts/release_auto.rb dispatch "$GITHUB_REF_NAME" "$GITHUB_SHA" "$VERSION" "$DRY_RUN")
+          echo "Release run: $url (version $VERSION, dry_run $DRY_RUN)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Bump every version declaration
+        if: env.ACTION == 'bump'
+        run: |
+          ruby .github/scripts/release_plan.rb bump "$CURRENT" "$VERSION"
+          ruby tools/check_versions.rb --intended-tag "v$VERSION"
+          git diff --stat
+      - name: Commit the bump, open its pull request and pass the required checks
+        if: env.ACTION == 'bump'
+        id: pr
+        run: |
+          if [ "$DRY_RUN" = true ]; then
+            branch="release/dry-run-$GITHUB_RUN_ID"
+            title="[dry run] Release $VERSION"
+          else
+            branch="release/$VERSION"
+            title="Release $VERSION"
+          fi
+          message=$(printf 'Release %s\n\nBump every version declaration from %s to %s and add the %s changelog entries.\nAutomatic release: %s/%s/actions/runs/%s' \
+            "$VERSION" "$CURRENT" "$VERSION" "$VERSION" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          sha=$(ruby .github/scripts/release_auto.rb commit "$branch" "$GITHUB_SHA" "$message")
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          {
+            printf 'Automatic release %s (from %s), opened by %s/%s/actions/runs/%s.\n\n' "$VERSION" "$LAST_TAG" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf 'Shipped changes since %s:\n\n' "$LAST_TAG"
+            ruby .github/scripts/release_plan.rb changes "$LAST_TAG" "$GITHUB_SHA"
+            printf '\nThe workflow merges this pull request itself once the required checks pass (dry run: closes it unmerged).\n'
+          } > "$RUNNER_TEMP/pr-body.md"
+          number=$(ruby .github/scripts/release_auto.rb pr "$branch" "$title" "$RUNNER_TEMP/pr-body.md")
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          ruby .github/scripts/release_auto.rb checks "$branch" "$sha" 120
+      - name: Merge the pull request (dry run, close it), then start the release
+        if: env.ACTION == 'bump'
+        env:
+          BRANCH: ${{ steps.pr.outputs.branch }}
+          SHA: ${{ steps.pr.outputs.sha }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          release_sha=$(ruby .github/scripts/release_auto.rb finish "$NUMBER" "$SHA" "$DRY_RUN")
+          ref=$([ "$DRY_RUN" = true ] && echo "$BRANCH" || echo "$DEFAULT_BRANCH")
+          url=$(ruby .github/scripts/release_auto.rb dispatch "$ref" "$release_sha" "$VERSION" "$DRY_RUN")
+          echo "Release run: $url (version $VERSION, dry_run $DRY_RUN, commit $release_sha on $ref)" | tee -a "$GITHUB_STEP_SUMMARY"
+
   dispatch-producers:
     name: Dispatch the required producers on this commit
+    if: github.event_name == 'workflow_dispatch' && inputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

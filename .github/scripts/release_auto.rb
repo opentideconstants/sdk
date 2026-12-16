@@ -1,0 +1,219 @@
+# frozen_string_literal: true
+
+# GitHub steps of an automatic SDK release. prepare-release.yml runs these with GITHUB_TOKEN
+# after release_plan.rb has bumped the working tree.
+#
+# main requires a pull request, signed commits and six CI checks, so a version bump reaches
+# main like any other change:
+#   commit  BRANCH BASE_SHA MESSAGE
+#           Creates BRANCH at BASE_SHA and commits the working-tree changes to it through the
+#           GraphQL createCommitOnBranch mutation, so GitHub signs the commit. Checks that the
+#           new commit has exactly the local tree. Prints the commit SHA.
+#   pr      BRANCH TITLE BODY_FILE
+#           Opens a pull request from BRANCH into the default branch. Prints its number.
+#   checks  BRANCH SHA MINUTES
+#           Pull requests that GITHUB_TOKEN opens start no workflows, so this dispatches each
+#           workflow behind a required check on BRANCH (quick mode, as on a pull request) and
+#           waits until every required check on SHA has succeeded, for at most MINUTES.
+#   finish  PR SHA DRY_RUN
+#           Waits until GitHub reports the pull request mergeable with every rule met ("clean").
+#           DRY_RUN=true closes it unmerged and prints SHA. DRY_RUN=false merges it with a merge
+#           commit, checks that the merge commit is the default branch tip with SHA's tree,
+#           deletes BRANCH and prints the merge commit SHA.
+#   dispatch REF SHA VERSION DRY_RUN
+#           Dispatches prepare-release.yml on REF with VERSION and DRY_RUN, and checks that
+#           the new run is on SHA.
+#   sweep   DAYS
+#           Deletes release/dry-run-* branches whose tip is older than DAYS days.
+require 'base64'
+require 'json'
+require 'open3'
+require 'tempfile'
+require 'time'
+require_relative 'read_run'
+
+module ReleaseAuto
+    # Required check (branch protection on main) => the workflow whose summary job reports it.
+    REQUIRED_CHECKS = {
+        'Python CI' => 'python.yml', 'Ruby CI' => 'ruby.yml', 'TypeScript CI' => 'typescript.yml',
+        'Cross-SDK CI' => 'cross.yml', 'C CI' => 'c.yml', 'Kotlin CI' => 'kotlin.yml'
+    }.freeze
+    DRY_RUN_PREFIX = 'release/dry-run-'
+    POLL = 60
+
+    module_function
+
+    def repo = ENV.fetch('GITHUB_REPOSITORY')
+
+    def api(*args, body: nil, allow_failure: false)
+        input = body ? ['--input', '-'] : []
+        output, error, status = Open3.capture3('gh', 'api', *args, *input, stdin_data: body.to_s)
+        unless status.success?
+            return nil if allow_failure
+            abort "gh api #{args.first(3).join(' ')} failed: #{error.strip}"
+        end
+        output.strip.empty? ? nil : JSON.parse(output)
+    end
+
+    def git(*args)
+        output, error, status = Open3.capture3('git', *args)
+        abort "git #{args.join(' ')} failed: #{error.strip}" unless status.success?
+        output
+    end
+
+    def default_branch = api("repos/#{repo}").fetch('default_branch')
+
+    def commit(branch, base, message)
+        abort "invalid base #{base}" unless base.match?(/\A[0-9a-f]{40}\z/)
+        abort "#{branch} already exists; finish or delete it first" if api("repos/#{repo}/git/ref/heads/#{branch}", allow_failure: true)
+        paths = git('diff', '--name-only', '-z', base, '--').split("\0")
+        abort 'no changed files to commit' if paths.empty?
+        untracked = git('ls-files', '--others', '--exclude-standard', '-z').split("\0")
+        abort "untracked files would be left out: #{untracked.join(' ')}" unless untracked.empty?
+        additions = paths.map do |path|
+            abort "#{path} was deleted; a bump only changes files" unless File.file?(path)
+            {'path' => path, 'contents' => Base64.strict_encode64(File.binread(path))}
+        end
+        api('--method', 'POST', "repos/#{repo}/git/refs",
+            body: JSON.generate('ref' => "refs/heads/#{branch}", 'sha' => base))
+        headline, body = message.split("\n\n", 2)
+        query = <<~GRAPHQL
+            mutation($input: CreateCommitOnBranchInput!) {
+              createCommitOnBranch(input: $input) { commit { oid } }
+            }
+        GRAPHQL
+        input = {'branch' => {'repositoryNameWithOwner' => repo, 'branchName' => branch},
+                 'expectedHeadOid' => base, 'message' => {'headline' => headline, 'body' => body.to_s},
+                 'fileChanges' => {'additions' => additions}}
+        result = api('graphql', body: JSON.generate('query' => query, 'variables' => {'input' => input}))
+        abort "createCommitOnBranch failed: #{JSON.generate(result['errors'])}" if result['errors']
+        sha = result.dig('data', 'createCommitOnBranch', 'commit', 'oid')
+        abort 'createCommitOnBranch returned no commit' unless sha.is_a?(String) && sha.match?(/\A[0-9a-f]{40}\z/)
+        git('add', '-A')
+        local_tree = git('write-tree').strip
+        remote = api("repos/#{repo}/git/commits/#{sha}")
+        remote_tree = remote.fetch('tree').fetch('sha')
+        abort "commit #{sha} has tree #{remote_tree}, the bumped tree is #{local_tree}" unless remote_tree == local_tree
+        abort "commit #{sha} is not signed by GitHub" unless remote.dig('verification', 'verified') == true
+        parents = remote.fetch('parents').map { |parent| parent.fetch('sha') }
+        abort "commit #{sha} has parents #{parents}, expected #{base}" unless parents == [base]
+        sha
+    end
+
+    def open_pr(branch, title, body_file)
+        pull = api('--method', 'POST', "repos/#{repo}/pulls", body: JSON.generate(
+            'title' => title, 'head' => branch, 'base' => default_branch, 'body' => File.read(body_file)))
+        number = pull.fetch('number')
+        warn "pull request: #{pull.fetch('html_url')}"
+        number
+    end
+
+    def checks(branch, sha, minutes)
+        deadline = Time.now + Integer(minutes, 10) * 60
+        REQUIRED_CHECKS.each_value.uniq.each do |workflow|
+            body = JSON.generate('ref' => branch, 'inputs' => {'mode' => 'quick'}, 'return_run_details' => true)
+            result = api('--method', 'POST', "repos/#{repo}/actions/workflows/#{workflow}/dispatches", body: body)
+            id = result&.fetch('workflow_run_id', nil)
+            abort "dispatch of #{workflow} returned no run ID" unless id.is_a?(Integer)
+            run, error = ReadRun.call(repo, id)
+            abort "cannot read run #{id}: #{error}" unless run
+            abort "#{workflow} run #{id} is on #{run.fetch('head_sha')}, not #{sha}" unless run.fetch('head_sha') == sha
+            warn "#{workflow}: #{run.fetch('html_url')}"
+        end
+        loop do
+            runs = api("repos/#{repo}/commits/#{sha}/check-runs?per_page=100&filter=latest").fetch('check_runs')
+            states = REQUIRED_CHECKS.keys.to_h do |name|
+                run = runs.find { |candidate| candidate.fetch('name') == name }
+                [name, run ? (run.fetch('conclusion') || run.fetch('status')) : 'absent']
+            end
+            warn states.map { |name, state| "#{name}=#{state}" }.join(' ')
+            failed = states.reject { |_, state| %w[success absent queued in_progress pending waiting requested].include?(state) }
+            abort "required checks failed: #{failed.keys.join(', ')}" unless failed.empty?
+            return if states.values.all?('success')
+            abort "required checks did not finish within #{minutes} minutes" if Time.now > deadline
+            sleep POLL
+        end
+    end
+
+    def mergeable(number)
+        20.times do
+            pull = api("repos/#{repo}/pulls/#{number}")
+            state = pull.fetch('mergeable_state')
+            return pull unless state == 'unknown'
+            sleep 15
+        end
+        abort "pull request #{number} mergeability stayed unknown"
+    end
+
+    def finish(number, sha, dry_run)
+        pull = mergeable(number)
+        abort "pull request #{number} head is #{pull.dig('head', 'sha')}, not #{sha}" unless pull.dig('head', 'sha') == sha
+        state = pull.fetch('mergeable_state')
+        abort "pull request #{number} is not mergeable with every rule met: #{state}" unless state == 'clean'
+        warn "pull request #{number}: mergeable_state=clean (every required check and rule met)"
+        branch = pull.dig('head', 'ref')
+        if dry_run
+            api('--method', 'POST', "repos/#{repo}/issues/#{number}/comments",
+                body: JSON.generate('body' => 'Dry run: every required check passed and the pull request was mergeable. ' \
+                                              'Closed unmerged; the release dry run continues on this branch.'))
+            api('--method', 'PATCH', "repos/#{repo}/pulls/#{number}", body: JSON.generate('state' => 'closed'))
+            return sha
+        end
+        result = api('--method', 'PUT', "repos/#{repo}/pulls/#{number}/merge",
+            body: JSON.generate('merge_method' => 'merge', 'sha' => sha))
+        merged = result&.fetch('sha', nil)
+        abort "pull request #{number} did not merge" unless result&.fetch('merged', false) && merged.is_a?(String)
+        base = pull.dig('base', 'ref')
+        tip = api("repos/#{repo}/git/ref/heads/#{base}").fetch('object').fetch('sha')
+        abort "#{base} is at #{tip}, not the merge commit #{merged}" unless tip == merged
+        merge_tree = api("repos/#{repo}/git/commits/#{merged}").fetch('tree').fetch('sha')
+        head_tree = api("repos/#{repo}/git/commits/#{sha}").fetch('tree').fetch('sha')
+        abort "merge commit #{merged} tree #{merge_tree} differs from the release commit tree #{head_tree}" unless merge_tree == head_tree
+        api('--method', 'DELETE', "repos/#{repo}/git/refs/heads/#{branch}", allow_failure: true)
+        merged
+    end
+
+    def dispatch(ref, sha, version, dry_run)
+        body = JSON.generate('ref' => ref, 'inputs' => {'version' => version, 'dry_run' => dry_run.to_s},
+            'return_run_details' => true)
+        result = api('--method', 'POST', "repos/#{repo}/actions/workflows/prepare-release.yml/dispatches", body: body)
+        id = result&.fetch('workflow_run_id', nil)
+        abort 'dispatch of prepare-release.yml returned no run ID' unless id.is_a?(Integer)
+        run, error = ReadRun.call(repo, id)
+        abort "cannot read run #{id}: #{error}" unless run
+        unless run.fetch('head_sha') == sha
+            api('--method', 'POST', "repos/#{repo}/actions/runs/#{id}/cancel", allow_failure: true)
+            abort "prepare-release run #{id} is on #{run.fetch('head_sha')}, not #{sha}; cancelled it"
+        end
+        run.fetch('html_url')
+    end
+
+    def sweep(days)
+        cutoff = Time.now - Integer(days, 10) * 86_400
+        refs = api("repos/#{repo}/git/matching-refs/heads/#{DRY_RUN_PREFIX}") || []
+        refs.each do |ref|
+            sha = ref.fetch('object').fetch('sha')
+            date = Time.iso8601(api("repos/#{repo}/git/commits/#{sha}").fetch('committer').fetch('date'))
+            next if date > cutoff
+            api('--method', 'DELETE', "repos/#{repo}/git/#{ref.fetch('ref')}")
+            warn "deleted #{ref.fetch('ref')} (#{sha})"
+        end
+    end
+end
+
+if $PROGRAM_NAME == __FILE__
+    command = ARGV.shift
+    flag = lambda do |value|
+        abort "DRY_RUN must be true or false, not #{value.inspect}" unless %w[true false].include?(value)
+        value == 'true'
+    end
+    case [command, ARGV.length]
+    in ['commit', 3] then puts ReleaseAuto.commit(*ARGV)
+    in ['pr', 3] then puts ReleaseAuto.open_pr(*ARGV)
+    in ['checks', 3] then ReleaseAuto.checks(*ARGV)
+    in ['finish', 3] then puts ReleaseAuto.finish(Integer(ARGV[0], 10), ARGV[1], flag.call(ARGV[2]))
+    in ['dispatch', 4] then puts ReleaseAuto.dispatch(ARGV[0], ARGV[1], ARGV[2], flag.call(ARGV[3]))
+    in ['sweep', 1] then ReleaseAuto.sweep(ARGV[0])
+    else abort 'usage: release_auto.rb commit|pr|checks|finish|dispatch|sweep ARGS (see the header)'
+    end
+end
