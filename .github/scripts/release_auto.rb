@@ -24,6 +24,9 @@
 #   dispatch REF SHA VERSION DRY_RUN
 #           Dispatches prepare-release.yml on REF with VERSION and DRY_RUN, and checks that
 #           the new run is on SHA.
+#   cleanup BRANCH [PR]
+#           After a failed or cancelled run: closes PR if it is still open and deletes BRANCH, so
+#           the next scheduled run can start again.
 #   sweep   DAYS
 #           Deletes release/dry-run-* branches whose tip is older than DAYS days.
 require 'base64'
@@ -188,6 +191,24 @@ module ReleaseAuto
         run.fetch('html_url')
     end
 
+    def cleanup(branch, number)
+        abort "refusing to clean up #{branch}" unless branch.start_with?('release/')
+        if number
+            pull = api("repos/#{repo}/pulls/#{number}")
+            abort "pull request #{number} is not from #{branch}" unless pull.dig('head', 'ref') == branch
+            if pull.fetch('state') == 'open'
+                api('--method', 'POST', "repos/#{repo}/issues/#{number}/comments",
+                    body: JSON.generate('body' => "The automatic release run failed or was cancelled: #{ENV.fetch('GITHUB_SERVER_URL')}/" \
+                                                  "#{repo}/actions/runs/#{ENV.fetch('GITHUB_RUN_ID')}. Closed unmerged."))
+                api('--method', 'PATCH', "repos/#{repo}/pulls/#{number}", body: JSON.generate('state' => 'closed'))
+                warn "closed pull request #{number}"
+            end
+            return if pull.fetch('merged')
+        end
+        api('--method', 'DELETE', "repos/#{repo}/git/refs/heads/#{branch}", allow_failure: true)
+        warn "deleted #{branch}"
+    end
+
     def sweep(days)
         cutoff = Time.now - Integer(days, 10) * 86_400
         refs = api("repos/#{repo}/git/matching-refs/heads/#{DRY_RUN_PREFIX}") || []
@@ -213,7 +234,9 @@ if $PROGRAM_NAME == __FILE__
     in ['checks', 2] then ReleaseAuto.checks(*ARGV)
     in ['finish', 3] then puts ReleaseAuto.finish(Integer(ARGV[0], 10), ARGV[1], flag.call(ARGV[2]))
     in ['dispatch', 4] then puts ReleaseAuto.dispatch(ARGV[0], ARGV[1], ARGV[2], flag.call(ARGV[3]))
+    in ['cleanup', 1] then ReleaseAuto.cleanup(ARGV[0], nil)
+    in ['cleanup', 2] then ReleaseAuto.cleanup(ARGV[0], Integer(ARGV[1], 10))
     in ['sweep', 1] then ReleaseAuto.sweep(ARGV[0])
-    else abort 'usage: release_auto.rb commit|pr|checks|finish|dispatch|sweep ARGS (see the header)'
+    else abort 'usage: release_auto.rb commit|pr|checks|finish|dispatch|cleanup|sweep ARGS (see the header)'
     end
 end

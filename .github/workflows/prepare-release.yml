@@ -206,6 +206,15 @@ jobs:
           ref=$([ "$DRY_RUN" = true ] && echo "$BRANCH" || echo "$DEFAULT_BRANCH")
           url=$(ruby .github/scripts/release_auto.rb dispatch "$ref" "$release_sha" "$VERSION" "$DRY_RUN")
           echo "Release run: $url (version $VERSION, dry_run $DRY_RUN, commit $release_sha on $ref)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Close the release pull request and delete its branch after a failure
+        if: (failure() || cancelled()) && steps.pr.outputs.branch != ''
+        env:
+          BRANCH: ${{ steps.pr.outputs.branch }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          args=("$BRANCH")
+          [ -z "$NUMBER" ] || args+=("$NUMBER")
+          ruby .github/scripts/release_auto.rb cleanup "${args[@]}"
 
   dispatch-producers:
     name: Dispatch the required producers on this commit
