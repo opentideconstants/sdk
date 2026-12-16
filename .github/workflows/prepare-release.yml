@@ -133,7 +133,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.action == 'bump' || needs.plan.outputs.action == 'release'
     runs-on: ubuntu-24.04
-    # The six required checks take about 20 to 40 minutes in quick mode; allow for queueing.
+    # The six required pull request checks take about 20 to 40 minutes; allow for queueing.
     timeout-minutes: 150
     permissions:
       contents: write
@@ -193,7 +193,7 @@ jobs:
           } > "$RUNNER_TEMP/pr-body.md"
           number=$(ruby .github/scripts/release_auto.rb pr "$branch" "$title" "$RUNNER_TEMP/pr-body.md")
           echo "number=$number" >> "$GITHUB_OUTPUT"
-          ruby .github/scripts/release_auto.rb checks "$branch" "$sha" 120
+          ruby .github/scripts/release_auto.rb checks "$sha" 120
       - name: Merge the pull request (dry run, close it), then start the release
         if: env.ACTION == 'bump'
         env:

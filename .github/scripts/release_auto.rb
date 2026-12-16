@@ -11,12 +11,13 @@
 #           new commit has exactly the local tree. Prints the commit SHA.
 #   pr      BRANCH TITLE BODY_FILE
 #           Opens a pull request from BRANCH into the default branch. Prints its number.
-#   checks  BRANCH SHA MINUTES
-#           Pull requests that GITHUB_TOKEN opens start no workflows, so this dispatches each
-#           workflow behind a required check on BRANCH (quick mode, as on a pull request) and
-#           waits until every required check on SHA has succeeded, for at most MINUTES.
+#   checks  SHA MINUTES
+#           The pull request workflows of a pull request that GITHUB_TOKEN opened wait for
+#           approval. This approves the pull request runs on SHA and waits until every required
+#           check on SHA has succeeded, for at most MINUTES.
 #   finish  PR SHA DRY_RUN
-#           Waits until GitHub reports the pull request mergeable with every rule met ("clean").
+#           Waits until GitHub reports the pull request mergeable with every rule met: "clean",
+#           or "unstable" (only a check that main does not require is pending or failed).
 #           DRY_RUN=true closes it unmerged and prints SHA. DRY_RUN=false merges it with a merge
 #           commit, checks that the merge commit is the default branch tip with SHA's tree,
 #           deletes BRANCH and prints the merge commit SHA.
@@ -33,11 +34,8 @@ require 'time'
 require_relative 'read_run'
 
 module ReleaseAuto
-    # Required check (branch protection on main) => the workflow whose summary job reports it.
-    REQUIRED_CHECKS = {
-        'Python CI' => 'python.yml', 'Ruby CI' => 'ruby.yml', 'TypeScript CI' => 'typescript.yml',
-        'Cross-SDK CI' => 'cross.yml', 'C CI' => 'c.yml', 'Kotlin CI' => 'kotlin.yml'
-    }.freeze
+    # The checks that branch protection on main requires.
+    REQUIRED_CHECKS = ['Python CI', 'Ruby CI', 'TypeScript CI', 'Cross-SDK CI', 'C CI', 'Kotlin CI'].freeze
     DRY_RUN_PREFIX = 'release/dry-run-'
     POLL = 60
 
@@ -108,22 +106,24 @@ module ReleaseAuto
         number
     end
 
-    def checks(branch, sha, minutes)
+    def checks(sha, minutes)
         deadline = Time.now + Integer(minutes, 10) * 60
-        REQUIRED_CHECKS.each_value.uniq.each do |workflow|
-            body = JSON.generate('ref' => branch, 'inputs' => {'mode' => 'quick'}, 'return_run_details' => true)
-            result = api('--method', 'POST', "repos/#{repo}/actions/workflows/#{workflow}/dispatches", body: body)
-            id = result&.fetch('workflow_run_id', nil)
-            abort "dispatch of #{workflow} returned no run ID" unless id.is_a?(Integer)
-            run, error = ReadRun.call(repo, id)
-            abort "cannot read run #{id}: #{error}" unless run
-            abort "#{workflow} run #{id} is on #{run.fetch('head_sha')}, not #{sha}" unless run.fetch('head_sha') == sha
-            warn "#{workflow}: #{run.fetch('html_url')}"
-        end
+        approved = []
         loop do
-            runs = api("repos/#{repo}/commits/#{sha}/check-runs?per_page=100&filter=latest").fetch('check_runs')
-            states = REQUIRED_CHECKS.keys.to_h do |name|
-                run = runs.find { |candidate| candidate.fetch('name') == name }
+            # GitHub creates the pull request runs of a pull request that GITHUB_TOKEN opened, but
+            # holds them for approval (conclusion action_required). Until they run, the pull
+            # request stays blocked. Approve this pull request's own runs, then wait for them.
+            runs = api("repos/#{repo}/actions/runs?head_sha=#{sha}&event=pull_request&per_page=100").fetch('workflow_runs')
+            runs.each do |run|
+                next unless run.fetch('conclusion') == 'action_required' && !approved.include?(run.fetch('id'))
+                abort "run #{run.fetch('id')} is on #{run.fetch('head_sha')}, not #{sha}" unless run.fetch('head_sha') == sha
+                api('--method', 'POST', "repos/#{repo}/actions/runs/#{run.fetch('id')}/approve")
+                approved << run.fetch('id')
+                warn "approved #{File.basename(run.fetch('path'))}: #{run.fetch('html_url')}"
+            end
+            checks = api("repos/#{repo}/commits/#{sha}/check-runs?per_page=100&filter=latest").fetch('check_runs')
+            states = REQUIRED_CHECKS.to_h do |name|
+                run = checks.find { |candidate| candidate.fetch('name') == name }
                 [name, run ? (run.fetch('conclusion') || run.fetch('status')) : 'absent']
             end
             warn states.map { |name, state| "#{name}=#{state}" }.join(' ')
@@ -149,8 +149,8 @@ module ReleaseAuto
         pull = mergeable(number)
         abort "pull request #{number} head is #{pull.dig('head', 'sha')}, not #{sha}" unless pull.dig('head', 'sha') == sha
         state = pull.fetch('mergeable_state')
-        abort "pull request #{number} is not mergeable with every rule met: #{state}" unless state == 'clean'
-        warn "pull request #{number}: mergeable_state=clean (every required check and rule met)"
+        abort "pull request #{number} is not mergeable with every rule met: #{state}" unless %w[clean unstable].include?(state)
+        warn "pull request #{number}: mergeable_state=#{state} (every required check and rule met)"
         branch = pull.dig('head', 'ref')
         if dry_run
             api('--method', 'POST', "repos/#{repo}/issues/#{number}/comments",
@@ -210,7 +210,7 @@ if $PROGRAM_NAME == __FILE__
     case [command, ARGV.length]
     in ['commit', 3] then puts ReleaseAuto.commit(*ARGV)
     in ['pr', 3] then puts ReleaseAuto.open_pr(*ARGV)
-    in ['checks', 3] then ReleaseAuto.checks(*ARGV)
+    in ['checks', 2] then ReleaseAuto.checks(*ARGV)
     in ['finish', 3] then puts ReleaseAuto.finish(Integer(ARGV[0], 10), ARGV[1], flag.call(ARGV[2]))
     in ['dispatch', 4] then puts ReleaseAuto.dispatch(ARGV[0], ARGV[1], ARGV[2], flag.call(ARGV[3]))
     in ['sweep', 1] then ReleaseAuto.sweep(ARGV[0])
