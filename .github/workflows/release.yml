@@ -1,13 +1,22 @@
 name: Five-library release gate
+# Ends with the `commit` input. Informational only: nothing trusts it as proof of anything.
+run-name: Release ${{ inputs.version }} of ${{ inputs.commit || github.sha }}
 
 # Recovering a partly published release: package builds are not byte-reproducible (an sdist
 # records file mtimes, and a fresh checkout has fresh mtimes), so a new run that rebuilds can
 # never finish a release that an earlier run published in part: the "Already published?" probe
-# refuses the rebuilt bytes. To finish such a release, dispatch again on the same commit with
-# the same version and packages_run_id=<run ID of the original run>. The build job then
-# downloads that run's release-packages artifact instead of rebuilding, after it checks that
-# the source run is release.yml in this repository, on this same commit, with a successful
-# build job. Verification and publication then use those exact bytes.
+# refuses the rebuilt bytes. To finish such a release, dispatch again ON MAIN with the same
+# version, commit=<the commit the original run released> and packages_run_id=<its run ID>
+# (prepare-release.yml does this itself). The build job then downloads that run's
+# release-packages artifact instead of rebuilding, after it checks through the API that the
+# source run is release.yml of this repository, dispatched on main at that same commit, with a
+# successful build job.
+# Verification and publication then use those exact bytes.
+#
+# A real release runs only from main (the publishing environments allow only main), so this
+# file always comes from main. Each publishing job runs .github/scripts/release_guard.rb
+# before it requests an OIDC token or reads a secret: the commit must be on main, and reused
+# packages must be byte for byte the ones the original run recorded.
 
 'on':
   # prepare-release.yml dispatches the required producers, waits for them, then dispatches this
@@ -27,6 +36,11 @@ name: Five-library release gate
         type: string
         required: false
         default: ''
+      commit:
+        description: Optional, with packages_run_id only. The commit to release (on main) when it is not the run's commit
+        type: string
+        required: false
+        default: ''
 
 # One release at a time; a running release is never cancelled part-way through publication.
 concurrency:
@@ -34,6 +48,10 @@ concurrency:
   cancel-in-progress: false
 
 permissions: {}
+
+env:
+  RELEASE_SUBJECT: ${{ inputs.commit || github.sha }}
+  PACKAGES_RUN_ID: ${{ inputs.packages_run_id }}
 
 jobs:
   release-gate:
@@ -47,21 +65,30 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
         with: { ruby-version: '3.4' }
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with: { python-version: '3.12' }
+      # The guard comes from this run's own commit (main), not from the commit being released.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: _guard
+          sparse-checkout: .github/scripts
+          persist-credentials: false
       - name: Shared gate interface
         run: ruby -c tools/check_versions.rb
       - name: Collect immutable same-subject producer artifacts
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          SUBJECT: ${{ github.event.pull_request.head.sha || github.sha }}
+          SUBJECT: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           GATE_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           ruby <<'RUBY'
           require 'json'
@@ -73,8 +100,10 @@ jobs:
           mode = ENV.fetch('GATE_MODE')
           subject = ENV.fetch('SUBJECT')
           abort 'invalid subject' unless subject.match?(/\A[0-9a-f]{40}\z/)
-          if mode == 'full'
-              abort 'full dry-run requires resulting default branch' unless ENV.fetch('GITHUB_REF') == "refs/heads/#{ENV.fetch('DEFAULT_BRANCH')}"
+          # A real release is gated only on the default branch, for a commit on it. A dry run may
+          # run the same gate on any branch: it qualifies nothing and publishes nothing.
+          if mode == 'full' && ENV.fetch('DRY_RUN') != 'true'
+              system('ruby', '_guard/.github/scripts/release_guard.rb') or abort 'this run may not publish a real release'
           end
           producer_event = ENV.fetch('GITHUB_EVENT_NAME')
           rows = RequirementSelection.select(JSON.parse(File.read('conformance/runs.json')).fetch('runs'),
@@ -243,7 +272,7 @@ jobs:
       - name: Same nonpublishing PR/full gate
         env:
           GATE_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
-          SUBJECT: ${{ github.event.pull_request.head.sha || github.sha }}
+          SUBJECT: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           INTENDED_TAG: v${{ inputs.version }}
         run: |
           ruby <<'RUBY'
@@ -264,17 +293,17 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: release-gate-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: release-gate-${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: gate-evidence
           if-no-files-found: warn
           retention-days: 30
 
 
   # Publication: build once from the gated commit, check, then publish the same bytes.
-  # A dry run builds and checks every package even when the gate refuses (for example on a
-  # branch other than the default), so packaging can be rehearsed; it never publishes.
-  # A real run publishes only after the gate passes and an environment reviewer approves the
-  # publish jobs (pypi and release, together in one review).
+  # A dry run builds and checks every package even when the gate refuses, so packaging can be
+  # rehearsed; it never publishes. A real run publishes only after the gate passes, from the
+  # default branch. The pypi, release and release-tag environments have branch rules only, no
+  # reviewer (prepare-release.yml checks this before an automatic release).
   build:
     name: Build every package once
     needs: release-gate
@@ -288,11 +317,10 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       OUT: ${{ github.workspace }}/packages
-      PACKAGES_RUN_ID: ${{ inputs.packages_run_id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
       - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
         with: { ruby-version: '3.4' }
@@ -307,20 +335,28 @@ jobs:
       - name: The packages run is this workflow on this commit, and its build succeeded
         if: inputs.packages_run_id != ''
         env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$PACKAGES_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::packages_run_id must be all digits"; exit 1; }
           [ "$PACKAGES_RUN_ID" != "$GITHUB_RUN_ID" ] || { echo "::error::packages_run_id is this run"; exit 1; }
           current_workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
+          # Only API facts count; a run-name is whatever the dispatcher typed.
           source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGES_RUN_ID" \
-            --jq '[.repository.full_name, .path, (.workflow_id | tostring), .head_sha, .event] | join(" ")')
-          read -r repo path workflow head_sha event <<<"$source"
-          echo "source run $PACKAGES_RUN_ID: repo=$repo path=$path workflow=$workflow head_sha=$head_sha event=$event"
+            --jq '[.repository.full_name, .path, (.workflow_id | tostring), .head_sha, .event, .head_branch] | join(" ")')
+          read -r repo path workflow head_sha event branch <<<"$source"
+          echo "source run $PACKAGES_RUN_ID: repo=$repo path=$path workflow=$workflow head_sha=$head_sha branch=$branch event=$event"
           [ "$repo" = "$GITHUB_REPOSITORY" ] || { echo "::error::run $PACKAGES_RUN_ID belongs to $repo, not $GITHUB_REPOSITORY"; exit 1; }
           [ "$path" = ".github/workflows/release.yml" ] && [ "$workflow" = "$current_workflow" ] \
             || { echo "::error::run $PACKAGES_RUN_ID is $path (workflow $workflow), not this release workflow"; exit 1; }
           [ "$event" = "workflow_dispatch" ] || { echo "::error::run $PACKAGES_RUN_ID was triggered by $event, not workflow_dispatch"; exit 1; }
-          [ "$head_sha" = "$GITHUB_SHA" ] || { echo "::error::run $PACKAGES_RUN_ID built $head_sha, not this commit $GITHUB_SHA"; exit 1; }
+          [ "$head_sha" = "$RELEASE_SUBJECT" ] || { echo "::error::run $PACKAGES_RUN_ID ran at $head_sha, not $RELEASE_SUBJECT"; exit 1; }
+          # A real release reuses only packages built on the default branch (its workflow file and
+          # build came from there). A dry run may rehearse with a branch's packages.
+          if [ "$DRY_RUN" != true ] && [ "$branch" != "$DEFAULT_BRANCH" ]; then
+            echo "::error::run $PACKAGES_RUN_ID ran on $branch, not $DEFAULT_BRANCH"; exit 1
+          fi
           build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGES_RUN_ID/jobs?per_page=100" \
             --jq '[.jobs[] | select(.name == "Build every package once") | .conclusion] | join(",")')
           [ "$build" = "success" ] || { echo "::error::run $PACKAGES_RUN_ID build job conclusion is '$build', not success"; exit 1; }
@@ -335,7 +371,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: Verify the reused packages against their manifest
         if: inputs.packages_run_id != ''
-        run: ruby tools/release_packages.rb verify "$OUT" "$VERSION" "$GITHUB_SHA"
+        run: ruby tools/release_packages.rb verify "$OUT" "$VERSION" "$RELEASE_SUBJECT"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: inputs.packages_run_id == ''
         with: { node-version: '24' }
@@ -377,7 +413,7 @@ jobs:
           done
       - name: Record the SHA-256 manifest
         if: inputs.packages_run_id == ''
-        run: ruby tools/release_packages.rb manifest "$OUT" "$VERSION" "$GITHUB_SHA"
+        run: ruby tools/release_packages.rb manifest "$OUT" "$VERSION" "$RELEASE_SUBJECT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-packages
@@ -398,14 +434,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: release-packages, path: packages }
       - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
         with: { ruby-version: '3.4' }
       - name: Verify SHA-256 against the manifest
-        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$RELEASE_SUBJECT"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: '24' }
       # npm refuses even a dry run over an existing version; then rehearse on a copy versioned VERSION-dry-run.
@@ -451,6 +487,7 @@ jobs:
     # The PyPI trusted publisher is bound to release.yml and this environment.
     environment: pypi
     permissions:
+      actions: read
       contents: read
       id-token: write
     env:
@@ -458,14 +495,36 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: release-packages, path: packages }
       - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
         with: { ruby-version: '3.4' }
+      # The guard comes from this run's own commit (main), not from the commit being released.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: _guard
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      # Before any OIDC token or secret: this run may publish this commit with these bytes.
+      - name: Download the original run's packages
+        if: inputs.packages_run_id != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-packages
+          path: original
+          run-id: ${{ inputs.packages_run_id }}
+          github-token: ${{ github.token }}
+      - name: Release guard (main only, commit on main, original bytes)
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$PACKAGES_RUN_ID" ]; then ruby _guard/.github/scripts/release_guard.rb packages original; else ruby _guard/.github/scripts/release_guard.rb; fi
       - name: Verify SHA-256 against the manifest
-        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$RELEASE_SUBJECT"
       - name: Already published?
         id: probe
         run: ruby tools/release_packages.rb probe pypi packages "$VERSION"
@@ -486,6 +545,7 @@ jobs:
     timeout-minutes: 30
     environment: release
     permissions:
+      actions: read
       contents: read
       id-token: write
     env:
@@ -493,14 +553,36 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: release-packages, path: packages }
       - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
         with: { ruby-version: '3.4' }
+      # The guard comes from this run's own commit (main), not from the commit being released.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: _guard
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      # Before any OIDC token or secret: this run may publish this commit with these bytes.
+      - name: Download the original run's packages
+        if: inputs.packages_run_id != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-packages
+          path: original
+          run-id: ${{ inputs.packages_run_id }}
+          github-token: ${{ github.token }}
+      - name: Release guard (main only, commit on main, original bytes)
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$PACKAGES_RUN_ID" ]; then ruby _guard/.github/scripts/release_guard.rb packages original; else ruby _guard/.github/scripts/release_guard.rb; fi
       - name: Verify SHA-256 against the manifest
-        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$RELEASE_SUBJECT"
       - name: Already published?
         id: probe
         run: ruby tools/release_packages.rb probe npm packages "$VERSION"
@@ -526,6 +608,7 @@ jobs:
     timeout-minutes: 30
     environment: release
     permissions:
+      actions: read
       contents: read
       id-token: write
     env:
@@ -533,14 +616,36 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: release-packages, path: packages }
       - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
         with: { ruby-version: '3.4' }
+      # The guard comes from this run's own commit (main), not from the commit being released.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: _guard
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      # Before any OIDC token or secret: this run may publish this commit with these bytes.
+      - name: Download the original run's packages
+        if: inputs.packages_run_id != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-packages
+          path: original
+          run-id: ${{ inputs.packages_run_id }}
+          github-token: ${{ github.token }}
+      - name: Release guard (main only, commit on main, original bytes)
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$PACKAGES_RUN_ID" ]; then ruby _guard/.github/scripts/release_guard.rb packages original; else ruby _guard/.github/scripts/release_guard.rb; fi
       - name: Verify SHA-256 against the manifest
-        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$RELEASE_SUBJECT"
       - name: Already published?
         id: probe
         run: ruby tools/release_packages.rb probe rubygems packages "$VERSION"
@@ -561,20 +666,43 @@ jobs:
     timeout-minutes: 150
     environment: release
     permissions:
+      actions: read
       contents: read
     env:
       VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: release-packages, path: packages }
       - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
         with: { ruby-version: '3.4' }
+      # The guard comes from this run's own commit (main), not from the commit being released.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: _guard
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      # Before any OIDC token or secret: this run may publish this commit with these bytes.
+      - name: Download the original run's packages
+        if: inputs.packages_run_id != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-packages
+          path: original
+          run-id: ${{ inputs.packages_run_id }}
+          github-token: ${{ github.token }}
+      - name: Release guard (main only, commit on main, original bytes)
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$PACKAGES_RUN_ID" ]; then ruby _guard/.github/scripts/release_guard.rb packages original; else ruby _guard/.github/scripts/release_guard.rb; fi
       - name: Verify SHA-256 against the manifest
-        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$RELEASE_SUBJECT"
       - name: Already published?
         id: probe
         run: ruby tools/release_packages.rb probe maven packages "$VERSION"
@@ -620,39 +748,57 @@ jobs:
     timeout-minutes: 15
     environment: release-tag
     permissions:
+      actions: read
       contents: write
     env:
       VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: release-packages, path: packages }
       - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
         with: { ruby-version: '3.4' }
-      - name: Verify SHA-256 against the manifest
-        run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
-      - name: The release runs from the default branch
+      # The guard comes from this run's own commit (main), not from the commit being released.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          path: _guard
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      # Before any OIDC token or secret: this run may publish this commit with these bytes.
+      - name: Download the original run's packages
+        if: inputs.packages_run_id != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-packages
+          path: original
+          run-id: ${{ inputs.packages_run_id }}
+          github-token: ${{ github.token }}
+      - name: Release guard (main only, commit on main, original bytes)
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ] || { echo "::error::tag-and-release runs only from $DEFAULT_BRANCH, not $GITHUB_REF"; exit 1; }
+          if [ -n "$PACKAGES_RUN_ID" ]; then ruby _guard/.github/scripts/release_guard.rb packages original; else ruby _guard/.github/scripts/release_guard.rb; fi
+      - name: Verify SHA-256 against the manifest
+        run: ruby tools/release_packages.rb verify packages "$VERSION" "$RELEASE_SUBJECT"
       - name: Create the tag and the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v$VERSION"
           if existing=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha 2>/dev/null); then
-            [ "$existing" = "$GITHUB_SHA" ] || { echo "::error::$tag already exists at $existing, not $GITHUB_SHA"; exit 1; }
+            [ "$existing" = "$RELEASE_SUBJECT" ] || { echo "::error::$tag already exists at $existing, not $RELEASE_SUBJECT"; exit 1; }
           fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::release $tag already exists"
             exit 1
           fi
           {
-            echo "OpenTideConstants SDK $VERSION, built once from $GITHUB_SHA."
+            echo "OpenTideConstants SDK $VERSION, built once from $RELEASE_SUBJECT."
             echo
             echo "Published to PyPI, npm, RubyGems and Maven Central; Swift resolves this tag."
             echo
@@ -660,8 +806,29 @@ jobs:
             cat packages/SHA256SUMS
             echo '```'
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SUBJECT" --title "$tag" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             packages/npm/* packages/pypi/* packages/rubygems/* packages/maven/* \
             packages/release-manifest.json packages/SHA256SUMS
-          [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA" ] || { echo "::error::$tag does not point at $GITHUB_SHA"; exit 1; }
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$RELEASE_SUBJECT" ] || { echo "::error::$tag does not point at $RELEASE_SUBJECT"; exit 1; }
+
+  # One Slack message when a real release fails on main. Never for a dry run or any other branch.
+  alert:
+    name: Alert the owner about a failed release
+    needs: [release-gate, build, verify-packages, publish-pypi, publish-npm, publish-rubygems, publish-maven, tag-and-release]
+    if: ${{ failure() && !inputs.dry_run && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - name: Send the alert
+        env:
+          OTC_ALERT_SLACK_WEBHOOK_URL: ${{ secrets.OTC_ALERT_SLACK_WEBHOOK_URL }}
+          NEEDS: ${{ toJSON(needs) }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: ruby .github/scripts/alert.rb
