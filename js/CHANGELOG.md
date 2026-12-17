@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- Maintenance release; no library changes.
+
 ## 0.1.2
 
 - Station discovery (near, bounding box, search and station iteration) is much

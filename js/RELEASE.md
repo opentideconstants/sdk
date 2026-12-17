@@ -1,6 +1,6 @@
 # Release provenance
 
-Package: `opentideconstants@0.1.2`.
+Package: `opentideconstants@0.2.0`.
 
 ## Sources and build
 
