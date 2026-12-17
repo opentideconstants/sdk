@@ -6,7 +6,7 @@ Add the package to your `Package.swift` with Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/opentideconstants/sdk", from: "0.1.2"),
+    .package(url: "https://github.com/opentideconstants/sdk", from: "0.2.0"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [

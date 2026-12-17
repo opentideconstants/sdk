@@ -158,9 +158,9 @@ def test_c_version_define_with_spaces_after_the_hash(tree):
 def test_c_version_define_with_a_different_version_and_spaces_after_the_hash(tree):
     h = tree / "c/include/opentideconstants.h"
     text = h.read_text(encoding="utf-8")
-    assert '#define OTC_VERSION "0.1.2"' in text
+    assert '#define OTC_VERSION "0.2.0"' in text
     # 9999.0.0 is never a release this test meets; release_plan.rb refuses a bump to a version already in this file.
-    h.write_text(text.replace('#define OTC_VERSION "0.1.2"', '#  define OTC_VERSION "9999.0.0"', 1), encoding="utf-8")
+    h.write_text(text.replace('#define OTC_VERSION "0.2.0"', '#  define OTC_VERSION "9999.0.0"', 1), encoding="utf-8")
     assert_fails(tree, "c", "'9999.0.0'")
 
 
