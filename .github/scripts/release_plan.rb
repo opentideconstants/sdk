@@ -267,12 +267,18 @@ module ReleasePlan
         parse(old)
         new_parts = parse(new)
         raise Error, "#{new} is not above #{old}" unless (new_parts <=> parse(old)).positive?
-        changed = []
+        # Check and rewrite every file in memory first; write only when all of them pass.
+        rewritten = {}
         VERSION_FILES.each do |relative|
             path = File.join(root, relative)
             raise Error, "#{relative} is missing" unless File.file?(path)
             text = File.read(path, encoding: 'UTF-8')
             raise Error, "#{relative} does not contain #{old}" unless text.include?(old)
+            # A file that already holds the new version (a test's "other version", say) would end
+            # up with two meanings for one string after the rewrite. Refuse instead.
+            if text.match?(/(?<![\d.])#{Regexp.escape(new)}(?![\d.])/)
+                raise Error, "#{relative} already contains #{new}; the bump would make it ambiguous"
+            end
             text = text.gsub(old, new)
             if relative == HEADER
                 %w[MAJOR MINOR PATCH].zip(new_parts).each do |component, value|
@@ -282,19 +288,17 @@ module ReleasePlan
                 end
             end
             raise Error, "#{relative} still contains #{old}" if text.include?(old)
-            File.write(path, text)
-            changed << relative
+            rewritten[relative] = text
         end
         entry = lines.empty? ? ['- Maintenance release; no library changes.'] : lines
         CHANGELOGS.each do |relative|
-            path = File.join(root, relative)
-            text = File.read(path, encoding: 'UTF-8')
+            text = File.read(File.join(root, relative), encoding: 'UTF-8')
             raise Error, "#{relative}: expected a '# Changelog' heading" unless text.start_with?("# Changelog\n\n")
             raise Error, "#{relative} already has a #{new} entry" if text.include?("\n## #{new}\n")
-            File.write(path, text.sub("# Changelog\n\n", "# Changelog\n\n## #{new}\n\n#{entry.join("\n")}\n\n"))
-            changed << relative
+            rewritten[relative] = text.sub("# Changelog\n\n", "# Changelog\n\n## #{new}\n\n#{entry.join("\n")}\n\n")
         end
-        changed
+        rewritten.each { |relative, text| File.write(File.join(root, relative), text) }
+        rewritten.keys
     end
 end
 

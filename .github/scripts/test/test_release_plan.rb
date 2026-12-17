@@ -257,6 +257,20 @@ class ReleasePlanTest < Minitest::Test
         assert_equal 'js/src/constants.ts does not contain 0.1.2', error.message
     end
 
+    def test_bump_refuses_a_file_that_already_holds_the_new_version
+        ReleasePlan::VERSION_FILES.each { |relative| write(relative, "0.1.2\n") unless File.exist?(File.join(@root, relative)) }
+        write('c/include/opentideconstants.h', "#define OTC_VERSION \"0.1.2\"\n#define OTC_VERSION_MAJOR 0\n" \
+            "#define OTC_VERSION_MINOR 1\n#define OTC_VERSION_PATCH 2\n")
+        write('conformance/tests/test_group_j.py', "current = '0.1.2'\nother = '0.2.0'\n")
+        error = assert_raises(ReleasePlan::Error) { ReleasePlan.bump(@root, '0.1.2', '0.2.0', []) }
+        assert_equal 'conformance/tests/test_group_j.py already contains 0.2.0; the bump would make it ambiguous', error.message
+        assert_equal "0.1.2\n", File.read(File.join(@root, 'VERSION')), 'a refused bump writes nothing'
+        # 10.2.0 or 0.2.01 is another version, not this one.
+        ReleasePlan::CHANGELOGS.each { |relative| write(relative, "# Changelog\n\n## 0.1.2\n") }
+        write('conformance/tests/test_group_j.py', "current = '0.1.2'\nother = '10.2.0'\n")
+        refute_empty ReleasePlan.bump(@root, '0.1.2', '0.2.0', [])
+    end
+
     def test_bump_refuses_a_lower_version
         assert_raises(ReleasePlan::Error) { ReleasePlan.bump(@root, '0.1.2', '0.1.1', []) }
     end
