@@ -1,0 +1,58 @@
+# Weekly dependency updates. Patch and minor updates are grouped into one pull
+# request per ecosystem; Dependabot auto-merge (.github/workflows/dependabot-auto-merge.yml)
+# merges them after every required check passes. A major update arrives as its
+# own pull request, is not auto-merged, and alerts the owner.
+#
+# The open pull request limit is low to keep Actions minutes down.
+#
+# Mondays, so updates land before the Wednesday release. Updates to dev
+# dependencies alone do not cause a release.
+# Not listed: Swift (no remote packages), Ruby (the gemspec has no
+# dependencies), C (no package manager).
+
+version: 2
+updates:
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+          interval: weekly
+          day: monday
+          time: "06:00"
+          timezone: America/Los_Angeles
+      open-pull-requests-limit: 2
+      groups:
+          actions:
+              update-types: [minor, patch]
+    - package-ecosystem: npm
+      directory: /js
+      schedule:
+          interval: weekly
+          day: monday
+          time: "06:00"
+          timezone: America/Los_Angeles
+      open-pull-requests-limit: 2
+      groups:
+          npm:
+              update-types: [minor, patch]
+    - package-ecosystem: pip
+      directory: /python
+      schedule:
+          interval: weekly
+          day: monday
+          time: "06:00"
+          timezone: America/Los_Angeles
+      open-pull-requests-limit: 2
+      groups:
+          pip:
+              update-types: [minor, patch]
+    - package-ecosystem: gradle
+      directory: /kotlin
+      schedule:
+          interval: weekly
+          day: monday
+          time: "06:00"
+          timezone: America/Los_Angeles
+      open-pull-requests-limit: 2
+      groups:
+          gradle:
+              update-types: [minor, patch]
