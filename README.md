@@ -10,3 +10,4 @@ Code licence: MIT. The MIT licence covers the SDK code only, not the data. Each 
 
 For the daily water-level astronomy model, its inputs, conventions, and limits,
 see [Daily astronomy corrections](docs/daily-corrections.md).
+
