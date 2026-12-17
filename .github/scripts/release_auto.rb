@@ -54,6 +54,9 @@ module ReleaseAuto
 
     module_function
 
+    TITLE_ATTEMPTS = 12
+    TITLE_DELAY = 5
+
     def repo = ENV.fetch('GITHUB_REPOSITORY')
 
     def api(*args, body: nil, allow_failure: false)
@@ -275,8 +278,15 @@ module ReleaseAuto
         result = api('--method', 'POST', "repos/#{repo}/actions/workflows/release.yml/dispatches", body: body)
         id = result&.fetch('workflow_run_id', nil)
         abort 'dispatch of release.yml returned no run ID' unless id.is_a?(Integer)
-        started, error = ReadRun.call(repo, id)
-        abort "cannot read run #{id}: #{error}" unless started
+        # GitHub sets the run-name (which names the released commit) a few seconds after the run
+        # is created; until then display_title is the workflow name.
+        started = nil
+        TITLE_ATTEMPTS.times do |attempt|
+            sleep TITLE_DELAY if attempt.positive?
+            started, error = ReadRun.call(repo, id)
+            abort "cannot read run #{id}: #{error}" unless started
+            break if started.fetch('display_title').to_s.match?(ReleaseGuard::TITLE_SUBJECT)
+        end
         abort "release run #{id} releases #{ReleaseGuard.subject_of(started)}, not #{subject}" unless ReleaseGuard.subject_of(started) == subject
         started.fetch('html_url')
     end

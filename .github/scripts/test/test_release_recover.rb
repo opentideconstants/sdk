@@ -34,7 +34,7 @@ class ReleaseRecoverTest < Minitest::Test
         def run(id)
             fixture = @runs.fetch(id)
             {'id' => id, 'path' => '.github/workflows/release.yml', 'status' => 'completed', 'head_sha' => fixture[:head] || fixture[:sha],
-             'display_title' => fixture[:title] || 'Five-library release gate',
+             'display_title' => (fixture[:titles] && fixture[:titles].length > 1 ? fixture[:titles].shift : fixture[:titles]&.first) || 'Five-library release gate',
              'html_url' => "https://github.com/#{REPO}/actions/runs/#{id}"}
         end
 
@@ -57,7 +57,8 @@ class ReleaseRecoverTest < Minitest::Test
             in ['POST', %r{/release\.yml/dispatches\z}]
                 @writes << [:dispatch, JSON.parse(body)]
                 commit = JSON.parse(body).dig('inputs', 'commit')
-                @runs[400] = {sha: commit, head: 'e' * 40, title: "Release x of #{commit}", build: 'success', publish: 'skipped'}
+                # GitHub shows the workflow name until it has evaluated the run-name.
+                @runs[400] = {sha: commit, head: 'e' * 40, titles: ['Five-library release gate', "Release x of #{commit}"], build: 'success', publish: 'skipped'}
                 {'workflow_run_id' => 400}
             end
         end
@@ -70,6 +71,8 @@ class ReleaseRecoverTest < Minitest::Test
         @github = FakeGitHub.new
         github = @github
         ReleaseAuto.define_singleton_method(:api) { |*args, **options| github.call(*args, **options) }
+        ReleaseAuto.send(:remove_const, :TITLE_DELAY)
+        ReleaseAuto.const_set(:TITLE_DELAY, 0)
         ReadRun.define_singleton_method(:call) { |_repo, id, **| [github.run(Integer(id)), nil] }
     end
 
