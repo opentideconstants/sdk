@@ -9,12 +9,17 @@ name: Dependabot auto-merge
 #                           release-ops alert format when the pull request opens.
 #
 # pull_request_target runs this file from main, with the repository's secrets.
-# It never checks out or runs code from the pull request. The job runs only when
-# the pull request author AND the triggering actor are dependabot[bot], checked
-# by numeric user id (49699333), not by name, and the head branch is in this
-# repository. A branch named dependabot/... pushed by anyone else is skipped.
-# fetch-metadata also checks the author and that Dependabot's commits are
-# verified.
+# It never checks out or runs code from the pull request. Identity is checked by
+# numeric user id (49699333), not by name: the pull request author and the
+# event sender (who opened, reopened or pushed).
+#   triage: author and sender are dependabot[bot] and the head branch is in this
+#           repository. It runs on every Dependabot push too, so the decision is
+#           always made on the current head. A branch named dependabot/...
+#           pushed by anyone else is skipped. fetch-metadata also checks the
+#           author and that Dependabot's commits are verified.
+#   guard:  author is dependabot[bot] but someone else pushed to or reopened the
+#           pull request: turn auto-merge off and say so on the pull request, so
+#           a human commit never merges without review.
 #
 # A merge made with GITHUB_TOKEN does not start push workflows on main.
 
@@ -34,7 +39,7 @@ jobs:
         name: Dependabot triage
         if: >-
             github.event.pull_request.user.id == 49699333 &&
-            github.actor_id == 49699333 &&
+            github.event.sender.id == 49699333 &&
             github.event.pull_request.head.repo.full_name == github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 5
@@ -108,3 +113,27 @@ jobs:
                       abort "Alert undeliverable: Slack returned HTTP #{response.code}" unless response.code == "200" && response.body.to_s.strip == "ok"
                       puts "Alert sent for #{ENV["PR_URL"]}"
                   '
+
+    guard:
+        name: Stop auto-merge after a push by someone else
+        if: >-
+            github.event.pull_request.user.id == 49699333 &&
+            github.event.sender.id != 49699333
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: write
+            pull-requests: write
+        steps:
+            - name: Turn auto-merge off and say why
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  PR_URL: ${{ github.event.pull_request.html_url }}
+                  SENDER: ${{ github.event.sender.login }}
+                  ACTION: ${{ github.event.action }}
+              run: |
+                  case "$ACTION" in synchronize) did="pushed to" ;; *) did="$ACTION" ;; esac
+                  if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
+                      gh pr merge --disable-auto "$PR_URL"
+                  fi
+                  gh pr comment "$PR_URL" --body "Auto-merge is off: $SENDER $did this Dependabot pull request, so it now needs a human review before merge. To return to auto-merge, have Dependabot recreate the pull request."
