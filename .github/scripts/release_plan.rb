@@ -7,16 +7,20 @@
 # changed since the last release tag (the highest vMAJOR.MINOR.PATCH tag that HEAD contains).
 # Tests, documentation, CI and conformance files do not ship, so they do not start a release.
 #
-# Version rule: the next patch version of the last tag. A commit since the tag can ask for
-# more with a trailer line "Release-Bump: minor" or "Release-Bump: major"; the highest
-# request wins. If VERSION is already above the last tag (a release commit merged, but not
-# yet released), that version is released as it is, with no bump.
+# Version rule: the next patch version of the last tag. Only two things can ask for more:
+# the dispatch input (--bump minor|major), or a trailer line "Release-Bump: minor|major" in a
+# commit since the tag that GitHub reports as verified and whose author and committer are
+# both code owners (.github/CODEOWNERS). Merge commits never count: their message carries a
+# pull request title that anyone can write. Every other trailer is ignored, and logged.
+# The highest accepted request wins. If VERSION is already above the last tag (a release
+# commit merged, but not yet released), that version is released as it is, with no bump.
 #
 # Usage:
-#   ruby .github/scripts/release_plan.rb plan [--force]
+#   ruby .github/scripts/release_plan.rb plan [--force] [--bump patch|minor|major]
 #       Writes action, last_tag, current and version to GITHUB_OUTPUT when it is set.
 #       action is none, release (VERSION is already ahead) or bump.
 #       --force plans a bump even when nothing shipped changed (dry runs only).
+#       Trailers are checked with `gh api` against GITHUB_REPOSITORY.
 #   ruby .github/scripts/release_plan.rb changes TAG HEAD
 #       Prints the shipped changes between TAG and HEAD as a Markdown list.
 #   ruby .github/scripts/release_plan.rb bump OLD NEW
@@ -37,15 +41,28 @@ module ReleasePlan
     ].freeze
     SHIPPED_FILES = %w[
         VERSION Package.swift Package.resolved
-        python/pyproject.toml python/setup.py python/MANIFEST.in python/supported-formats.json
-        ruby/opentideconstants.gemspec ruby/supported-formats.json
+        python/setup.py python/MANIFEST.in python/supported-formats.json
+        ruby/supported-formats.json
         js/supported-formats.json
-        kotlin/build.gradle.kts kotlin/settings.gradle.kts kotlin/gradle.properties
+        kotlin/settings.gradle.kts kotlin/gradle.properties
         c/CMakeLists.txt c/opentideconstants.pc.in c/opentideconstantsConfig.cmake.in c/supported-formats.json
     ].freeze
-    # npm installs none of these fields for a user; every other field of package.json ships.
+    # Package manifests that also declare development dependencies. Each counts as shipped only
+    # when its runtime part changes; the lambda reduces the file text to that part.
     PACKAGE_JSON = 'js/package.json'
     PACKAGE_JSON_NON_RUNTIME = %w[devDependencies scripts].freeze
+    MANIFESTS = {
+        # npm installs none of devDependencies or scripts for a user.
+        PACKAGE_JSON => ->(text) { JSON.parse(text).reject { |key, _| PACKAGE_JSON_NON_RUNTIME.include?(key) } },
+        # pip installs [project] dependencies, extras and requires-python; nothing else in the
+        # file is a dependency of the installed package.
+        'python/pyproject.toml' => ->(text) { ReleasePlan.pyproject_runtime(text) },
+        # gem install never installs development dependencies.
+        'ruby/opentideconstants.gemspec' => ->(text) { text.lines.grep_v(/\badd_development_dependency\b/).join },
+        # Test configurations (testImplementation, testRuntimeOnly, ...) are not in the POM.
+        'kotlin/build.gradle.kts' => ->(text) { text.lines.grep_v(/^\s*(?:test|androidTest)[A-Za-z]*\s*\(/).join }
+    }.freeze
+    CODEOWNERS = '.github/CODEOWNERS'
 
     # Every file that declares the SDK version, from the 0.1.2 release commit (61a6dfd).
     # Each must hold the old version before a bump, and none may hold it after.
@@ -94,26 +111,108 @@ module ReleasePlan
         SHIPPED_FILES.include?(path) || SHIPPED_PREFIXES.any? { |prefix| path.start_with?(prefix) }
     end
 
-    def runtime_package_json(root, revision)
-        output, _, status = Open3.capture3('git', '-C', root, 'show', "#{revision}:#{PACKAGE_JSON}")
-        return nil unless status.success?
-        JSON.parse(output).reject { |key, _| PACKAGE_JSON_NON_RUNTIME.include?(key) }
+    # The value of KEY in a TOML table body: a string, or an array that may span lines.
+    # Brackets inside quoted strings (extras such as "pkg[x]") do not end an array.
+    def toml_value(body, key)
+        start = body =~ /^#{Regexp.escape(key)}\s*=\s*/
+        return nil unless start
+        rest = body[(start + Regexp.last_match(0).length)..]
+        return rest.lines.first.strip unless rest.start_with?('[')
+        depth = 0
+        quote = nil
+        rest.each_char.with_index do |char, index|
+            if quote
+                quote = nil if char == quote
+            elsif char == '"' || char == "'"
+                quote = char
+            elsif char == '['
+                depth += 1
+            elsif char == ']'
+                depth -= 1
+                return rest[0..index].gsub(/\s+/, '') if depth.zero?
+            end
+        end
+        raise Error, "unterminated TOML array for #{key}"
+    end
+
+    def toml_tables(text)
+        tables = Hash.new { |hash, key| hash[key] = +'' }
+        name = ''
+        text.each_line do |line|
+            if (header = line[/^\s*\[([^\[\]]+)\]\s*(?:#.*)?$/, 1])
+                name = header.strip
+            else
+                tables[name] << line unless line.strip.start_with?('#')
+            end
+        end
+        tables
+    end
+
+    def pyproject_runtime(text)
+        tables = toml_tables(text)
+        project = tables['project']
+        {'dependencies' => toml_value(project, 'dependencies'), 'requires-python' => toml_value(project, 'requires-python'),
+         'optional-dependencies' => tables['project.optional-dependencies'].lines.map { |line| line.gsub(/\s+/, '') }.reject(&:empty?)}
+    end
+
+    def runtime_part(root, path, revision)
+        output, _, status = Open3.capture3('git', '-C', root, 'show', "#{revision}:#{path}")
+        status.success? ? MANIFESTS.fetch(path).call(output) : nil
+    end
+
+    def shipped_paths(root, base, head, paths)
+        changed = paths.select { |path| shipped?(path) }
+        changed += paths.select { |path| MANIFESTS.key?(path) && runtime_part(root, path, base) != runtime_part(root, path, head) }
+        changed.sort
     end
 
     # Shipped paths that differ between the tag and head.
     def shipped_changes(root, tag, head)
         paths = git(root, 'diff', '--name-only', '--no-renames', '-z', tag, head, '--').split("\0")
-        changes = paths.select { |path| shipped?(path) }
-        if paths.include?(PACKAGE_JSON) && runtime_package_json(root, tag) != runtime_package_json(root, head)
-            changes << PACKAGE_JSON
-        end
-        changes.sort
+        shipped_paths(root, tag, head, paths)
     end
 
-    def bump_level(root, tag, head)
-        bodies = git(root, 'log', '--format=%B%x00', "#{tag}..#{head}")
-        requested = bodies.scan(TRAILER).flatten.map(&:downcase)
-        requested.max_by { |level| LEVELS.index(level) } || 'patch'
+    def code_owners(root)
+        path = File.join(root, CODEOWNERS)
+        return [] unless File.file?(path)
+        File.readlines(path).reject { |line| line.strip.start_with?('#') }
+            .flat_map { |line| line.scan(%r{(?<![\w/])@([A-Za-z0-9-]+)(?![\w/])}).flatten }.uniq
+    end
+
+    # GitHub's view of a commit: [verified, author login, committer login].
+    def github_commit(sha)
+        output, error, status = Open3.capture3('gh', 'api', "repos/#{ENV.fetch('GITHUB_REPOSITORY')}/commits/#{sha}")
+        raise Error, "cannot read commit #{sha}: #{error.strip}" unless status.success?
+        data = JSON.parse(output)
+        [data.dig('commit', 'verification', 'verified') == true, data.dig('author', 'login'), data.dig('committer', 'login')]
+    end
+
+    # Returns [level, notes]. requested is the dispatch input; trailers count only from
+    # verified, non-merge commits whose author and committer are code owners.
+    def bump_level(root, tag, head, requested: 'patch', owners: code_owners(root), lookup: method(:github_commit))
+        raise Error, "unknown bump level '#{requested}'" unless LEVELS.include?(requested)
+        levels = [requested]
+        notes = []
+        log = git(root, 'log', '--format=%H%x00%P%x00%B%x1e', "#{tag}..#{head}")
+        log.split("\x1e").map(&:strip).reject(&:empty?).each do |entry|
+            sha, parents, body = entry.split("\0", 3)
+            requests = body.to_s.scan(TRAILER).flatten.map(&:downcase)
+            next if requests.empty?
+            short = sha[0, 12]
+            if parents.split.length > 1
+                notes << "ignored Release-Bump in merge commit #{short}: a merge message carries a pull request title"
+                next
+            end
+            verified, author, committer = lookup.call(sha)
+            unless verified && owners.include?(author) && owners.include?(committer)
+                notes << "ignored Release-Bump in #{short}: verified=#{verified} author=#{author.inspect} committer=#{committer.inspect}; " \
+                         "only verified commits by code owners (#{owners.join(', ')}) count"
+                next
+            end
+            notes << "accepted Release-Bump: #{requests.join(', ')} from #{short} (#{author})"
+            levels.concat(requests)
+        end
+        [levels.max_by { |level| LEVELS.index(level) }, notes]
     end
 
     def next_version(version, level)
@@ -126,7 +225,7 @@ module ReleasePlan
         end
     end
 
-    def plan(root, head: 'HEAD', force: false)
+    def plan(root, head: 'HEAD', force: false, requested: 'patch', lookup: method(:github_commit))
         tag = last_tag(root, head)
         released = tag.delete_prefix('v')
         current = git(root, 'show', "#{head}:VERSION").strip
@@ -138,8 +237,8 @@ module ReleasePlan
             return result.merge('action' => 'release', 'version' => current, 'level' => 'none')
         end
         return result.merge('action' => 'none', 'version' => '', 'level' => 'none') if changes.empty? && !force
-        level = bump_level(root, tag, head)
-        result.merge('action' => 'bump', 'version' => next_version(current, level), 'level' => level)
+        level, notes = bump_level(root, tag, head, requested: requested, lookup: lookup)
+        result.merge('action' => 'bump', 'version' => next_version(current, level), 'level' => level, 'bump_notes' => notes)
     end
 
     # The first line of each first-parent commit since the tag that changed a shipped path.
@@ -150,13 +249,18 @@ module ReleasePlan
             parents = git(root, 'rev-list', '--parents', '-n', '1', commit).split.drop(1)
             base = parents.first || tag
             paths = git(root, 'diff', '--name-only', '--no-renames', '-z', base, commit, '--').split("\0")
-            next unless paths.any? { |path| shipped?(path) } ||
-                (paths.include?(PACKAGE_JSON) && runtime_package_json(root, base) != runtime_package_json(root, commit))
+            next if shipped_paths(root, base, commit, paths).empty?
             subject, body = git(root, 'log', '-1', '--format=%s%x00%b', commit).split("\0", 2)
             pull = subject[/\AMerge pull request #(\d+) /, 1]
             title = pull ? body.to_s.lines.map(&:strip).find { |line| !line.empty? } || subject : subject
-            pull ? "- #{title} (##{pull})" : "- #{title}"
+            pull ? "- #{escape_markdown(title)} (##{pull})" : "- #{escape_markdown(title)}"
         end
+    end
+
+    # A pull request title is written by whoever opened the pull request. In a changelog it is
+    # one line of plain text: no links, images, HTML, headings or emphasis.
+    def escape_markdown(text)
+        text.to_s.gsub(/[[:cntrl:]]+/, ' ').strip.gsub(/[\\`*_\[\]<>|~#&]/) { |char| "\\#{char}" }
     end
 
     def bump(root, old, new, lines)
@@ -201,8 +305,14 @@ if $PROGRAM_NAME == __FILE__
         case command
         when 'plan'
             force = ARGV.delete('--force') ? true : false
-            abort 'usage: release_plan.rb plan [--force]' unless ARGV.empty?
-            result = ReleasePlan.plan(root, force: force)
+            requested = 'patch'
+            if (index = ARGV.index('--bump'))
+                requested = ARGV.delete_at(index + 1).to_s
+                ARGV.delete_at(index)
+            end
+            abort 'usage: release_plan.rb plan [--force] [--bump patch|minor|major]' unless ARGV.empty?
+            result = ReleasePlan.plan(root, force: force, requested: requested)
+            result.fetch('bump_notes', []).each { |note| warn(note.start_with?('ignored') ? "::warning::#{note}" : note) }
             puts JSON.pretty_generate(result)
             if (output = ENV['GITHUB_OUTPUT'])
                 File.open(output, 'a') do |file|

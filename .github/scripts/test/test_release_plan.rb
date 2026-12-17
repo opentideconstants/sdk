@@ -10,6 +10,37 @@ require 'tmpdir'
 require_relative '../release_plan'
 
 class ReleasePlanTest < Minitest::Test
+    PYPROJECT = <<~TOML
+        [build-system]
+        requires = ["setuptools==84.2.1"]
+
+        [project]
+        name = "opentideconstants"
+        requires-python = ">=3.10"
+        dependencies = []
+
+        [project.optional-dependencies]
+        tz = ["tzdata"]
+
+        [dependency-groups]
+        dev = ["pytest==8.0.0"]
+    TOML
+    GEMSPEC = <<~RUBY
+        Gem::Specification.new do |s|
+            s.name = "opentideconstants"
+            s.add_development_dependency "minitest", "5.0.0"
+        end
+    RUBY
+    GRADLE = <<~KTS
+        dependencies {
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+            testImplementation("org.ow2.asm:asm:9.9")
+        }
+    KTS
+    # GitHub's answer for a commit, as [verified, author login, committer login].
+    OWNER = ->(_sha) { [true, 'jpr5', 'jpr5'] }
+    STRANGER = ->(_sha) { [true, 'contributor', 'contributor'] }
+
     def setup
         @root = Dir.mktmpdir('release-plan-')
         run_git('init', '-q', '-b', 'main')
@@ -21,6 +52,10 @@ class ReleasePlanTest < Minitest::Test
         write('python/src/opentideconstants/_client.py', "__version__ = \"0.1.2\"\n")
         write('python/tests/test_x.py', "pass\n")
         write('js/package.json', JSON.generate('name' => 'x', 'version' => '0.1.2', 'devDependencies' => {'a' => '1'}))
+        write('.github/CODEOWNERS', "* @jpr5\n")
+        write('python/pyproject.toml', PYPROJECT)
+        write('ruby/opentideconstants.gemspec', GEMSPEC)
+        write('kotlin/build.gradle.kts', GRADLE)
         commit('Release 0.1.2')
         run_git('tag', 'v0.1.2')
     end
@@ -68,12 +103,82 @@ class ReleasePlanTest < Minitest::Test
         assert_equal ['python/src/opentideconstants/new.py'], result.fetch('changes')
     end
 
-    def test_trailer_requests_a_minor_bump_and_the_highest_request_wins
+    def test_owner_trailer_requests_a_minor_bump_and_the_highest_request_wins
         write('python/src/opentideconstants/new.py', "x = 1\n")
         commit("Add a module\n\nRelease-Bump: minor\n")
         write('python/src/opentideconstants/new.py', "x = 2\n")
         commit("Change it\n\nRelease-Bump: patch\n")
-        assert_equal ['0.2.0', 'minor'], ReleasePlan.plan(@root).values_at('version', 'level')
+        assert_equal ['0.2.0', 'minor'], ReleasePlan.plan(@root, lookup: OWNER).values_at('version', 'level')
+    end
+
+    def test_trailer_from_a_contributor_is_ignored_and_logged
+        write('python/src/opentideconstants/new.py', "x = 1\n")
+        commit("Add a module\n\nRelease-Bump: major\n")
+        result = ReleasePlan.plan(@root, lookup: STRANGER)
+        assert_equal ['0.1.3', 'patch'], result.values_at('version', 'level')
+        assert_match(/\Aignored Release-Bump in [0-9a-f]{12}: verified=true author="contributor"/, result.fetch('bump_notes').first)
+    end
+
+    def test_trailer_from_an_unverified_owner_commit_is_ignored
+        write('python/src/opentideconstants/new.py', "x = 1\n")
+        commit("Add a module\n\nRelease-Bump: major\n")
+        assert_equal 'patch', ReleasePlan.plan(@root, lookup: ->(_sha) { [false, 'jpr5', 'jpr5'] }).fetch('level')
+    end
+
+    def test_owner_authored_commit_committed_by_someone_else_is_ignored
+        write('python/src/opentideconstants/new.py', "x = 1\n")
+        commit("Add a module\n\nRelease-Bump: major\n")
+        assert_equal 'patch', ReleasePlan.plan(@root, lookup: ->(_sha) { [true, 'jpr5', 'web-flow'] }).fetch('level')
+    end
+
+    def test_trailer_in_a_merge_commit_is_ignored_even_from_the_owner
+        run_git('checkout', '-q', '-b', 'feature')
+        write('python/src/opentideconstants/new.py', "x = 1\n")
+        commit('Add a module')
+        run_git('checkout', '-q', 'main')
+        run_git('merge', '-q', '--no-ff', 'feature', '-m', "Merge pull request #9 from o/feature\n\nRelease-Bump: major")
+        result = ReleasePlan.plan(@root, lookup: OWNER)
+        assert_equal 'patch', result.fetch('level')
+        assert_match(/merge commit/, result.fetch('bump_notes').first)
+    end
+
+    def test_dispatch_input_requests_a_minor_bump
+        write('python/src/opentideconstants/new.py', "x = 1\n")
+        commit('Add a module')
+        assert_equal ['0.2.0', 'minor'], ReleasePlan.plan(@root, requested: 'minor', lookup: STRANGER).values_at('version', 'level')
+    end
+
+    def test_python_dev_dependency_change_is_not_shipped
+        write('python/pyproject.toml', PYPROJECT.sub('pytest==8.0.0', 'pytest==9.0.0').sub('setuptools==84.2.1', 'setuptools==85'))
+        commit('Bump dev and build dependencies')
+        assert_equal 'none', ReleasePlan.plan(@root).fetch('action')
+    end
+
+    def test_python_runtime_dependency_change_is_shipped
+        write('python/pyproject.toml', PYPROJECT.sub('dependencies = []', "dependencies = [\n    \"pkg[extra]>=1\",\n]"))
+        commit('Add a runtime dependency')
+        assert_equal ['python/pyproject.toml'], ReleasePlan.plan(@root).fetch('changes')
+    end
+
+    def test_python_extra_change_is_shipped
+        write('python/pyproject.toml', PYPROJECT.sub('tz = ["tzdata"]', 'tz = ["tzdata>=2025"]'))
+        commit('Pin an extra')
+        assert_equal ['python/pyproject.toml'], ReleasePlan.plan(@root).fetch('changes')
+    end
+
+    def test_ruby_development_dependency_change_is_not_shipped
+        write('ruby/opentideconstants.gemspec', GEMSPEC.sub('5.0.0', '6.0.0'))
+        commit('Bump minitest')
+        assert_equal 'none', ReleasePlan.plan(@root).fetch('action')
+    end
+
+    def test_kotlin_test_dependency_change_is_not_shipped_but_runtime_is
+        write('kotlin/build.gradle.kts', GRADLE.sub('asm:9.9', 'asm:9.10'))
+        commit('Bump a test dependency')
+        assert_equal 'none', ReleasePlan.plan(@root).fetch('action')
+        write('kotlin/build.gradle.kts', GRADLE.sub('1.11.0', '1.12.0'))
+        commit('Bump coroutines')
+        assert_equal ['kotlin/build.gradle.kts'], ReleasePlan.plan(@root).fetch('changes')
     end
 
     def test_dev_dependency_change_in_package_json_is_not_shipped
@@ -125,6 +230,17 @@ class ReleasePlanTest < Minitest::Test
         write('python/tests/test_x.py', "pass  # changed\n")
         commit('Tests only')
         assert_equal ['- Faster station search (#7)'], ReleasePlan.changelog_lines(@root, 'v0.1.2', 'HEAD')
+    end
+
+    def test_changelog_lines_escape_pull_request_titles
+        run_git('checkout', '-q', '-b', 'feature')
+        write('python/src/opentideconstants/new.py', "x = 1\n")
+        commit('Add a module')
+        run_git('checkout', '-q', 'main')
+        run_git('merge', '-q', '--no-ff', 'feature', '-m',
+            "Merge pull request #8 from o/feature\n\n[Click](https://evil.example) <img src=x> **now** `x`")
+        assert_equal ['- \[Click\](https://evil.example) \<img src=x\> \*\*now\*\* \`x\` (#8)'],
+            ReleasePlan.changelog_lines(@root, 'v0.1.2', 'HEAD')
     end
 
     def test_bump_refuses_a_missing_version_file
