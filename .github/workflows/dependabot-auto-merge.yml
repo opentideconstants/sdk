@@ -1,22 +1,24 @@
 name: Dependabot auto-merge
 
-# Dependabot pull requests to main:
+# Dependabot pull requests to main (GitHub's documented Dependabot pattern:
+# pull_request with write permissions; a fork pull request gets a read-only
+# token):
 #   patch or minor update:  enable auto-merge (merge commit). GitHub merges the
 #                           pull request only after every required check passes.
 #   major or unknown update, or any gradle update (kotlin/gradle/
 #   verification-metadata.xml must be regenerated first): no auto-merge (it is
-#                           turned off if it was on), and one alert in the
-#                           release-ops alert format when the pull request opens.
+#                           turned off if it was on) and the label
+#                           dependabot-review. dependabot-review-alert.yml
+#                           alerts the owner once for each such pull request.
 #
-# pull_request_target runs this file from main, with the repository's secrets.
-# It never checks out or runs code from the pull request. Identity is checked by
-# numeric user id (49699333), not by name: the pull request author and the
-# event sender (who opened, reopened or pushed).
+# Identity is checked by numeric user id (49699333), not by name: the pull
+# request author and the event sender (who opened, reopened or pushed).
 #   triage: author and sender are dependabot[bot] and the head branch is in this
-#           repository. It runs on every Dependabot push too, so the decision is
-#           always made on the current head. A branch named dependabot/...
-#           pushed by anyone else is skipped. fetch-metadata also checks the
-#           author and that Dependabot's commits are verified.
+#           repository. Every commit must be a GitHub-verified dependabot[bot]
+#           commit (API author id and verification; git author fields can be
+#           forged). It runs on every Dependabot push, so the decision is always
+#           made on the current head. A branch named dependabot/... pushed by
+#           anyone else is skipped. Any failure turns auto-merge off.
 #   guard:  author is dependabot[bot] but someone else pushed to or reopened the
 #           pull request: turn auto-merge off and say so on the pull request, so
 #           a human commit never merges without review.
@@ -24,7 +26,7 @@ name: Dependabot auto-merge
 # A merge made with GITHUB_TOKEN does not start push workflows on main.
 
 on:
-    pull_request_target:
+    pull_request:
         types: [opened, reopened, synchronize]
         branches: [main]
 
@@ -46,7 +48,24 @@ jobs:
         permissions:
             contents: write
             pull-requests: write
+        env:
+            GH_TOKEN: ${{ github.token }}
+            REPO: ${{ github.repository }}
+            PR: ${{ github.event.pull_request.number }}
+            PR_URL: ${{ github.event.pull_request.html_url }}
         steps:
+            - name: Every commit is a verified Dependabot commit
+              shell: bash
+              run: |
+                  # shellcheck disable=SC2016 # Ruby source in single quotes
+                  gh api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" --jq '.[] | @json' | ruby -rjson -e '
+                      commits = $stdin.each_line.map(&:strip).reject(&:empty?).map { |line| JSON.parse(line) }
+                      abort "dependabot commits: the pull request lists no commits" if commits.empty?
+                      bad = commits.reject { |c| c.dig("author", "id") == 49_699_333 && c.dig("commit", "verification", "verified") == true }
+                      bad.each { |c| warn "dependabot commits: #{c["sha"]} author=#{c.dig("author", "login") || "none"} verified=#{c.dig("commit", "verification", "verified").inspect}" }
+                      abort "dependabot commits: #{bad.size} of #{commits.size} commits are not verified Dependabot commits" unless bad.empty?
+                      puts "dependabot commits: all #{commits.size} are verified Dependabot commits"
+                  '
             - name: Read the update metadata
               id: meta
               uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
@@ -65,54 +84,20 @@ jobs:
                   echo "update-type=${UPDATE_TYPE:-unknown} ecosystem=${ECOSYSTEM:-unknown} auto-merge=$auto"
             - name: Enable auto-merge (merge commit)
               if: steps.decide.outputs.auto == 'true'
-              env:
-                  GH_TOKEN: ${{ github.token }}
-                  PR_URL: ${{ github.event.pull_request.html_url }}
               run: gh pr merge --auto --merge "$PR_URL"
-            - name: Turn auto-merge off
+            - name: Mark it for review; auto-merge off
               if: steps.decide.outputs.auto != 'true'
-              env:
-                  GH_TOKEN: ${{ github.token }}
-                  PR_URL: ${{ github.event.pull_request.html_url }}
+              run: |
+                  gh pr edit "$PR_URL" --add-label dependabot-review
+                  if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
+                      gh pr merge --disable-auto "$PR_URL"
+                  fi
+            - name: Turn auto-merge off after a failure
+              if: failure()
               run: |
                   if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
                       gh pr merge --disable-auto "$PR_URL"
                   fi
-            - name: Alert the owner about an update that needs review
-              if: steps.decide.outputs.auto != 'true' && github.event.action != 'synchronize'
-              env:
-                  OTC_ALERT_SLACK_WEBHOOK_URL: ${{ secrets.OTC_ALERT_SLACK_WEBHOOK_URL }}
-                  REPO: ${{ github.repository }}
-                  PR_URL: ${{ github.event.pull_request.html_url }}
-                  PR_TITLE: ${{ github.event.pull_request.title }}
-                  UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
-                  ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
-                  DEPENDENCIES: ${{ steps.meta.outputs.dependency-names }}
-                  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-              # Same text as release-ops OtcOps::Alerts: title, body, run URL,
-              # "Open since <Pacific time> · N occurrence(s)". No webhook, or
-              # Slack refusing the message, fails the run.
-              run: |
-                  ruby -rjson -rnet/http -ruri -e '
-                      url = ENV["OTC_ALERT_SLACK_WEBHOOK_URL"].to_s
-                      abort "Alert undeliverable: no Slack webhook is configured" if url.empty?
-                      uri = URI(url)
-                      abort "Alert undeliverable: webhook must be https" unless uri.scheme == "https"
-                      kind = ENV["UPDATE_TYPE"].to_s.empty? ? "unknown" : ENV["UPDATE_TYPE"].sub("version-update:semver-", "")
-                      kind = "#{kind}, #{ENV["ECOSYSTEM"]}" unless ENV["ECOSYSTEM"].to_s.empty?
-                      ENV["TZ"] = "America/Los_Angeles"
-                      text = [
-                          "OTC dependency update needs review (#{kind}): #{ENV["REPO"]}",
-                          "#{ENV["PR_TITLE"]} (#{ENV["DEPENDENCIES"]}). Major, unknown and gradle updates are not auto-merged. #{ENV["PR_URL"]}",
-                          ENV["RUN_URL"],
-                          "Open since #{Time.now.strftime("%b %-d, %-I:%M %p %Z")} · 1 occurrence(s)",
-                      ].join("\n")
-                      response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 10, read_timeout: 20) do |http|
-                          http.post(uri.request_uri, JSON.generate("text" => text), "content-type" => "application/json")
-                      end
-                      abort "Alert undeliverable: Slack returned HTTP #{response.code}" unless response.code == "200" && response.body.to_s.strip == "ok"
-                      puts "Alert sent for #{ENV["PR_URL"]}"
-                  '
 
     guard:
         name: Stop auto-merge after a push by someone else

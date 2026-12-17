@@ -1,0 +1,84 @@
+name: Dependabot review alert
+
+# Once a day, alert the owner once for each open Dependabot pull request that
+# Dependabot auto-merge labelled dependabot-review (a major, unknown or gradle
+# update, which is never auto-merged). The label dependabot-alerted records the
+# alert, so each pull request alerts once. Dependabot pull request runs get no
+# regular secrets, so the alert is sent from here, on main.
+# Text as in release-ops OtcOps::Alerts: title, body, run URL,
+# "Open since <Pacific time> · N occurrence(s)". No webhook, or Slack refusing a
+# message, fails the run and leaves that pull request unlabelled for the next run.
+
+on:
+    schedule:
+        - cron: '17 15 * * *'
+    workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+    group: dependabot-review-alert
+    cancel-in-progress: false
+
+jobs:
+    alert:
+        name: Alert on Dependabot updates that need review
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            issues: write
+            pull-requests: write
+        steps:
+            - name: Alert once per pull request
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  OTC_ALERT_SLACK_WEBHOOK_URL: ${{ secrets.OTC_ALERT_SLACK_WEBHOOK_URL }}
+                  REPO: ${{ github.repository }}
+                  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+              run: |
+                  ruby -rjson -rnet/http -ruri -ropen3 -rtime -e '
+                      def gh(*args)
+                          out, err, status = Open3.capture3("gh", *args)
+                          abort "gh #{args.first(2).join(" ")} failed: #{err.strip}" unless status.success?
+                          out
+                      end
+                      def pacific(time)
+                          ENV["TZ"] = "America/Los_Angeles"
+                          time.localtime.strftime("%b %-d, %-I:%M %p %Z")
+                      end
+                      repo = ENV.fetch("REPO")
+                      prs = JSON.parse(gh("pr", "list", "--repo", repo, "--state", "open", "--author", "app/dependabot", "--label", "dependabot-review", "--limit", "100", "--json", "number,title,url,labels,createdAt"))
+                      due = prs.reject { |pr| pr["labels"].any? { |label| label["name"] == "dependabot-alerted" } }
+                      puts "#{prs.size} open pull request(s) need review; #{due.size} not alerted yet"
+                      exit if due.empty?
+                      url = ENV["OTC_ALERT_SLACK_WEBHOOK_URL"].to_s
+                      abort "Alert undeliverable: no Slack webhook is configured" if url.empty?
+                      uri = URI(url)
+                      abort "Alert undeliverable: webhook must be https" unless uri.scheme == "https"
+                      failed = 0
+                      due.each do |pr|
+                          text = [
+                              "OTC dependency update needs review: #{repo}",
+                              "#{pr["title"]}. Major, unknown and gradle updates are not auto-merged. #{pr["url"]}",
+                              ENV["RUN_URL"],
+                              "Open since #{pacific(Time.iso8601(pr["createdAt"]))} · 1 occurrence(s)",
+                          ].join("\n")
+                          response = begin
+                              Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 10, read_timeout: 20) do |http|
+                                  http.post(uri.request_uri, JSON.generate("text" => text), "content-type" => "application/json")
+                              end
+                          rescue StandardError => error
+                              warn "Alert undeliverable for #{pr["url"]}: #{error.class}"
+                              failed += 1
+                              next
+                          end
+                          unless response.code == "200" && response.body.to_s.strip == "ok"
+                              warn "Alert undeliverable for #{pr["url"]}: Slack returned HTTP #{response.code}"
+                              failed += 1
+                              next
+                          end
+                          gh("pr", "edit", pr["url"], "--add-label", "dependabot-alerted")
+                          puts "Alert sent for #{pr["url"]}"
+                      end
+                      abort "#{failed} alert(s) undeliverable" if failed > 0
+                  '
