@@ -1,0 +1,101 @@
+name: Dependabot auto-merge
+
+# Dependabot pull requests to main:
+#   patch or minor update: enable auto-merge (merge commit). GitHub merges the
+#                          pull request only after every required check passes.
+#   major or unknown:      no auto-merge (it is turned off if it was on), and one
+#                          alert in the release-ops alert format when the pull
+#                          request opens.
+#
+# pull_request_target runs this file from main, with the repository's secrets.
+# It never checks out or runs code from the pull request. The job runs only when
+# the pull request author AND the triggering actor are dependabot[bot], checked
+# by numeric user id (49699333), not by name, and the head branch is in this
+# repository. A branch named dependabot/... pushed by anyone else is skipped.
+# fetch-metadata also checks the author and that Dependabot's commits are
+# verified.
+#
+# A merge made with GITHUB_TOKEN does not start push workflows on main.
+
+on:
+    pull_request_target:
+        types: [opened, reopened, synchronize]
+        branches: [main]
+
+permissions: {}
+
+concurrency:
+    group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+    cancel-in-progress: true
+
+jobs:
+    triage:
+        name: Dependabot triage
+        if: >-
+            github.event.pull_request.user.id == 49699333 &&
+            github.actor_id == 49699333 &&
+            github.event.pull_request.head.repo.full_name == github.repository
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: write
+            pull-requests: write
+        steps:
+            - name: Read the update metadata
+              id: meta
+              uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+            - name: Enable auto-merge (merge commit) for a patch or minor update
+              if: >-
+                  steps.meta.outputs.update-type == 'version-update:semver-patch' ||
+                  steps.meta.outputs.update-type == 'version-update:semver-minor'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  PR_URL: ${{ github.event.pull_request.html_url }}
+              run: gh pr merge --auto --merge "$PR_URL"
+            - name: Turn auto-merge off for a major or unknown update
+              if: >-
+                  steps.meta.outputs.update-type != 'version-update:semver-patch' &&
+                  steps.meta.outputs.update-type != 'version-update:semver-minor'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  PR_URL: ${{ github.event.pull_request.html_url }}
+              run: |
+                  if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
+                      gh pr merge --disable-auto "$PR_URL"
+                  fi
+            - name: Alert the owner about a major or unknown update
+              if: >-
+                  github.event.action != 'synchronize' &&
+                  steps.meta.outputs.update-type != 'version-update:semver-patch' &&
+                  steps.meta.outputs.update-type != 'version-update:semver-minor'
+              env:
+                  OTC_ALERT_SLACK_WEBHOOK_URL: ${{ secrets.OTC_ALERT_SLACK_WEBHOOK_URL }}
+                  REPO: ${{ github.repository }}
+                  PR_URL: ${{ github.event.pull_request.html_url }}
+                  PR_TITLE: ${{ github.event.pull_request.title }}
+                  UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+                  DEPENDENCIES: ${{ steps.meta.outputs.dependency-names }}
+                  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+              # Same text as release-ops OtcOps::Alerts: title, body, run URL,
+              # "Open since <Pacific time> · N occurrence(s)". No webhook, or
+              # Slack refusing the message, fails the run.
+              run: |
+                  ruby -rjson -rnet/http -ruri -e '
+                      url = ENV["OTC_ALERT_SLACK_WEBHOOK_URL"].to_s
+                      abort "Alert undeliverable: no Slack webhook is configured" if url.empty?
+                      uri = URI(url)
+                      abort "Alert undeliverable: webhook must be https" unless uri.scheme == "https"
+                      kind = ENV["UPDATE_TYPE"].to_s.empty? ? "unknown" : ENV["UPDATE_TYPE"].sub("version-update:semver-", "")
+                      ENV["TZ"] = "America/Los_Angeles"
+                      text = [
+                          "OTC dependency update needs review (#{kind}): #{ENV["REPO"]}",
+                          "#{ENV["PR_TITLE"]} (#{ENV["DEPENDENCIES"]}). Dependabot does not auto-merge major or unknown updates. #{ENV["PR_URL"]}",
+                          ENV["RUN_URL"],
+                          "Open since #{Time.now.strftime("%b %-d, %-I:%M %p %Z")} · 1 occurrence(s)",
+                      ].join("\n")
+                      response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 10, read_timeout: 20) do |http|
+                          http.post(uri.request_uri, JSON.generate("text" => text), "content-type" => "application/json")
+                      end
+                      abort "Alert undeliverable: Slack returned HTTP #{response.code}" unless response.code == "200" && response.body.to_s.strip == "ok"
+                      puts "Alert sent for #{ENV["PR_URL"]}"
+                  '
