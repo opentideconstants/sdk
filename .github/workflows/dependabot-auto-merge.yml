@@ -15,10 +15,11 @@ name: Dependabot auto-merge
 # request author and the event sender (who opened, reopened or pushed).
 #   triage: author and sender are dependabot[bot] and the head branch is in this
 #           repository. Every commit must be a GitHub-verified dependabot[bot]
-#           commit (API author id and verification; git author fields can be
-#           forged). It runs on every Dependabot push, so the decision is always
-#           made on the current head. A branch named dependabot/... pushed by
-#           anyone else is skipped. Any failure turns auto-merge off.
+#           commit committed by GitHub (API author id 49699333, committer id
+#           19864447 web-flow, and verification; git author fields and a signed
+#           noreply email can be forged). It runs on every Dependabot push, so the
+#           decision is always made on the current head. A branch named
+#           dependabot/... pushed by anyone else is skipped. Any failure turns auto-merge off.
 #   guard:  author is dependabot[bot] but someone else pushed to or reopened the
 #           pull request: turn auto-merge off and say so on the pull request, so
 #           a human commit never merges without review.
@@ -61,8 +62,8 @@ jobs:
                   gh api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" --jq '.[] | @json' | ruby -rjson -e '
                       commits = $stdin.each_line.map(&:strip).reject(&:empty?).map { |line| JSON.parse(line) }
                       abort "dependabot commits: the pull request lists no commits" if commits.empty?
-                      bad = commits.reject { |c| c.dig("author", "id") == 49_699_333 && c.dig("commit", "verification", "verified") == true }
-                      bad.each { |c| warn "dependabot commits: #{c["sha"]} author=#{c.dig("author", "login") || "none"} verified=#{c.dig("commit", "verification", "verified").inspect}" }
+                      bad = commits.reject { |c| c.dig("author", "id") == 49_699_333 && c.dig("committer", "id") == 19_864_447 && c.dig("commit", "verification", "verified") == true }
+                      bad.each { |c| warn "dependabot commits: #{c["sha"]} author=#{c.dig("author", "login") || "none"} committer=#{c.dig("committer", "login") || "none"} verified=#{c.dig("commit", "verification", "verified").inspect}" }
                       abort "dependabot commits: #{bad.size} of #{commits.size} commits are not verified Dependabot commits" unless bad.empty?
                       puts "dependabot commits: all #{commits.size} are verified Dependabot commits"
                   '
