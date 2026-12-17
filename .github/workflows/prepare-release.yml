@@ -129,8 +129,18 @@ jobs:
                   end
               end
           end
+          # Each environment must allow the default branch and nothing else: a real release
+          # takes its workflow file from the branch it runs on.
+          %w[pypi release release-tag].each do |name|
+              next unless environments[name]
+              output, error, status = Open3.capture3('gh', 'api', "repos/#{ENV.fetch('GITHUB_REPOSITORY')}/environments/#{name}/deployment-branch-policies")
+              abort "cannot read #{name} branch rules: #{error.strip}" unless status.success?
+              policies = JSON.parse(output).fetch('branch_policies').map { |policy| "#{policy.fetch('type', 'branch')}:#{policy.fetch('name')}" }
+              custom = environments[name].dig('deployment_branch_policy', 'custom_branch_policies')
+              problems << "#{name} must allow only branch main, not #{policies.inspect} (custom=#{custom.inspect})" unless custom == true && policies == ['branch:main']
+          end
           abort problems.join("\n") unless problems.empty?
-          puts 'pypi, release and release-tag: branch rules only, no reviewer or wait timer'
+          puts 'pypi, release and release-tag: only branch main, no reviewer or wait timer'
           RUBY
       - name: Release script tests
         run: for test in .github/scripts/test/test_*.rb; do ruby "$test"; done
@@ -191,7 +201,7 @@ jobs:
           [ "$DRY_RUN" != true ] || find+=(--include-dry-runs)
           earlier=$(ruby .github/scripts/release_auto.rb "${find[@]}")
           if [ -n "$earlier" ]; then
-            url=$(ruby .github/scripts/release_auto.rb recover "$earlier" "$DRY_RUN")
+            url=$(ruby .github/scripts/release_auto.rb recover "$earlier" "$DRY_RUN" "$GITHUB_REF_NAME")
             echo "Finishing release $VERSION from run $earlier: $url (dry_run $DRY_RUN)" | tee -a "$GITHUB_STEP_SUMMARY"
           else
             url=$(ruby .github/scripts/release_auto.rb dispatch "$GITHUB_REF_NAME" "$GITHUB_SHA" "$VERSION" "$DRY_RUN")
@@ -202,7 +212,7 @@ jobs:
         env:
           RECOVER_RUN: ${{ inputs.recover_run }}
         run: |
-          url=$(ruby .github/scripts/release_auto.rb recover "$RECOVER_RUN" "$DRY_RUN")
+          url=$(ruby .github/scripts/release_auto.rb recover "$RECOVER_RUN" "$DRY_RUN" "$GITHUB_REF_NAME")
           echo "Finishing the release of run $RECOVER_RUN: $url (dry_run $DRY_RUN)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Bump every version declaration
         if: env.ACTION == 'bump'

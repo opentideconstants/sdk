@@ -2,7 +2,7 @@
 
 # Sends one Slack message about a failed release run, in the release-ops alert format:
 # title, body, run URL, then "Open since <Pacific time> · N occurrence(s)".
-# The workflows run it only for a real release on main or release/VERSION, never for a
+# The workflows run it only for a real release on main, never for a
 # branch or a dry run. With no webhook, or when Slack refuses the message, it fails, so the
 # run's own failure notice still reaches the owner.
 # Usage: ruby .github/scripts/alert.rb

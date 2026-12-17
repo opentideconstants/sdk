@@ -31,12 +31,11 @@
 #   find    VERSION [--include-dry-runs]
 #           Prints the ID of the latest finished release.yml run that built VERSION (its build
 #           job succeeded) and was a real run, or nothing. --include-dry-runs also accepts dry runs.
-#   recover RUN_ID DRY_RUN
-#           Finishes a partly published release: dispatches release.yml on the commit that RUN_ID
-#           built, with packages_run_id=RUN_ID, so the same bytes are reused; each publish job then
-#           skips a registry that already has those bytes and publishes the rest. The ref is
-#           release/VERSION (dry run: release/dry-run-<this run>), created at that commit; for a
-#           real run the commit must already be on the default branch.
+#   recover RUN_ID DRY_RUN REF
+#           Finishes a partly published release: dispatches release.yml on REF (a real run: the
+#           default branch, so the workflow file always comes from it) with commit=<the commit
+#           RUN_ID built> and packages_run_id=RUN_ID, so the same bytes are reused; each publish
+#           job then skips a registry that already has those bytes and publishes the rest.
 #   sweep   DAYS
 #           Deletes release/dry-run-* branches whose tip is older than DAYS days.
 require 'base64'
@@ -45,6 +44,7 @@ require 'open3'
 require 'tempfile'
 require 'time'
 require_relative 'read_run'
+require_relative 'release_guard'
 
 module ReleaseAuto
     # The checks that branch protection on main requires.
@@ -251,42 +251,33 @@ module ReleaseAuto
             id = run.fetch('id')
             next unless build_succeeded?(id)
             next unless include_dry_runs || real_run?(id)
-            next unless version_at(run.fetch('head_sha')) == version
+            next unless version_at(ReleaseGuard.subject_of(run)) == version
             return id
         end
         nil
     end
 
-    def recover(run_id, dry_run)
+    def recover(run_id, dry_run, ref)
         run, error = ReadRun.call(repo, run_id)
         abort "cannot read run #{run_id}: #{error}" unless run
         abort "run #{run_id} is #{run.fetch('path')}, not release.yml" unless run.fetch('path') == '.github/workflows/release.yml'
         abort "run #{run_id} is not finished" unless run.fetch('status') == 'completed'
         abort "run #{run_id} has no successful build to reuse" unless build_succeeded?(run_id)
-        sha = run.fetch('head_sha')
-        version = version_at(sha)
+        subject = ReleaseGuard.subject_of(run)
+        version = version_at(subject)
         default = default_branch
-        branch = dry_run ? "release/dry-run-#{ENV.fetch('GITHUB_RUN_ID')}" : "release/#{version}"
-        unless dry_run
-            status = api("repos/#{repo}/compare/#{sha}...#{default}").fetch('status')
-            abort "#{sha} is not on #{default} (compare status #{status})" unless %w[identical ahead].include?(status)
-        end
-        existing = api("repos/#{repo}/git/ref/heads/#{branch}", allow_failure: true)
-        if existing
-            at = existing.fetch('object').fetch('sha')
-            abort "#{branch} exists at #{at}, not #{sha}" unless at == sha
-        else
-            api('--method', 'POST', "repos/#{repo}/git/refs", body: JSON.generate('ref' => "refs/heads/#{branch}", 'sha' => sha))
-        end
-        warn "recovering #{version} from run #{run_id}: #{branch} at #{sha}, packages_run_id=#{run_id}"
-        body = JSON.generate('ref' => branch, 'return_run_details' => true,
-            'inputs' => {'version' => version, 'dry_run' => dry_run.to_s, 'packages_run_id' => run_id.to_s})
+        abort "a real release runs only from #{default}, not #{ref}" unless dry_run || ref == default
+        status = api("repos/#{repo}/compare/#{subject}...#{default}").fetch('status')
+        abort "#{subject} is not on #{default} (compare status #{status})" unless dry_run || %w[identical ahead].include?(status)
+        warn "recovering #{version} from run #{run_id}: release.yml on #{ref} with commit=#{subject}, packages_run_id=#{run_id}"
+        body = JSON.generate('ref' => ref, 'return_run_details' => true,
+            'inputs' => {'version' => version, 'dry_run' => dry_run.to_s, 'commit' => subject, 'packages_run_id' => run_id.to_s})
         result = api('--method', 'POST', "repos/#{repo}/actions/workflows/release.yml/dispatches", body: body)
         id = result&.fetch('workflow_run_id', nil)
         abort 'dispatch of release.yml returned no run ID' unless id.is_a?(Integer)
         started, error = ReadRun.call(repo, id)
         abort "cannot read run #{id}: #{error}" unless started
-        abort "release run #{id} is on #{started.fetch('head_sha')}, not #{sha}" unless started.fetch('head_sha') == sha
+        abort "release run #{id} releases #{ReleaseGuard.subject_of(started)}, not #{subject}" unless ReleaseGuard.subject_of(started) == subject
         started.fetch('html_url')
     end
 
@@ -315,7 +306,7 @@ if $PROGRAM_NAME == __FILE__
     in ['checks', 3] then ReleaseAuto.checks(*ARGV)
     in ['find', 1] then puts ReleaseAuto.find(ARGV[0], false)
     in ['find', 2] if ARGV[1] == '--include-dry-runs' then puts ReleaseAuto.find(ARGV[0], true)
-    in ['recover', 2] then puts ReleaseAuto.recover(Integer(ARGV[0], 10), flag.call(ARGV[1]))
+    in ['recover', 3] then puts ReleaseAuto.recover(Integer(ARGV[0], 10), flag.call(ARGV[1]), ARGV[2])
     in ['finish', 3] then puts ReleaseAuto.finish(Integer(ARGV[0], 10), ARGV[1], flag.call(ARGV[2]))
     in ['dispatch', 4] then puts ReleaseAuto.dispatch(ARGV[0], ARGV[1], ARGV[2], flag.call(ARGV[3]))
     in ['cleanup', 1] then ReleaseAuto.cleanup(ARGV[0], nil)

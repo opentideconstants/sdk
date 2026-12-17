@@ -119,6 +119,25 @@ class ReleasePlanTest < Minitest::Test
         assert_match(/\Aignored Release-Bump in [0-9a-f]{12}: verified=true author="contributor"/, result.fetch('bump_notes').first)
     end
 
+    def test_owners_come_from_the_last_tag_not_from_head
+        write('.github/CODEOWNERS', "* @jpr5 @contributor\n")
+        write('python/src/opentideconstants/new.py', "x = 1\n")
+        commit("Make myself an owner\n\nRelease-Bump: major\n")
+        result = ReleasePlan.plan(@root, lookup: STRANGER)
+        assert_equal 'patch', result.fetch('level')
+        assert_match(/code owners \(jpr5\) count/, result.fetch('bump_notes').first)
+    end
+
+    def test_a_tag_without_codeowners_has_no_owners
+        run_git('rm', '-q', '.github/CODEOWNERS')
+        commit('Drop owners')
+        run_git('tag', 'v0.1.3')
+        write('VERSION', "0.1.3\n")
+        write('python/src/opentideconstants/new.py', "x = 1\n")
+        commit("Change\n\nRelease-Bump: minor\n")
+        assert_equal [], ReleasePlan.code_owners(@root, 'v0.1.3')
+    end
+
     def test_trailer_from_an_unverified_owner_commit_is_ignored
         write('python/src/opentideconstants/new.py', "x = 1\n")
         commit("Add a module\n\nRelease-Bump: major\n")

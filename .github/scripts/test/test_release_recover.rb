@@ -17,12 +17,11 @@ class ReleaseRecoverTest < Minitest::Test
     # A fixture GitHub: answers the calls release_auto.rb makes and records the writes.
     class FakeGitHub
         attr_reader :writes
-        attr_accessor :compare_status, :existing_ref
+        attr_accessor :compare_status
 
         def initialize
             @writes = []
             @compare_status = 'ahead'
-            @existing_ref = nil
             @runs = {
                 300 => {sha: NEW, build: 'success', publish: 'success'},
                 200 => {sha: DRY, build: 'success', publish: 'skipped'},
@@ -34,7 +33,8 @@ class ReleaseRecoverTest < Minitest::Test
 
         def run(id)
             fixture = @runs.fetch(id)
-            {'id' => id, 'path' => '.github/workflows/release.yml', 'status' => 'completed', 'head_sha' => fixture[:sha],
+            {'id' => id, 'path' => '.github/workflows/release.yml', 'status' => 'completed', 'head_sha' => fixture[:head] || fixture[:sha],
+             'display_title' => fixture[:title] || 'Five-library release gate',
              'html_url' => "https://github.com/#{REPO}/actions/runs/#{id}"}
         end
 
@@ -54,14 +54,10 @@ class ReleaseRecoverTest < Minitest::Test
                 {'default_branch' => 'main'}
             in ['GET', %r{/compare/}]
                 {'status' => compare_status}
-            in ['GET', %r{/git/ref/heads/}]
-                existing_ref ? {'object' => {'sha' => existing_ref}} : (allow_failure ? nil : raise('ref missing'))
-            in ['POST', %r{/git/refs\z}]
-                @writes << [:ref, JSON.parse(body)]
-                {}
             in ['POST', %r{/release\.yml/dispatches\z}]
                 @writes << [:dispatch, JSON.parse(body)]
-                @runs[400] = {sha: JSON.parse(body).dig('inputs', 'packages_run_id') == '100' ? OLD : NEW, build: 'success', publish: 'skipped'}
+                commit = JSON.parse(body).dig('inputs', 'commit')
+                @runs[400] = {sha: commit, head: 'e' * 40, title: "Release x of #{commit}", build: 'success', publish: 'skipped'}
                 {'workflow_run_id' => 400}
             end
         end
@@ -95,42 +91,41 @@ class ReleaseRecoverTest < Minitest::Test
         assert_nil ReleaseAuto.find('0.2.0', false)
     end
 
-    def test_real_recover_reuses_the_packages_on_the_original_commit_through_release_version
-        url = ReleaseAuto.recover(100, false)
+    def test_real_recover_dispatches_on_main_with_the_original_commit_and_packages
+        url = ReleaseAuto.recover(100, false, 'main')
         assert_equal "https://github.com/#{REPO}/actions/runs/400", url
-        assert_equal [[:ref, {'ref' => 'refs/heads/release/0.1.3', 'sha' => OLD}],
-                      [:dispatch, {'ref' => 'release/0.1.3', 'return_run_details' => true,
-                                   'inputs' => {'version' => '0.1.3', 'dry_run' => 'false', 'packages_run_id' => '100'}}]],
+        assert_equal [[:dispatch, {'ref' => 'main', 'return_run_details' => true,
+                                   'inputs' => {'version' => '0.1.3', 'dry_run' => 'false', 'commit' => OLD, 'packages_run_id' => '100'}}]],
                      @github.writes
     end
 
-    def test_dry_run_recover_uses_a_dry_run_branch
-        ReleaseAuto.recover(100, true)
-        assert_equal 'refs/heads/release/dry-run-777', @github.writes.first.last.fetch('ref')
+    def test_real_recover_never_runs_from_another_branch
+        assert_raises(SystemExit) { capture_io { ReleaseAuto.recover(100, false, 'release/0.1.3') } }
+        assert_empty @github.writes
+    end
+
+    def test_dry_run_recover_runs_on_the_given_branch
+        ReleaseAuto.recover(100, true, 'autopilot/b8-sdk-release')
+        assert_equal 'autopilot/b8-sdk-release', @github.writes.last.last.fetch('ref')
         assert_equal 'true', @github.writes.last.last.dig('inputs', 'dry_run')
     end
 
     def test_real_recover_refuses_a_commit_that_is_not_on_main
         @github.compare_status = 'diverged'
-        error = assert_raises(SystemExit) { capture_io { ReleaseAuto.recover(100, false) } }
+        error = assert_raises(SystemExit) { capture_io { ReleaseAuto.recover(100, false, 'main') } }
         refute error.success?
         assert_empty @github.writes
     end
 
-    def test_recover_reuses_an_existing_ref_at_the_same_commit
-        @github.existing_ref = OLD
-        ReleaseAuto.recover(100, false)
-        assert_equal [:dispatch], @github.writes.map(&:first)
-    end
-
-    def test_recover_refuses_an_existing_ref_at_another_commit
-        @github.existing_ref = 'd' * 40
-        assert_raises(SystemExit) { capture_io { ReleaseAuto.recover(100, false) } }
-        assert_empty @github.writes
+    def test_recovering_a_recovery_keeps_the_original_commit
+        ReleaseAuto.recover(100, false, 'main')
+        @github.writes.clear
+        ReleaseAuto.recover(400, false, 'main')
+        assert_equal OLD, @github.writes.last.last.dig('inputs', 'commit')
     end
 
     def test_recover_refuses_a_run_whose_build_failed
-        assert_raises(SystemExit) { capture_io { ReleaseAuto.recover(150, false) } }
+        assert_raises(SystemExit) { capture_io { ReleaseAuto.recover(150, false, 'main') } }
         assert_empty @github.writes
     end
 end

@@ -10,8 +10,9 @@
 # Version rule: the next patch version of the last tag. Only two things can ask for more:
 # the dispatch input (--bump minor|major), or a trailer line "Release-Bump: minor|major" in a
 # commit since the tag that GitHub reports as verified and whose author and committer are
-# both code owners (.github/CODEOWNERS). Merge commits never count: their message carries a
-# pull request title that anyone can write. Every other trailer is ignored, and logged.
+# both code owners in .github/CODEOWNERS as of the last release tag. Merge commits never
+# count: their message carries a pull request title that anyone can write. Every other
+# trailer is ignored, and logged.
 # The highest accepted request wins. If VERSION is already above the last tag (a release
 # commit merged, but not yet released), that version is released as it is, with no bump.
 #
@@ -172,10 +173,12 @@ module ReleasePlan
         shipped_paths(root, tag, head, paths)
     end
 
-    def code_owners(root)
-        path = File.join(root, CODEOWNERS)
-        return [] unless File.file?(path)
-        File.readlines(path).reject { |line| line.strip.start_with?('#') }
+    # The code owners as of the last release tag: a change since the tag cannot name its own
+    # author an owner. A tag without the file has no owners, so no trailer counts.
+    def code_owners(root, tag)
+        output, _, status = Open3.capture3('git', '-C', root, 'show', "#{tag}:#{CODEOWNERS}")
+        return [] unless status.success?
+        output.lines.reject { |line| line.strip.start_with?('#') }
             .flat_map { |line| line.scan(%r{(?<![\w/])@([A-Za-z0-9-]+)(?![\w/])}).flatten }.uniq
     end
 
@@ -189,7 +192,7 @@ module ReleasePlan
 
     # Returns [level, notes]. requested is the dispatch input; trailers count only from
     # verified, non-merge commits whose author and committer are code owners.
-    def bump_level(root, tag, head, requested: 'patch', owners: code_owners(root), lookup: method(:github_commit))
+    def bump_level(root, tag, head, requested: 'patch', owners: code_owners(root, tag), lookup: method(:github_commit))
         raise Error, "unknown bump level '#{requested}'" unless LEVELS.include?(requested)
         levels = [requested]
         notes = []
