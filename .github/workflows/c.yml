@@ -65,7 +65,7 @@ jobs:
         run: command -v gcc-12 || (sudo apt-get update && sudo apt-get install -y gcc-12)
       - run: cmake -S c -B c/build -DOTC_BUILD_TESTS=ON -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
       - run: cmake --build c/build --parallel 1
-      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with: { ruby-version: "3.3" }
       - run: ruby c/tests/materialize_vectors.rb c/build/native-vectors
       - run: ctest --test-dir c/build --output-on-failure
@@ -103,7 +103,7 @@ jobs:
       # The library, c/tests and the runner, all with warnings as errors
       - name: Build
         run: cmake --build c/build --config Debug --parallel 1
-      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with: { ruby-version: "3.3" }
       - name: Authenticated native vector input (Ruby; no production publication)
         run: ruby c/tests/materialize_vectors.rb "${{ runner.temp }}/otc-native-vectors"
@@ -171,7 +171,7 @@ jobs:
         env:
           OTC_C_PROXY_RUNNER: ${{ matrix.runner }}
         run: python c/tests/test_proxy_ca.py -v
-      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with: { ruby-version: "3.3" }
       - name: Authenticated native vector input (Ruby; no production publication)
         run: ruby c/tests/materialize_vectors.rb "${{ runner.temp }}/otc-native-vectors"
@@ -211,7 +211,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: cmake -S c -B c/build -DOTC_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug -DOTC_WITH_PREDICT=${{ matrix.predict }} -DOTC_WITH_LOCALTIME=OFF -DOTC_BUILD_RUNNER=ON
       - run: cmake --build c/build --parallel 1
-      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1.327.0
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with: { ruby-version: "3.3" }
       - name: Authenticated native vector input
         run: ruby c/tests/materialize_vectors.rb "${{ runner.temp }}/otc-native-vectors"
