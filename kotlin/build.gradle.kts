@@ -6,9 +6,9 @@ import com.vanniktech.maven.publish.KotlinJvm
 import com.vanniktech.maven.publish.SourcesJar
 
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     id("com.vanniktech.maven.publish") version "0.37.0"
-    id("com.android.application") version "9.5.1" apply false
+    id("com.android.application") version "9.5.3" apply false
 }
 
 group = "org.opentideconstants"
@@ -104,8 +104,8 @@ publishing {
 
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
-    testImplementation("org.codehaus.mojo:animal-sniffer:1.24@jar")
-    testImplementation("org.ow2.asm:asm:9.9")
+    testImplementation("org.codehaus.mojo:animal-sniffer:1.29.2@jar")
+    testImplementation("org.ow2.asm:asm:9.11.1")
 }
 
 // These fixtures are standalone main programs until the JUnit migration.
