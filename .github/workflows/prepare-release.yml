@@ -40,6 +40,16 @@ name: Prepare and start a release
         description: Automatic dry runs only. Plan a release even when nothing shipped changed
         type: boolean
         default: false
+      bump:
+        description: Automatic releases only. Smallest version bump; a verified code-owner Release-Bump trailer can raise it
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      recover_run:
+        description: Dry runs only. Rehearse finishing a partly published release from this release.yml run ID
+        type: string
+        required: false
+        default: ''
 
 concurrency:
   group: prepare-release
@@ -80,12 +90,17 @@ jobs:
           EVENT: ${{ github.event_name }}
           DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || inputs.dry_run }}
           FORCE: ${{ github.event_name != 'schedule' && inputs.force || false }}
+          RECOVER_RUN: ${{ github.event_name != 'schedule' && inputs.recover_run || '' }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           [[ "$DRY_RUN" == true || "$DRY_RUN" == false ]] || { echo "::error::dry_run '$DRY_RUN' is not true or false"; exit 1; }
           if [ "$FORCE" = true ] && [ "$DRY_RUN" != true ]; then
             echo "::error::force is for dry runs only"
             exit 1
+          fi
+          if [ -n "$RECOVER_RUN" ]; then
+            [[ "$RECOVER_RUN" =~ ^[1-9][0-9]*$ ]] || { echo "::error::recover_run must be a run ID"; exit 1; }
+            [ "$DRY_RUN" = true ] || { echo "::error::recover_run is for dry runs only; a real run finds the earlier release run itself"; exit 1; }
           fi
           if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
             echo "::error::a real release runs only from $DEFAULT_BRANCH, not $GITHUB_REF"
@@ -117,21 +132,29 @@ jobs:
           abort problems.join("\n") unless problems.empty?
           puts 'pypi, release and release-tag: branch rules only, no reviewer or wait timer'
           RUBY
-      - name: Release planner tests
-        run: ruby .github/scripts/test/test_release_plan.rb
+      - name: Release script tests
+        run: for test in .github/scripts/test/test_*.rb; do ruby "$test"; done
       - name: Plan
         id: plan
         env:
           FORCE: ${{ github.event_name != 'schedule' && inputs.force || false }}
+          BUMP: ${{ github.event_name != 'schedule' && inputs.bump || 'patch' }}
+          RECOVER_RUN: ${{ github.event_name != 'schedule' && inputs.recover_run || '' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          args=(plan)
+          if [ -n "$RECOVER_RUN" ]; then
+            echo "Rehearse finishing a partly published release from release.yml run $RECOVER_RUN" | tee -a "$GITHUB_STEP_SUMMARY"
+            printf 'action=recover\nversion=\nlast_tag=\ncurrent=\nlevel=none\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          args=(plan --bump "$BUMP")
           [ "$FORCE" != true ] || args+=(--force)
           ruby .github/scripts/release_plan.rb "${args[@]}"
 
   autorelease:
     name: Commit the version bump through a pull request, then start the release
     needs: plan
-    if: needs.plan.outputs.action == 'bump' || needs.plan.outputs.action == 'release'
+    if: contains(fromJSON('["bump", "release", "recover"]'), needs.plan.outputs.action)
     runs-on: ubuntu-24.04
     # The six required pull request checks take about 20 to 40 minutes; allow for queueing.
     timeout-minutes: 150
@@ -158,11 +181,29 @@ jobs:
         with: { ruby-version: '3.4' }
       - name: Delete stale dry-run branches
         run: ruby .github/scripts/release_auto.rb sweep 3
-      - name: VERSION is already ahead of the last tag; release it as it is
+      # VERSION is ahead of the last tag: the release commit is merged but not tagged. If an
+      # earlier release.yml run built this version, part of it may be published already: finish
+      # that run on its own commit with its own packages. Otherwise start the release here.
+      - name: VERSION is already ahead of the last tag; finish or start its release
         if: env.ACTION == 'release'
         run: |
-          url=$(ruby .github/scripts/release_auto.rb dispatch "$GITHUB_REF_NAME" "$GITHUB_SHA" "$VERSION" "$DRY_RUN")
-          echo "Release run: $url (version $VERSION, dry_run $DRY_RUN)" | tee -a "$GITHUB_STEP_SUMMARY"
+          find=(find "$VERSION")
+          [ "$DRY_RUN" != true ] || find+=(--include-dry-runs)
+          earlier=$(ruby .github/scripts/release_auto.rb "${find[@]}")
+          if [ -n "$earlier" ]; then
+            url=$(ruby .github/scripts/release_auto.rb recover "$earlier" "$DRY_RUN")
+            echo "Finishing release $VERSION from run $earlier: $url (dry_run $DRY_RUN)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            url=$(ruby .github/scripts/release_auto.rb dispatch "$GITHUB_REF_NAME" "$GITHUB_SHA" "$VERSION" "$DRY_RUN")
+            echo "Release run: $url (version $VERSION, dry_run $DRY_RUN)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Rehearse finishing a partly published release
+        if: env.ACTION == 'recover'
+        env:
+          RECOVER_RUN: ${{ inputs.recover_run }}
+        run: |
+          url=$(ruby .github/scripts/release_auto.rb recover "$RECOVER_RUN" "$DRY_RUN")
+          echo "Finishing the release of run $RECOVER_RUN: $url (dry_run $DRY_RUN)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Bump every version declaration
         if: env.ACTION == 'bump'
         run: |
@@ -193,7 +234,7 @@ jobs:
           } > "$RUNNER_TEMP/pr-body.md"
           number=$(ruby .github/scripts/release_auto.rb pr "$branch" "$title" "$RUNNER_TEMP/pr-body.md")
           echo "number=$number" >> "$GITHUB_OUTPUT"
-          ruby .github/scripts/release_auto.rb checks "$sha" 120
+          ruby .github/scripts/release_auto.rb checks "$branch" "$sha" 120
       - name: Merge the pull request (dry run, close it), then start the release
         if: env.ACTION == 'bump'
         env:
@@ -425,3 +466,24 @@ jobs:
               file.puts("Release run: #{run.fetch('html_url')} (version #{version}, dry_run #{dry_run}, commit #{subject})")
           end
           RUBY
+
+  # One Slack message when a real release run fails. Never for a dry run or a branch run.
+  alert:
+    name: Alert the owner about a failed release run
+    needs: [plan, autorelease, dispatch-producers, wait-for-producers, cancel-producers, dispatch-release]
+    if: ${{ failure() && !inputs.dry_run && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Send the alert
+        env:
+          OTC_ALERT_SLACK_WEBHOOK_URL: ${{ secrets.OTC_ALERT_SLACK_WEBHOOK_URL }}
+          NEEDS: ${{ toJSON(needs) }}
+          RELEASE_VERSION: ${{ inputs.version || needs.plan.outputs.version }}
+        run: ruby .github/scripts/alert.rb

@@ -11,10 +11,11 @@
 #           new commit has exactly the local tree. Prints the commit SHA.
 #   pr      BRANCH TITLE BODY_FILE
 #           Opens a pull request from BRANCH into the default branch. Prints its number.
-#   checks  SHA MINUTES
+#   checks  BRANCH SHA MINUTES
 #           The pull request workflows of a pull request that GITHUB_TOKEN opened wait for
-#           approval. This approves the pull request runs on SHA and waits until every required
-#           check on SHA has succeeded, for at most MINUTES.
+#           approval. This approves the pull request runs on SHA from BRANCH of this repository
+#           (never a fork, never another branch) and waits until every required check on SHA has
+#           succeeded, for at most MINUTES.
 #   finish  PR SHA DRY_RUN
 #           Waits until GitHub reports the pull request mergeable with every rule met: "clean",
 #           or "unstable" (only a check that main does not require is pending or failed).
@@ -27,6 +28,15 @@
 #   cleanup BRANCH [PR]
 #           After a failed or cancelled run: closes PR if it is still open and deletes BRANCH, so
 #           the next scheduled run can start again.
+#   find    VERSION [--include-dry-runs]
+#           Prints the ID of the latest finished release.yml run that built VERSION (its build
+#           job succeeded) and was a real run, or nothing. --include-dry-runs also accepts dry runs.
+#   recover RUN_ID DRY_RUN
+#           Finishes a partly published release: dispatches release.yml on the commit that RUN_ID
+#           built, with packages_run_id=RUN_ID, so the same bytes are reused; each publish job then
+#           skips a registry that already has those bytes and publishes the rest. The ref is
+#           release/VERSION (dry run: release/dry-run-<this run>), created at that commit; for a
+#           real run the commit must already be on the default branch.
 #   sweep   DAYS
 #           Deletes release/dry-run-* branches whose tip is older than DAYS days.
 require 'base64'
@@ -109,7 +119,12 @@ module ReleaseAuto
         number
     end
 
-    def checks(sha, minutes)
+    def approvable?(run, branch, sha)
+        run.fetch('conclusion') == 'action_required' && run.fetch('head_sha') == sha &&
+            run.dig('head_repository', 'full_name') == repo && run.fetch('head_branch') == branch
+    end
+
+    def checks(branch, sha, minutes)
         deadline = Time.now + Integer(minutes, 10) * 60
         approved = []
         loop do
@@ -118,8 +133,12 @@ module ReleaseAuto
             # request stays blocked. Approve this pull request's own runs, then wait for them.
             runs = api("repos/#{repo}/actions/runs?head_sha=#{sha}&event=pull_request&per_page=100").fetch('workflow_runs')
             runs.each do |run|
-                next unless run.fetch('conclusion') == 'action_required' && !approved.include?(run.fetch('id'))
-                abort "run #{run.fetch('id')} is on #{run.fetch('head_sha')}, not #{sha}" unless run.fetch('head_sha') == sha
+                next if approved.include?(run.fetch('id')) || run.fetch('conclusion') != 'action_required'
+                unless approvable?(run, branch, sha)
+                    warn "::warning::not approving run #{run.fetch('id')}: #{run.dig('head_repository', 'full_name')}:#{run.fetch('head_branch')} is not #{repo}:#{branch}"
+                    approved << run.fetch('id')
+                    next
+                end
                 api('--method', 'POST', "repos/#{repo}/actions/runs/#{run.fetch('id')}/approve")
                 approved << run.fetch('id')
                 warn "approved #{File.basename(run.fetch('path'))}: #{run.fetch('html_url')}"
@@ -209,6 +228,68 @@ module ReleaseAuto
         warn "deleted #{branch}"
     end
 
+    def version_at(sha)
+        content = api("repos/#{repo}/contents/VERSION?ref=#{sha}")
+        Base64.decode64(content.fetch('content')).strip
+    end
+
+    def build_succeeded?(run_id)
+        jobs = api("repos/#{repo}/actions/runs/#{run_id}/jobs?per_page=100").fetch('jobs')
+        jobs.any? { |job| job.fetch('name') == 'Build every package once' && job.fetch('conclusion') == 'success' }
+    end
+
+    # A real run has publish jobs that ran; a dry run skips every one of them.
+    def real_run?(run_id)
+        jobs = api("repos/#{repo}/actions/runs/#{run_id}/jobs?per_page=100").fetch('jobs')
+        jobs.any? { |job| job.fetch('name').start_with?('Publish to ') && job.fetch('conclusion') != 'skipped' }
+    end
+
+    def find(version, include_dry_runs)
+        runs = api("repos/#{repo}/actions/workflows/release.yml/runs?event=workflow_dispatch&status=completed&per_page=50")
+               .fetch('workflow_runs')
+        runs.sort_by { |run| -run.fetch('id') }.each do |run|
+            id = run.fetch('id')
+            next unless build_succeeded?(id)
+            next unless include_dry_runs || real_run?(id)
+            next unless version_at(run.fetch('head_sha')) == version
+            return id
+        end
+        nil
+    end
+
+    def recover(run_id, dry_run)
+        run, error = ReadRun.call(repo, run_id)
+        abort "cannot read run #{run_id}: #{error}" unless run
+        abort "run #{run_id} is #{run.fetch('path')}, not release.yml" unless run.fetch('path') == '.github/workflows/release.yml'
+        abort "run #{run_id} is not finished" unless run.fetch('status') == 'completed'
+        abort "run #{run_id} has no successful build to reuse" unless build_succeeded?(run_id)
+        sha = run.fetch('head_sha')
+        version = version_at(sha)
+        default = default_branch
+        branch = dry_run ? "release/dry-run-#{ENV.fetch('GITHUB_RUN_ID')}" : "release/#{version}"
+        unless dry_run
+            status = api("repos/#{repo}/compare/#{sha}...#{default}").fetch('status')
+            abort "#{sha} is not on #{default} (compare status #{status})" unless %w[identical ahead].include?(status)
+        end
+        existing = api("repos/#{repo}/git/ref/heads/#{branch}", allow_failure: true)
+        if existing
+            at = existing.fetch('object').fetch('sha')
+            abort "#{branch} exists at #{at}, not #{sha}" unless at == sha
+        else
+            api('--method', 'POST', "repos/#{repo}/git/refs", body: JSON.generate('ref' => "refs/heads/#{branch}", 'sha' => sha))
+        end
+        warn "recovering #{version} from run #{run_id}: #{branch} at #{sha}, packages_run_id=#{run_id}"
+        body = JSON.generate('ref' => branch, 'return_run_details' => true,
+            'inputs' => {'version' => version, 'dry_run' => dry_run.to_s, 'packages_run_id' => run_id.to_s})
+        result = api('--method', 'POST', "repos/#{repo}/actions/workflows/release.yml/dispatches", body: body)
+        id = result&.fetch('workflow_run_id', nil)
+        abort 'dispatch of release.yml returned no run ID' unless id.is_a?(Integer)
+        started, error = ReadRun.call(repo, id)
+        abort "cannot read run #{id}: #{error}" unless started
+        abort "release run #{id} is on #{started.fetch('head_sha')}, not #{sha}" unless started.fetch('head_sha') == sha
+        started.fetch('html_url')
+    end
+
     def sweep(days)
         cutoff = Time.now - Integer(days, 10) * 86_400
         refs = api("repos/#{repo}/git/matching-refs/heads/#{DRY_RUN_PREFIX}") || []
@@ -231,12 +312,15 @@ if $PROGRAM_NAME == __FILE__
     case [command, ARGV.length]
     in ['commit', 3] then puts ReleaseAuto.commit(*ARGV)
     in ['pr', 3] then puts ReleaseAuto.open_pr(*ARGV)
-    in ['checks', 2] then ReleaseAuto.checks(*ARGV)
+    in ['checks', 3] then ReleaseAuto.checks(*ARGV)
+    in ['find', 1] then puts ReleaseAuto.find(ARGV[0], false)
+    in ['find', 2] if ARGV[1] == '--include-dry-runs' then puts ReleaseAuto.find(ARGV[0], true)
+    in ['recover', 2] then puts ReleaseAuto.recover(Integer(ARGV[0], 10), flag.call(ARGV[1]))
     in ['finish', 3] then puts ReleaseAuto.finish(Integer(ARGV[0], 10), ARGV[1], flag.call(ARGV[2]))
     in ['dispatch', 4] then puts ReleaseAuto.dispatch(ARGV[0], ARGV[1], ARGV[2], flag.call(ARGV[3]))
     in ['cleanup', 1] then ReleaseAuto.cleanup(ARGV[0], nil)
     in ['cleanup', 2] then ReleaseAuto.cleanup(ARGV[0], Integer(ARGV[1], 10))
     in ['sweep', 1] then ReleaseAuto.sweep(ARGV[0])
-    else abort 'usage: release_auto.rb commit|pr|checks|finish|dispatch|cleanup|sweep ARGS (see the header)'
+    else abort 'usage: release_auto.rb commit|pr|checks|finish|dispatch|find|recover|cleanup|sweep ARGS (see the header)'
     end
 end

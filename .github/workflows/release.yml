@@ -63,6 +63,7 @@ jobs:
           GATE_MODE: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           DRY_RUN: ${{ inputs.dry_run }}
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           ruby <<'RUBY'
           require 'json'
@@ -74,10 +75,11 @@ jobs:
           mode = ENV.fetch('GATE_MODE')
           subject = ENV.fetch('SUBJECT')
           abort 'invalid subject' unless subject.match?(/\A[0-9a-f]{40}\z/)
-          # A real release is gated only on the default branch. A dry run may run the same gate on
-          # a release branch (the automatic release's dry run): it qualifies nothing and publishes nothing.
+          # A real release is gated on the default branch, or on release/VERSION when that commit
+          # is already on the default branch (finishing a partly published release). A dry run may
+          # run the same gate on any branch: it qualifies nothing and publishes nothing.
           if mode == 'full' && ENV.fetch('DRY_RUN') != 'true'
-              abort 'full gate for a real release requires the resulting default branch' unless ENV.fetch('GITHUB_REF') == "refs/heads/#{ENV.fetch('DEFAULT_BRANCH')}"
+              system('ruby', '.github/scripts/release_ref.rb', ENV.fetch('RELEASE_VERSION')) or abort 'this ref may not publish a real release'
           end
           producer_event = ENV.fetch('GITHUB_EVENT_NAME')
           rows = RequirementSelection.select(JSON.parse(File.read('conformance/runs.json')).fetch('runs'),
@@ -614,7 +616,7 @@ jobs:
 
   # Swift has no registry: SwiftPM resolves the tag. The tag is created only after every registry
   # publish has succeeded and read back, on the gated commit. The publish approval covers this
-  # job: release-tag has no reviewer, and its branch policy allows only main.
+  # job: release-tag has no reviewer, and its branch policy allows main and release/<digit>*.
   tag-and-release:
     name: Tag v<version> and create the GitHub release
     needs: [release-gate, build, verify-packages, publish-pypi, publish-npm, publish-rubygems, publish-maven]
@@ -637,11 +639,11 @@ jobs:
         with: { ruby-version: '3.4' }
       - name: Verify SHA-256 against the manifest
         run: ruby tools/release_packages.rb verify packages "$VERSION" "$GITHUB_SHA"
-      - name: The release runs from the default branch
+      - name: The release runs from the default branch, or from release/VERSION on it
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ] || { echo "::error::tag-and-release runs only from $DEFAULT_BRANCH, not $GITHUB_REF"; exit 1; }
+          GH_TOKEN: ${{ github.token }}
+        run: ruby .github/scripts/release_ref.rb "$VERSION"
       - name: Create the tag and the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -668,3 +670,25 @@ jobs:
             packages/npm/* packages/pypi/* packages/rubygems/* packages/maven/* \
             packages/release-manifest.json packages/SHA256SUMS
           [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA" ] || { echo "::error::$tag does not point at $GITHUB_SHA"; exit 1; }
+
+  # One Slack message when a real release fails: on main, or finishing a partly published
+  # release on release/VERSION. Never for a dry run or any other branch.
+  alert:
+    name: Alert the owner about a failed release
+    needs: [release-gate, build, verify-packages, publish-pypi, publish-npm, publish-rubygems, publish-maven, tag-and-release]
+    if: ${{ failure() && !inputs.dry_run && (github.ref == 'refs/heads/main' || github.ref == format('refs/heads/release/{0}', inputs.version)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Send the alert
+        env:
+          OTC_ALERT_SLACK_WEBHOOK_URL: ${{ secrets.OTC_ALERT_SLACK_WEBHOOK_URL }}
+          NEEDS: ${{ toJSON(needs) }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: ruby .github/scripts/alert.rb
