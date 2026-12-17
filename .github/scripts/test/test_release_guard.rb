@@ -16,7 +16,8 @@ class ReleaseGuardTest < Minitest::Test
         ENV['GITHUB_REPOSITORY'] = 'opentideconstants/sdk'
         @status = 'ahead'
         @source = {'path' => '.github/workflows/release.yml', 'repository' => {'full_name' => 'opentideconstants/sdk'},
-                   'head_sha' => OLD, 'display_title' => 'Five-library release gate'}
+                   'head_sha' => OLD, 'head_branch' => 'main', 'event' => 'workflow_dispatch', 'id' => 100,
+                   'display_title' => "Release 0.1.3 of #{OLD}"}
         @build = 'success'
     end
 
@@ -56,13 +57,27 @@ class ReleaseGuardTest < Minitest::Test
 
     def test_packages_of_another_commit_are_refused
         @source['head_sha'] = 'b' * 40
-        assert_match(/built b{40}, not a{40}/, check(subject: OLD, packages_run_id: '100'))
+        assert_match(/ran at b{40}, not a{40}/, check(subject: OLD, packages_run_id: '100'))
     end
 
-    def test_a_resume_run_counts_as_its_subject_through_its_run_name
+    # The drill: a dry run dispatched on a branch with commit=<main commit> carries the run-name
+    # "... of <main commit>". The run-name proves nothing.
+    def test_a_branch_run_titled_with_a_main_commit_is_refused
         @source['head_sha'] = 'c' * 40
-        @source['display_title'] = "Release 0.1.3 of #{OLD}"
-        assert_nil check(subject: OLD, packages_run_id: '100')
+        @source['head_branch'] = 'feature'
+        assert_match(/ran on feature, not main/, check(subject: OLD, packages_run_id: '100'))
+        @source['head_branch'] = 'main'
+        assert_match(/ran at c{40}, not a{40}/, check(subject: OLD, packages_run_id: '100'))
+    end
+
+    def test_a_source_on_another_branch_at_the_same_commit_is_refused
+        @source['head_branch'] = 'release/dry-run-1'
+        assert_match(/ran on release\/dry-run-1, not main/, check(subject: OLD, packages_run_id: '100'))
+    end
+
+    def test_a_source_not_dispatched_is_refused
+        @source['event'] = 'push'
+        assert_match(/triggered by push/, check(subject: OLD, packages_run_id: '100'))
     end
 
     def test_a_failed_build_or_another_workflow_is_refused

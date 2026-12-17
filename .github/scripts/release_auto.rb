@@ -250,11 +250,17 @@ module ReleaseAuto
     def find(version, include_dry_runs)
         runs = api("repos/#{repo}/actions/workflows/release.yml/runs?event=workflow_dispatch&status=completed&per_page=50")
                .fetch('workflow_runs')
+        default = default_branch
         runs.sort_by { |run| -run.fetch('id') }.each do |run|
             id = run.fetch('id')
+            # A real release reuses only packages built on the default branch at their own commit.
+            next unless include_dry_runs || ReleaseGuard.source_problem(run, run.fetch('head_sha'), default).nil?
+            # A run that itself reused packages is never a source; its source still is.
+            titled = ReleaseGuard.titled_subject(run)
+            next if titled && titled != run.fetch('head_sha')
             next unless build_succeeded?(id)
             next unless include_dry_runs || real_run?(id)
-            next unless version_at(ReleaseGuard.subject_of(run)) == version
+            next unless version_at(run.fetch('head_sha')) == version
             return id
         end
         nil
@@ -266,10 +272,12 @@ module ReleaseAuto
         abort "run #{run_id} is #{run.fetch('path')}, not release.yml" unless run.fetch('path') == '.github/workflows/release.yml'
         abort "run #{run_id} is not finished" unless run.fetch('status') == 'completed'
         abort "run #{run_id} has no successful build to reuse" unless build_succeeded?(run_id)
-        subject = ReleaseGuard.subject_of(run)
+        subject = run.fetch('head_sha')
         version = version_at(subject)
         default = default_branch
         abort "a real release runs only from #{default}, not #{ref}" unless dry_run || ref == default
+        problem = ReleaseGuard.source_problem(run, subject, default)
+        abort problem if problem && !dry_run
         status = api("repos/#{repo}/compare/#{subject}...#{default}").fetch('status')
         abort "#{subject} is not on #{default} (compare status #{status})" unless dry_run || %w[identical ahead].include?(status)
         warn "recovering #{version} from run #{run_id}: release.yml on #{ref} with commit=#{subject}, packages_run_id=#{run_id}"
@@ -287,7 +295,8 @@ module ReleaseAuto
             abort "cannot read run #{id}: #{error}" unless started
             break if started.fetch('display_title').to_s.match?(ReleaseGuard::TITLE_SUBJECT)
         end
-        abort "release run #{id} releases #{ReleaseGuard.subject_of(started)}, not #{subject}" unless ReleaseGuard.subject_of(started) == subject
+        titled = ReleaseGuard.titled_subject(started)
+        abort "release run #{id} releases #{titled.inspect}, not #{subject}" unless titled == subject
         started.fetch('html_url')
     end
 

@@ -18,15 +18,30 @@ require 'open3'
 
 module ReleaseGuard
     SHA = /\A[0-9a-f]{40}\z/
-    # release.yml's run-name ends with the subject; older runs have no run-name.
+    # release.yml's run-name ends with its `commit` input. Anyone who can dispatch can set it,
+    # so it never proves anything: it only tells our own dispatch apart, and marks a run that
+    # itself reused packages (a commit other than its head), which is never a packages source.
     TITLE_SUBJECT = /\bof ([0-9a-f]{40})\z/
     BUILD_JOB = 'Build every package once'
 
     module_function
 
-    # The commit whose packages a release.yml run built.
-    def subject_of(run)
-        run.fetch('display_title').to_s[TITLE_SUBJECT, 1] || run.fetch('head_sha')
+    def titled_subject(run)
+        run.fetch('display_title').to_s[TITLE_SUBJECT, 1]
+    end
+
+    # Why run (a packages source) may not supply the packages of subject, or nil. Only API facts
+    # count: release.yml of this repository, dispatched on the default branch, at the subject
+    # itself (so its workflow file and its build came from that commit on that branch).
+    def source_problem(run, subject, default_branch)
+        id = run.fetch('id', '?')
+        unless run.fetch('path') == '.github/workflows/release.yml' && run.dig('repository', 'full_name') == ENV.fetch('GITHUB_REPOSITORY')
+            return "run #{id} is not release.yml of this repository"
+        end
+        return "run #{id} was triggered by #{run.fetch('event')}, not workflow_dispatch" unless run.fetch('event') == 'workflow_dispatch'
+        return "run #{id} ran on #{run.fetch('head_branch')}, not #{default_branch}" unless run.fetch('head_branch') == default_branch
+        return "run #{id} ran at #{run.fetch('head_sha')}, not #{subject}" unless run.fetch('head_sha') == subject
+        nil
     end
 
     # Each reader returns parsed JSON: compare (base, head) -> status, run(id), jobs(id).
@@ -43,11 +58,8 @@ module ReleaseGuard
         end
         return nil if packages_run_id.to_s.empty?
         return 'packages_run_id must be all digits' unless packages_run_id.to_s.match?(/\A[0-9]+\z/)
-        source = run.call(packages_run_id)
-        unless source.fetch('path') == '.github/workflows/release.yml' && source.dig('repository', 'full_name') == ENV.fetch('GITHUB_REPOSITORY')
-            return "run #{packages_run_id} is not release.yml of this repository"
-        end
-        return "run #{packages_run_id} built #{subject_of(source)}, not #{subject}" unless subject_of(source) == subject
+        problem = source_problem(run.call(packages_run_id), subject, default_branch)
+        return problem if problem
         build = jobs.call(packages_run_id).fetch('jobs').find { |job| job.fetch('name') == BUILD_JOB }
         return "run #{packages_run_id} has no successful build" unless build && build.fetch('conclusion') == 'success'
         return nil unless packages

@@ -26,6 +26,8 @@ class ReleaseRecoverTest < Minitest::Test
                 300 => {sha: NEW, build: 'success', publish: 'success'},
                 200 => {sha: DRY, build: 'success', publish: 'skipped'},
                 150 => {sha: OLD, build: 'failure', publish: 'skipped'},
+                # A branch run titled with a main commit (anyone who can dispatch can do this).
+                120 => {sha: OLD, head: 'd' * 40, branch: 'feature', titles: ["Release 0.1.3 of #{OLD}"], build: 'success', publish: 'failure'},
                 100 => {sha: OLD, build: 'success', publish: 'failure'}
             }
             @versions = {OLD => '0.1.3', DRY => '0.1.3', NEW => '0.1.4', 'd' * 40 => '0.1.3'}
@@ -34,6 +36,7 @@ class ReleaseRecoverTest < Minitest::Test
         def run(id)
             fixture = @runs.fetch(id)
             {'id' => id, 'path' => '.github/workflows/release.yml', 'status' => 'completed', 'head_sha' => fixture[:head] || fixture[:sha],
+             'head_branch' => fixture[:branch] || 'main', 'event' => 'workflow_dispatch', 'repository' => {'full_name' => REPO},
              'display_title' => (fixture[:titles] && fixture[:titles].length > 1 ? fixture[:titles].shift : fixture[:titles]&.first) || 'Five-library release gate',
              'html_url' => "https://github.com/#{REPO}/actions/runs/#{id}"}
         end
@@ -120,11 +123,15 @@ class ReleaseRecoverTest < Minitest::Test
         assert_empty @github.writes
     end
 
-    def test_recovering_a_recovery_keeps_the_original_commit
+    def test_find_never_picks_a_resume_run_and_its_source_stays_the_original
         ReleaseAuto.recover(100, false, 'main')
-        @github.writes.clear
-        ReleaseAuto.recover(400, false, 'main')
-        assert_equal OLD, @github.writes.last.last.dig('inputs', 'commit')
+        assert_equal 100, ReleaseAuto.find('0.1.3', false)
+    end
+
+    def test_real_recover_refuses_a_branch_run_titled_with_a_main_commit
+        error = assert_raises(SystemExit) { capture_io { ReleaseAuto.recover(120, false, 'main') } }
+        refute error.success?
+        assert_empty @github.writes
     end
 
     def test_recover_refuses_a_run_whose_build_failed

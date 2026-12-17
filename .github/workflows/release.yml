@@ -1,5 +1,5 @@
 name: Five-library release gate
-# Ends with the released commit; prepare-release.yml reads it to find an earlier run's commit.
+# Ends with the `commit` input. Informational only: nothing trusts it as proof of anything.
 run-name: Release ${{ inputs.version }} of ${{ inputs.commit || github.sha }}
 
 # Recovering a partly published release: package builds are not byte-reproducible (an sdist
@@ -8,8 +8,9 @@ run-name: Release ${{ inputs.version }} of ${{ inputs.commit || github.sha }}
 # refuses the rebuilt bytes. To finish such a release, dispatch again ON MAIN with the same
 # version, commit=<the commit the original run released> and packages_run_id=<its run ID>
 # (prepare-release.yml does this itself). The build job then downloads that run's
-# release-packages artifact instead of rebuilding, after it checks that the source run is
-# release.yml in this repository, for this same commit, with a successful build job.
+# release-packages artifact instead of rebuilding, after it checks through the API that the
+# source run is release.yml of this repository, dispatched on main at that same commit, with a
+# successful build job.
 # Verification and publication then use those exact bytes.
 #
 # A real release runs only from main (the publishing environments allow only main), so this
@@ -334,22 +335,28 @@ jobs:
       - name: The packages run is this workflow on this commit, and its build succeeded
         if: inputs.packages_run_id != ''
         env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$PACKAGES_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::packages_run_id must be all digits"; exit 1; }
           [ "$PACKAGES_RUN_ID" != "$GITHUB_RUN_ID" ] || { echo "::error::packages_run_id is this run"; exit 1; }
           current_workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
+          # Only API facts count; a run-name is whatever the dispatcher typed.
           source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGES_RUN_ID" \
-            --jq '[.repository.full_name, .path, (.workflow_id | tostring), .head_sha, .event, ((.display_title | capture("of (?<s>[0-9a-f]{40})$") | .s) // "")] | join(" ")')
-          read -r repo path workflow head_sha event titled <<<"$source"
-          # A run that itself reused packages names its released commit in its run-name.
-          built=${titled:-$head_sha}
-          echo "source run $PACKAGES_RUN_ID: repo=$repo path=$path workflow=$workflow head_sha=$head_sha released=$built event=$event"
+            --jq '[.repository.full_name, .path, (.workflow_id | tostring), .head_sha, .event, .head_branch] | join(" ")')
+          read -r repo path workflow head_sha event branch <<<"$source"
+          echo "source run $PACKAGES_RUN_ID: repo=$repo path=$path workflow=$workflow head_sha=$head_sha branch=$branch event=$event"
           [ "$repo" = "$GITHUB_REPOSITORY" ] || { echo "::error::run $PACKAGES_RUN_ID belongs to $repo, not $GITHUB_REPOSITORY"; exit 1; }
           [ "$path" = ".github/workflows/release.yml" ] && [ "$workflow" = "$current_workflow" ] \
             || { echo "::error::run $PACKAGES_RUN_ID is $path (workflow $workflow), not this release workflow"; exit 1; }
           [ "$event" = "workflow_dispatch" ] || { echo "::error::run $PACKAGES_RUN_ID was triggered by $event, not workflow_dispatch"; exit 1; }
-          [ "$built" = "$RELEASE_SUBJECT" ] || { echo "::error::run $PACKAGES_RUN_ID built $built, not $RELEASE_SUBJECT"; exit 1; }
+          [ "$head_sha" = "$RELEASE_SUBJECT" ] || { echo "::error::run $PACKAGES_RUN_ID ran at $head_sha, not $RELEASE_SUBJECT"; exit 1; }
+          # A real release reuses only packages built on the default branch (its workflow file and
+          # build came from there). A dry run may rehearse with a branch's packages.
+          if [ "$DRY_RUN" != true ] && [ "$branch" != "$DEFAULT_BRANCH" ]; then
+            echo "::error::run $PACKAGES_RUN_ID ran on $branch, not $DEFAULT_BRANCH"; exit 1
+          fi
           build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGES_RUN_ID/jobs?per_page=100" \
             --jq '[.jobs[] | select(.name == "Build every package once") | .conclusion] | join(",")')
           [ "$build" = "success" ] || { echo "::error::run $PACKAGES_RUN_ID build job conclusion is '$build', not success"; exit 1; }
