@@ -19,7 +19,9 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import ts from "typescript";
+// TypeScript 7 (the native compiler) no longer ships the JavaScript compiler API this check reads, so the
+// check uses Microsoft's TypeScript 6 API package. The build and typecheck still use TypeScript 7.
+import ts from "@typescript/typescript6";
 
 const root = new URL("..", import.meta.url);
 const manifestFlag = process.argv.indexOf("--manifest");
