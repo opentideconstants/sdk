@@ -6,7 +6,7 @@ import com.vanniktech.maven.publish.KotlinJvm
 import com.vanniktech.maven.publish.SourcesJar
 
 plugins {
-    kotlin("jvm") version "2.5.0"
+    kotlin("jvm") version "2.4.21"
     id("com.vanniktech.maven.publish") version "0.37.0"
     id("com.android.application") version "9.5.3" apply false
 }
