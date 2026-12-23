@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- Bump the gradle group except Kotlin 2.5.0, with verification checksums (#75)
+
 ## 0.1.2
 
 - Station discovery (near, bounding box, search and station iteration) is much
