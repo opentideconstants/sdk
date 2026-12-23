@@ -56,3 +56,11 @@ updates:
       groups:
           gradle:
               update-types: [minor, patch]
+      # Kotlin 2.5 drops language version 2.0, which kotlin/build.gradle.kts
+      # pins on purpose (languageVersion/apiVersion KOTLIN_2_0) as the SDK's
+      # compatibility target. Raising that target is its own decision.
+      ignore:
+          - dependency-name: "org.jetbrains.kotlin.*"
+            versions: [">= 2.5"]
+          - dependency-name: "org.jetbrains.kotlin:*"
+            versions: [">= 2.5"]
