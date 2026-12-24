@@ -133,7 +133,7 @@ jobs:
         run: echo 'Authenticated current-data qualification is pending an approved automated intake.'
       - name: Retain reports
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: kotlin-jvm-jdk${{ matrix.java }}-shard${{ matrix.shard }}
           path: artifacts/
@@ -213,7 +213,7 @@ jobs:
           mkdir -p artifacts/smoke
           ruby conformance/tools/kotlin_smoke.rb run '${{ matrix.java }}' '${{ github.event_name }}' \
             'artifacts/smoke/jdk${{ matrix.java }}-cases.part' 'artifacts/smoke/jdk${{ matrix.java }}-vectors.part'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: kotlin-jvm-smoke-jdk${{ matrix.java }}
@@ -281,7 +281,7 @@ jobs:
             ruby conformance/tools/kotlin_smoke.rb check "$java" '${{ github.event_name }}' \
               "artifacts/smoke/jdk${java}-cases.part" "artifacts/smoke/jdk${java}-vectors.part"
           done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: needs.changes.outputs.relevant == 'true'
         with:
           name: kotlin-jvm-profiles

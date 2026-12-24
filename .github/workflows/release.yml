@@ -291,7 +291,7 @@ jobs:
           RUBY
       - name: Preserve exact gate inputs for inspection and retry
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-gate-${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: gate-evidence
@@ -414,7 +414,7 @@ jobs:
       - name: Record the SHA-256 manifest
         if: inputs.packages_run_id == ''
         run: ruby tools/release_packages.rb manifest "$OUT" "$VERSION" "$RELEASE_SUBJECT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-packages
           path: packages
