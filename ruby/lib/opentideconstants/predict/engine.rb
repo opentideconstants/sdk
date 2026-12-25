@@ -265,7 +265,7 @@ class OpenTideConstants
             ident = offsets["reference_station_id"]
             station = release.send(:active_station, ident)
             first_candidate = nil
-            constants = station&.__send__(:prediction_constant_sets)&.find do |s|
+            constants = reference_sets(station)&.find do |s|
                 next false unless s.quantity == quantity.to_sym && %i[ok flagged].include?(s.qc_status) && (quantity == "water_level" ? s.source == "noaa" : Array(s.raw["current_bins"]).any? { |b| b["bin"] == bin_number })
                 first_candidate ||= s
                 !release.instance_variable_get(:@commercial_only) || release.instance_variable_get(:@commercial_basis) != "strict" || release.send(:commercial_set?, s.raw)
@@ -285,6 +285,17 @@ class OpenTideConstants
                 end
             end
             [station, constants]
+        end
+        # A reference station's sets in the order offsets try them: the set of its "official"
+        # prediction profile first (the published constants the offsets were derived against,
+        # e.g. NOAA's harmonic constants), then the rest in prediction order. The recommended set
+        # can be a refit (e.g. a seasonal-observed set), which is not what the offsets apply to.
+        def reference_sets(station)
+            sets = station&.__send__(:prediction_constant_sets)
+            official = station && (station.raw["prediction_profiles"] || {}).dig("official", "set_id")
+            return sets unless sets && official
+            first = sets.select { |s| s.set_id == official }
+            first + (sets - first)
         end
         def current_bin(station, bins, requested)
             selected = requested || station.raw["default_current_bin"] || bins.map { |b| b["bin"] }.min
